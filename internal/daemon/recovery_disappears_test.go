@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"goodkind.io/agent-gate/internal/config"
-	"goodkind.io/agent-gate/internal/daemon"
 )
 
 func TestRecoveryRetriesWhenDirectoryDisappearsDuringTraversal(t *testing.T) {
@@ -39,10 +38,8 @@ func TestRecoveryRetriesWhenDirectoryDisappearsDuringTraversal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer logFile.Close()
-	server, err := daemon.New(t.Context(), slog.New(slog.NewTextHandler(logFile, nil)), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	clock := newRecoveryClock(t, slog.New(slog.NewTextHandler(logFile, nil)), cfg)
+	server := clock.server
 	defer server.Close()
 	harness.server = server
 	server.StartAuditScheduler(t.Context())
@@ -70,7 +67,9 @@ func TestRecoveryRetriesWhenDirectoryDisappearsDuringTraversal(t *testing.T) {
 		}
 	}()
 	close(current.release)
-	time.Sleep(2500 * time.Millisecond)
+	clock.expectHistoryRetry(t)
+	clock.advance(t, historicalRetryDelay-time.Second)
+	clock.expectHistoryRetry(t)
 	if err := os.Rename(unavailable, directory); err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +82,7 @@ func TestRecoveryRetriesWhenDirectoryDisappearsDuringTraversal(t *testing.T) {
 	}
 
 	close(after.release)
+	clock.advance(t, historicalRetryDelay)
 	select {
 	case call := <-harness.service.entered:
 		if !strings.Contains(call.input, "backlog-1") {
@@ -91,7 +91,7 @@ func TestRecoveryRetriesWhenDirectoryDisappearsDuringTraversal(t *testing.T) {
 
 		close(call.release)
 		ownershipWait(t, func() bool { return ownershipOutcomes(t, cfg) == [4]int{4, 4, 4, 4} })
-	case <-time.After(40 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatalf(
 			"historical receipt did not recover after directory restoration; log=%s",
 			readRecoveryLog(t, logPath),

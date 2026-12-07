@@ -89,14 +89,11 @@ func TestPendingResetStreamsEveryLegacyFamily(t *testing.T) {
 	state.ResetPending = true
 	state.PendingBasePaths = append(state.PendingBasePaths, state.BasePath)
 
+	template := auditDatabaseTemplate(t)
+
 	for index := range 120 {
 		path := filepath.Join(root, fmt.Sprintf("family-%03d.db", index))
-		database, err := auditstorage.OpenWriter(t.Context(), path)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if err := database.Close(); err != nil {
+		if err := os.WriteFile(path, template, 0o600); err != nil {
 			t.Fatal(err)
 		}
 

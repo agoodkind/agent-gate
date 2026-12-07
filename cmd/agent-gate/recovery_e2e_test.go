@@ -14,7 +14,7 @@ import (
 const recoveryTestToken = "test-recovery-token"
 
 func TestConfigRecoveryThroughCLI(t *testing.T) {
-	binaryPath := buildRecoveryTestBinary(t)
+	binaryPath := testCLI(t)
 
 	t.Run(
 		"hook permits exact recovery command without daemon",
@@ -401,19 +401,6 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 			assertRecoveryTestFile(t, configPath, original)
 		},
 	)
-}
-
-func buildRecoveryTestBinary(t *testing.T) string {
-	t.Helper()
-	binaryPath := filepath.Join(t.TempDir(), "bin", "agent-gate")
-	if err := os.MkdirAll(filepath.Dir(binaryPath), 0o700); err != nil {
-		t.Fatalf("create binary directory: %v", err)
-	}
-	command := exec.CommandContext(t.Context(), "go", "build", "-o", binaryPath, ".")
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("build agent-gate: %v\n%s", err, output)
-	}
-	return binaryPath
 }
 
 func newRecoveryTestHome(t *testing.T) string {

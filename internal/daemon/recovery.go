@@ -582,7 +582,7 @@ func (p *deferredProcessor) admitRecovered(work deferredWork) bool {
 	}
 
 	size := replayMetadataBytes + len(work.bucket.ID) + len(work.bucket.Path)
-	if p.queuedBytes+size > replayDispatchBytes {
+	if p.queuedBytes+size > p.service.dispatchByteLimit {
 		p.service.recovery.capacityBlocked = true
 		p.service.recovery.creditReserved = true
 

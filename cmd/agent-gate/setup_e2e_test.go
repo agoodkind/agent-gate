@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -26,13 +25,7 @@ import (
 
 func TestSetupEndToEndVerifiesInstalledProviderCommands(t *testing.T) {
 	binaryPath := filepath.Join(t.TempDir(), "binary path with spaces", "agent-gate")
-	if err := os.MkdirAll(filepath.Dir(binaryPath), 0o700); err != nil {
-		t.Fatalf("MkdirAll binary directory: %v", err)
-	}
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", binaryPath, ".")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build agent-gate: %v\n%s", err, output)
-	}
+	copyTestCLI(t, binaryPath)
 
 	homeDir := t.TempDir()
 	stateHome := filepath.Join(t.TempDir(), "state")

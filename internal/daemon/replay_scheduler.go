@@ -169,7 +169,7 @@ func (p *deferredProcessor) dispatch(bucket auditstorage.Bucket, receiptID int64
 		return false
 	}
 
-	if p.queuedBytes+size > replayDispatchBytes {
+	if p.queuedBytes+size > p.service.dispatchByteLimit {
 		return false
 	}
 

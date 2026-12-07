@@ -14,32 +14,19 @@ func TestBoundedPruningFindsFutureFileBeyondRetainedPages(t *testing.T) {
 	policy.Interval = time.Hour
 	policy.Retained = 200
 	policy.MaxBytes = 0
-	var oldest auditstorage.Bucket
-
-	for index := range 120 {
-		bucket, err := catalog.EnsureCurrent(
-			t.Context(),
-			policy,
-			now.Add(time.Duration(index-120)*time.Hour),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if index == 0 {
-			oldest = bucket
-		}
-	}
-
-	future, err := catalog.EnsureCurrent(t.Context(), policy, now.Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	if _, err := catalog.EnsureCurrent(t.Context(), policy, now); err != nil {
 		t.Fatal(err)
 	}
 
+	template := auditDatabaseTemplate(t)
+
+	oldest := seedAuditBucket(t, catalog, policy, now.Add(-120*time.Hour), template)
+
+	for offset := -119; offset < 0; offset++ {
+		seedAuditBucket(t, catalog, policy, now.Add(time.Duration(offset)*time.Hour), template)
+	}
+
+	future := seedAuditBucket(t, catalog, policy, now.Add(time.Hour), template)
 	targets, err := catalog.PruneBatchCandidates(t.Context(), policy, now)
 	if err != nil || len(targets) != 1 || targets[0].Path != future.Path {
 		t.Fatalf("future candidate after retained pages = %+v: %v", targets, err)

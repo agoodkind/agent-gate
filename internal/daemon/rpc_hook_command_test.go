@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"goodkind.io/agent-gate/internal/daemon"
 )
@@ -13,10 +14,24 @@ import (
 func TestManagedHookRejectsOversizedInput(t *testing.T) {
 	newRPCHarness(t, 4, 2000)
 	binary := filepath.Join(t.TempDir(), "agent-gate")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "../../cmd/agent-gate")
+	started := time.Now()
+	build := exec.CommandContext(
+		t.Context(),
+		"go",
+		"build",
+		"-ldflags=-w",
+		"-o",
+		binary,
+		"../../cmd/agent-gate",
+	)
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build agent-gate: %v: %s", err, output)
 	}
+
+	t.Logf(
+		"Agent Gate managed hook fixture build took %s",
+		time.Since(started).Round(time.Millisecond),
+	)
 
 	payload := rpcPayload("hook-boundary", "forbidden")
 	command := exec.CommandContext(t.Context(), binary, "managed-hook", "claude")

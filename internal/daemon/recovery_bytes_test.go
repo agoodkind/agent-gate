@@ -22,40 +22,16 @@ func TestRecoveryReservesCreditDuringContinuousByteSaturation(t *testing.T) {
 
 func runRecoveryByteSaturation(t *testing.T, workers int) {
 	t.Helper()
-	const identifierBudget = 1024 * 1024
 	const identifierOverhead = 128
+	const dispatchSlots = 8
+	const overflow = 4
 	harness := newOwnershipHarness(t, workers, false, false)
-	original, err := ownershipCatalog(t, harness.cfg).Status(
-		harness.cfg.AuditStoragePolicy().Rotation(),
-		time.Now(),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	root := filepath.Dir(original.CurrentBucketPath)
-	selected := false
-
-	for length := 16; length <= 200; length++ {
-		base := filepath.Join(root, strings.Repeat("d", length), "audit.db")
-		currentPath := filepath.Join(filepath.Dir(base), "audit-"+original.CurrentBucketID+".db")
-		charge := identifierOverhead + len(original.CurrentBucketID) + len(currentPath)
-		if identifierBudget%charge < 21 {
-			harness.base = base
-			selected = true
-			break
-		}
-	}
-
-	if !selected {
-		t.Fatal("cannot construct the required identifier charge")
-	}
-
+	harness.base = filepath.Join(filepath.Dir(harness.base), "byte-saturation", "audit.db")
 	harness.maxSize = "0B"
 	harness.profile = "minimal"
-	harness.queueLimit = 8192
-	harness.reload(t, workers, "byte-saturation")
+	harness.queueLimit = 2 * (dispatchSlots + overflow)
 	harness.server.Close()
+	harness.writeConfig(t, workers, "byte-saturation")
 	cfg, err := config.LoadExisting(config.Path())
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +39,7 @@ func runRecoveryByteSaturation(t *testing.T, workers int) {
 
 	harness.cfg = cfg
 	catalog := ownershipCatalog(t, cfg)
-	current, err := catalog.Status(cfg.AuditStoragePolicy().Rotation(), time.Now())
+	current, err := catalog.Reset(t.Context(), cfg.AuditStoragePolicy().Rotation(), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +57,7 @@ func runRecoveryByteSaturation(t *testing.T, workers int) {
 	}
 
 	// Legacy rotation selected an unsuffixed current file after a segmented file.
-	state.CurrentBucketID = current.CurrentBucketID
+	state.CurrentBucketID = current.ID
 	data, err = json.Marshal(state)
 	if err != nil {
 		t.Fatal(err)
@@ -98,25 +74,37 @@ func runRecoveryByteSaturation(t *testing.T, workers int) {
 	defer server.Close()
 	harness.server = server
 	status, err := catalog.Status(cfg.AuditStoragePolicy().Rotation(), time.Now())
-	if err != nil || status.CurrentBucketID != current.CurrentBucketID {
+	if err != nil || status.CurrentBucketID != current.ID {
 		t.Fatalf("legacy current assignment changed: %+v: %v", status, err)
 	}
 
 	charge := identifierOverhead + len(status.CurrentBucketID) + len(status.CurrentBucketPath)
 	historicalCharge := identifierOverhead + len(historical.ID) + len(historical.Path)
-	remainder := identifierBudget % charge
-	if historicalCharge <= charge || remainder >= historicalCharge-charge {
+	if historicalCharge <= charge || historicalCharge > 2*charge {
 		t.Fatalf(
-			"invalid credit boundary: current=%d historical=%d free=%d",
+			"historical receipt must need credit from two completed current receipts: current=%d historical=%d",
 			charge,
 			historicalCharge,
-			remainder,
 		)
 	}
 
-	initial := identifierBudget/charge + 20
+	budget := dispatchSlots * charge
+	server.SetReplayDispatchByteLimitForTest(budget)
+
+	initial := dispatchSlots + overflow
 	for index := range initial {
 		harness.accept(t, fmt.Sprintf("saturated-%d", index))
+	}
+
+	if items, bytes := server.ReplayDispatchUsageForTest(); items != dispatchSlots ||
+		bytes != budget {
+		t.Fatalf(
+			"dispatch queued %d receipts using %d bytes, want %d receipts using %d bytes",
+			items,
+			bytes,
+			dispatchSlots,
+			budget,
+		)
 	}
 
 	readers, err := catalog.Read(t.Context(), cfg.AuditStoragePolicy().Rotation(), time.Now())
@@ -128,7 +116,7 @@ func runRecoveryByteSaturation(t *testing.T, workers int) {
 	var currentReader *auditstorage.BucketHandle
 
 	for _, reader := range readers.Handles {
-		if reader.Bucket.ID == current.CurrentBucketID {
+		if reader.Bucket.ID == current.ID {
 			currentReader = reader
 		} else if err := reader.Close(); err != nil {
 			t.Fatal(err)
@@ -160,7 +148,7 @@ func runRecoveryByteSaturation(t *testing.T, workers int) {
 	found := false
 	server.StartAuditScheduler(t.Context())
 
-	for range 200 {
+	for range initial {
 		call := harness.nextCall(t)
 		if strings.Contains(call.input, "backlog-0") {
 			found = true
@@ -190,10 +178,11 @@ func runRecoveryByteSaturation(t *testing.T, workers int) {
 		func() bool { return ownershipOutcomes(t, cfg) == [4]int{total, total, total, total} },
 	)
 	t.Logf(
-		"current_charge=%d historical_charge=%d free_bytes=%d initial_receipts=%d accepted_current=%d current_calls_before_history=%d",
+		"current_charge=%d historical_charge=%d budget=%d initial_receipts=%d "+
+			"accepted_current=%d current_calls_before_history=%d",
 		charge,
 		historicalCharge,
-		remainder,
+		budget,
 		initial,
 		accepted,
 		completedCurrent,

@@ -499,8 +499,10 @@ func TestReplaySchedulerEnforcesIdentifierByteBudget(t *testing.T) {
 	replaceDeferredProcessorForTest(t, server, 10000, 0)
 	bucket := server.runtime.Load().bucket
 	identifierBytes := replayMetadataBytes + len(bucket.ID) + len(bucket.Path)
+	byteLimit := 8*identifierBytes + identifierBytes/2
+	server.SetReplayDispatchByteLimitForTest(byteLimit)
 
-	receipts := replayDispatchBytes/identifierBytes + 1
+	receipts := byteLimit/identifierBytes + 1
 	for range receipts {
 		if _, err := server.EvaluateHook(t.Context(), replayRequest()); err != nil {
 			t.Fatal(err)
@@ -515,7 +517,7 @@ func TestReplaySchedulerEnforcesIdentifierByteBudget(t *testing.T) {
 	processor.queueMu.Lock()
 	defer processor.queueMu.Unlock()
 	if len(processor.queued) == 0 || len(processor.queued) >= receipts ||
-		processor.queuedBytes > replayDispatchBytes {
+		processor.queuedBytes > byteLimit {
 		t.Fatalf(
 			"identifier budget failed: %d entries, %d bytes",
 			len(processor.queued),
@@ -523,7 +525,7 @@ func TestReplaySchedulerEnforcesIdentifierByteBudget(t *testing.T) {
 		)
 	}
 
-	if replayDispatchBytes-processor.queuedBytes >= identifierBytes {
+	if byteLimit-processor.queuedBytes >= identifierBytes {
 		t.Fatalf(
 			"dispatcher left space for another %d-byte identifier: %d bytes queued",
 			identifierBytes,

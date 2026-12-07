@@ -56,23 +56,23 @@ func exerciseCleanupSort(t *testing.T, blockedFiles int) {
 	policy.Interval = time.Hour
 	policy.Retained = 300
 	policy.MaxBytes = 0
-	var first auditstorage.Bucket
+	current, err := catalog.EnsureCurrent(t.Context(), policy, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	template := auditDatabaseTemplate(t)
 
 	want := make([]string, 0, blockedFiles)
 	for index := range blockedFiles {
 		offset := index*73%blockedFiles - 250
-		bucket, err := catalog.EnsureCurrent(
-			t.Context(),
+		bucket := seedAuditBucket(
+			t,
+			catalog,
 			policy,
 			now.Add(time.Duration(offset)*time.Hour),
+			template,
 		)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if index == 0 {
-			first = bucket
-		}
 
 		want = append(want, bucket.Path)
 		handle, err := catalog.OpenWriter(t.Context(), bucket)
@@ -84,17 +84,13 @@ func exerciseCleanupSort(t *testing.T, blockedFiles int) {
 	}
 
 	slices.Sort(want)
-	if _, err := catalog.EnsureCurrent(t.Context(), policy, now); err != nil {
-		t.Fatal(err)
-	}
-
 	policy.Retained = 1
 	targets, err := catalog.PruneBatchCandidates(t.Context(), policy, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	statePath := filepath.Join(filepath.Dir(first.Path), "state.json")
+	statePath := filepath.Join(filepath.Dir(current.Path), "state.json")
 	before, err := os.ReadFile(statePath)
 	if err != nil {
 		t.Fatal(err)
