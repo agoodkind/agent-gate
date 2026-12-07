@@ -1,54 +1,4 @@
 # golangci-lint: generated_at=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:118:11: Magic number: 130, in <return> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:132:4: named return "runErr" with type "error" must not be referenced or used by a naked return (nonamedreturns)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:900:3: return with no blank line before (nlreturn)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:227:24: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"%s is required\", variable.name)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:231:31: Magic number: 8, in <condition> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:232:23: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"GITHUB_SHA must contain at least eight characters\")" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:771:13: error-format: fmt.Errorf can be replaced with errors.New (perfsprint)	# golangci-lint:first_added=2026-11-08T23:37:10Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:253:22: Magic number: 2, in <condition> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:254:31: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\n\t\"manual run requires at least two published releases\",\n)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:269:5: break with no blank line before (nlreturn)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:275:30: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\n\t\"published release for commit %s was not found\",\n\tenvironment.commit,\n)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:281:6: variable name 'i' is too short for the scope of its usage (varnamelen)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:287:31: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"release %s has no preceding release\", targetTag)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:293:29: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"target release %s was not found\", targetTag)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:367:15: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"query GitHub releases: HTTP %d\", response.StatusCode)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:389:24: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"release %s has no asset %s\", release.TagName, assetName)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:430:34: Magic number: 5, in <assign> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:452:10: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"download old release: HTTP %d\", response.StatusCode)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:474:10: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"installed version is %q, expected %q\", version, release.TagName)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:546:11: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"old release binary has invalid size %d\", header.Size)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:570:8: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"old release archive has no agent-gate binary\")" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:578:10: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"authenticated GitHub API proxy is not running\")" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:629:15: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"wait for daemon panic: %v\", recovered)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:707:12: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"daemon exited before applying the update\")" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:720:9: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"automatic update did not apply within ten minutes\")" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:771:13: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"version output has no version field\")" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:805:30: Magic number: 64, in <argument> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:805:45: Magic number: 1024, in <argument> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:811:4: continue with no blank line before (nlreturn)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:859:10: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"refuse to remove test root outside the temp directory: %s\", path)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/ci-auto-update/main.go:863:10: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"refuse to remove unexpected test root %s\", path)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:189:10: Magic number: 2, in <return> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:688:3: return with no blank line before (nlreturn)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:240:29: Magic number: 2, in <operation> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:309:20: do not define dynamic errors, use wrapped static errors instead: "errors.New(\"missing input source: set -input-file or -generate-bytes\")" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:313:20: do not define dynamic errors, use wrapped static errors instead: "errors.New(\"choose only one input source: -input-file or -generate-bytes\")" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:317:20: do not define dynamic errors, use wrapped static errors instead: "errors.New(\"-generate-bytes must be zero or positive\")" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:321:20: do not define dynamic errors, use wrapped static errors instead: "errors.New(\"-probe-upper-bound must be positive\")" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:325:20: do not define dynamic errors, use wrapped static errors instead: "errors.New(\"-probe-step must be positive\")" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:376:14: do not define dynamic errors, use wrapped static errors instead: "errors.New(\"target binary path is empty\")" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:391:14: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"target binary %q is a directory\", target)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:469:60: Magic number: 5, in <argument> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:493:19: Magic number: 200, in <operation> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:503:14: Magic number: 50, in <argument> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:506:9: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"timed out waiting for daemon socket %s\", path)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:541:15: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"unsupported payload kind %q\", payloadKindValue)" (err113)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:611:35: Magic number: 2, in <argument> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:624:4: continue with no blank line before (nlreturn)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:673:5: errorsastype: errors.As can be simplified using AsType[*exec.ExitError] (modernize)	# golangci-lint:first_added=2026-11-08T23:34:46Z last_seen=2026-11-10T08:44:04Z
-cmd/spawn-smoke/main.go:732:1: The line is 470 characters long, which exceeds the maximum of 120 characters. (lll)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
 install_assets.go:6:1: godoc line is too long (78 > 77) (godoclint)	# golangci-lint:first_added=2026-11-08T23:36:38Z last_seen=2026-11-10T08:44:04Z
 internal/audit/logger.go:242:23: interface method LogNormalizedDurable must have named param for type context.Context (inamedparam)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
 internal/audit/logger.go:242:40: interface method LogNormalizedDurable must have named param for type NormalizedEntry (inamedparam)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
@@ -1161,7 +1111,6 @@ internal/rules/exec_memo.go:48:70: parameter name 'v' is too short for the scope
 internal/rules/exec_retry.go:12:1: godoc line is too long (78 > 77) (godoclint)	# golangci-lint:first_added=2026-11-08T23:36:38Z last_seen=2026-11-10T08:44:04Z
 internal/rules/exec_retry.go:21:2: parameter name 'c' is too short for the scope of its usage (varnamelen)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
 internal/rules/exec_temporal.go:64:1: godoc line is too long (83 > 77) (godoclint)	# golangci-lint:first_added=2026-11-08T23:36:38Z last_seen=2026-11-10T08:44:04Z
-internal/rules/fields.go:106:41: struct tag "exhaustruct" is not supported anymore, use comment directives (exhaustruct_v5)	# golangci-lint:first_added=2026-11-08T23:34:04Z last_seen=2026-11-10T08:44:04Z
 internal/rules/fields.go:400:2: return with no blank line before (nlreturn)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
 internal/rules/fields.go:459:33: Magic number: 2, in <condition> detected (mnd)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
 internal/rules/fields.go:810:3: variable name 'ch' is too short for the scope of its usage (varnamelen)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-10T08:44:04Z
@@ -1292,19 +1241,6 @@ internal/install/process_identity_darwin.go:79:29: do not define dynamic errors,
 api/inferencepb/inference_contract_test.go:94:2: missing whitespace below this line (after-block) (wsl_v5)	# golangci-lint:first_added=2026-11-09T03:25:51Z last_seen=2026-11-09T03:25:51Z
 api/inferencepb/inference_contract_test.go:75:2: missing whitespace above this line (invalid statement above range) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
 api/inferencepb/inference_contract_test.go:95:2: missing whitespace above this line (too many statements above range) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
-cmd/ci-auto-update/main.go:734:2: missing whitespace below this line (after-block) (wsl_v5)	# golangci-lint:first_added=2026-11-09T03:25:51Z last_seen=2026-11-09T03:25:51Z
-cmd/ci-auto-update/main.go:735:2: missing whitespace above this line (too many lines above return) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
-cmd/ci-auto-update/main.go:202:2: missing whitespace above this line (too many statements above range) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
-cmd/ci-auto-update/main.go:337:2: missing whitespace above this line (no shared variables above range) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
-cmd/ci-auto-update/main.go:732:2: missing whitespace above this line (invalid statement above range) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
-cmd/ci-auto-update/main.go:448:2: missing whitespace above this line (no shared variables above for) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
-cmd/ci-auto-update/main.go:666:2: missing whitespace above this line (invalid statement above for) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
-cmd/ci-auto-update/main_test.go:99:2: missing whitespace below this line (after-block) (wsl_v5)	# golangci-lint:first_added=2026-11-09T03:25:51Z last_seen=2026-11-09T03:25:51Z
-cmd/ci-auto-update/main_test.go:37:3: missing whitespace above this line (too many lines above return) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
-cmd/spawn-smoke/main.go:504:3: missing whitespace below this line (after-block) (wsl_v5)	# golangci-lint:first_added=2026-11-09T03:25:51Z last_seen=2026-11-09T03:25:51Z
-cmd/spawn-smoke/main.go:576:2: missing whitespace above this line (too many lines above return) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
-cmd/spawn-smoke/main.go:342:2: missing whitespace above this line (invalid statement above range) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
-cmd/spawn-smoke/main.go:472:2: missing whitespace above this line (too many statements above for) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
 documentation_test.go:92:3: missing whitespace below this line (after-block) (wsl_v5)	# golangci-lint:first_added=2026-11-09T03:25:51Z last_seen=2026-11-09T03:25:51Z
 documentation_test.go:338:2: missing whitespace above this line (invalid statement above range) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
 documentation_test.go:58:2: missing whitespace above this line (no shared variables above range) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
@@ -2579,12 +2515,6 @@ pipeline/sentinel.go:94:2: missing whitespace above this line (too many lines ab
 pipeline/sentinel_test.go:95:2: missing whitespace below this line (after-block) (wsl_v5)	# golangci-lint:first_added=2026-11-09T03:25:51Z last_seen=2026-11-09T03:25:51Z
 pipeline/sentinel_test.go:93:4: missing whitespace above this line (too many lines above return) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
 pipeline/sentinel_test.go:84:2: missing whitespace above this line (invalid statement above range) (wsl_v5)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-09T03:25:51Z
-cmd/ci-auto-update/main.go:714:5: avoid inline error handling using `if err := ...; err != nil`; use plain assignment `err := ...` (noinlineerr)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-08T23:35:32Z
-cmd/ci-auto-update/main_test.go:37:3: return with no blank line before (nlreturn)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-08T23:35:32Z
-cmd/spawn-smoke/main.go:377:5: avoid inline error handling using `if err := ...; err != nil`; use plain assignment `err := ...` (noinlineerr)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-08T23:35:32Z
-cmd/spawn-smoke/main.go:228:1: The line is 171 characters long, which exceeds the maximum of 120 characters. (lll)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-08T23:35:32Z
-cmd/spawn-smoke/main.go:229:1: The line is 137 characters long, which exceeds the maximum of 120 characters. (lll)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-08T23:35:32Z
-cmd/spawn-smoke/main.go:235:1: The line is 125 characters long, which exceeds the maximum of 120 characters. (lll)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-08T23:35:32Z
 documentation_test.go:84:3: return with no blank line before (nlreturn)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-08T23:35:32Z
 internal/audit/dedup.go:49:2: return with no blank line before (nlreturn)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-08T23:35:32Z
 internal/audit/event_logger_test.go:23:2: return with no blank line before (nlreturn)	# golangci-lint:first_added=2026-11-08T23:35:32Z last_seen=2026-11-08T23:35:32Z
