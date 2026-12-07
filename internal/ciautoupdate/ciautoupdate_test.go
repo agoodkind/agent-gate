@@ -1,4 +1,4 @@
-package main
+package ciautoupdate
 
 import (
 	"archive/tar"

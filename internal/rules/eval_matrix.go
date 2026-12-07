@@ -158,7 +158,10 @@ func (e *evalMatrixCondition) Profile() pipeline.Profile {
 		Name:         e.name,
 		Cost:         pipeline.CostCheap,
 		Idempotent:   true,
+		DependsOn:    nil,
+		Timeout:      0,
 		MemoLifetime: pipeline.MemoEvent,
+		MemoTTL:      0,
 	}
 }
 

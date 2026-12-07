@@ -38,8 +38,6 @@ RELEASE_ENTITLEMENTS  := $(CODESIGN_ENTITLEMENTS)
 # Pipeline modules
 GO_MK_MODULES := go-build.mk go-release.mk go-service.mk
 
-GO_MK_WORKSPACE_USE := . third_party/gksyntax
-
 # pcre2 is linked through cgo (#cgo pkg-config: libpcre2-8). On a linux target the
 # build uses the system libpcre2-8 from apt (apt_packages: libpcre2-dev). On the
 # darwin cross target go-makefile provisions a static pcre2 through this hook, so
@@ -48,12 +46,6 @@ GO_MK_CGO_DEPS := pcre2
 GO_MK_CGO_CACHE_INPUTS := scripts/setup-cgo-pcre2.sh
 
 include bootstrap.mk
-
-.PHONY: gksyntax-submodule
-gksyntax-submodule:
-	@git submodule update --init third_party/gksyntax
-
-go-mk-workspace: | gksyntax-submodule
 
 .DEFAULT_GOAL := check
 

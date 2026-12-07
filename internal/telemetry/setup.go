@@ -29,8 +29,10 @@ func Setup(opts Options) (io.Closer, error) {
 	}
 
 	traceCloser, err := trace.Setup(trace.Options{
-		ServiceName: "agent-gate",
-		Endpoint:    opts.OTLPEndpoint,
+		ServiceName:         "agent-gate",
+		ServiceNamespace:    "",
+		InstrumentationName: "",
+		Endpoint:            opts.OTLPEndpoint,
 	})
 	if err != nil {
 		slog.Error("trace setup failed", "err", err)

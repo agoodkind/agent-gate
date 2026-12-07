@@ -1,4 +1,4 @@
-package main
+package spawnsmoke
 
 import (
 	"path/filepath"

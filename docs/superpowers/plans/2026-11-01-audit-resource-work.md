@@ -66,7 +66,7 @@ Implementation responsibilities:
 
 | Tasks | Owning source | Responsibility |
 |---|---|---|
-| 1 and 9 | [process usage](../../../internal/testutil/processusage), [qualification benchmark](../../../internal/daemon/audit_qualification_darwin_test.go), [qualification adapter](../../../internal/daemon/audit_qualification_adapter_darwin_test.go), [qualification command](../../../scripts/qualify-audit.sh), [qualification summary](../../../scripts/testdata/audit-qualification-summary.go) | Measure the correct process and workload, preserve baseline evidence, and fail acceptance when results fail. |
+| 1 and 9 | [process usage](../../../internal/testutil/processusage), [qualification benchmark](../../../internal/daemon/audit_qualification_darwin_test.go), [qualification adapter](../../../internal/daemon/audit_qualification_adapter_darwin_test.go) | Measure the correct process and workload, preserve baseline evidence, and fail acceptance when results fail. |
 | 2 | [daemon](../../../internal/daemon) | Separate snapshot, file-owner, and job lifetimes while retaining existing public daemon behavior. |
 | 3 | [intake](../../../internal/intake), [audit storage](../../../internal/auditstorage) | Read bounded pending metadata, coordinate transitions and completed files, and preserve local transactions. |
 | 4 | [hot cache](../../../internal/hotkv), [rules](../../../internal/rules), [configuration](../../../internal/config) | Bound aggregate cache bytes and maintain temporal facts under ordering and eviction. |

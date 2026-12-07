@@ -100,6 +100,7 @@ func evaluateAll(
 	orch := &pipeline.Orchestrator{
 		Conditions: conditions,
 		Scheduler:  pipeline.FixedScheduler{SlotCount: 1},
+		Memo:       nil,
 		Sentinel:   pipeline.NoopSentinel{},
 	}
 	results, _ := orch.Run(evalCtx, pipeline.Input{})
@@ -435,7 +436,10 @@ func (r *ruleRegexCondition) Profile() pipeline.Profile {
 		Name:         r.name,
 		Cost:         pipeline.CostCheap,
 		Idempotent:   true,
+		DependsOn:    nil,
+		Timeout:      0,
 		MemoLifetime: pipeline.MemoEvent,
+		MemoTTL:      0,
 	}
 }
 
