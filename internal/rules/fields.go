@@ -103,7 +103,7 @@ type FieldSet struct {
 	EditsNewLine         []string
 	AttachmentsFilePath  []string
 	AttachmentsType      []string
-	protectedSource      func(string) bool `exhaustruct:"optional"`
+	protectedSource      func(string) bool
 }
 
 // FirstString returns the user-facing path and value of the first selector
