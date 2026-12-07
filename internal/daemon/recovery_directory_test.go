@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"goodkind.io/agent-gate/internal/config"
-	"goodkind.io/agent-gate/internal/daemon"
 	"goodkind.io/agent-gate/internal/intake"
 )
 
@@ -46,10 +45,8 @@ func TestRecoveryRetriesHistoricalTraversalAfterDirectoryRestore(t *testing.T) {
 	previousLog := slog.Default()
 	slog.SetDefault(log)
 	defer slog.SetDefault(previousLog)
-	server, err := daemon.New(t.Context(), log, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	clock := newRecoveryClock(t, log, cfg)
+	server := clock.server
 	defer server.Close()
 	harness.server = server
 	initial, err := catalog.Status(cfg.AuditStoragePolicy().Rotation(), time.Now())
@@ -71,27 +68,19 @@ func TestRecoveryRetriesHistoricalTraversalAfterDirectoryRestore(t *testing.T) {
 		}
 	}()
 	server.StartAuditScheduler(t.Context())
-	ownershipWait(
-		t,
-		func() bool {
-			body := readRecoveryLog(t, logPath)
-
-			return strings.Contains(body, "discover audit files failed") &&
-				strings.Contains(body, "open recovery directory") &&
-				strings.Contains(body, "no such file or directory")
-		},
-	)
-	failedAt := time.Now()
-	// Keep the directory absent across a scheduler tick to detect immediate retries.
-	time.Sleep(1100 * time.Millisecond)
-	if count := strings.Count(
-		readRecoveryLog(t, logPath),
-		"discover audit files failed",
-	); count != 1 {
-		t.Fatalf("missing directory caused %d traversal warnings before the retry deadline", count)
+	clock.expectHistoryRetry(t)
+	clock.advance(t, historicalRetryDelay-time.Second)
+	clock.expectHistoryRetry(t)
+	body := readRecoveryLog(t, logPath)
+	if strings.Count(body, "discover audit files failed") != 1 ||
+		!strings.Contains(body, "open recovery directory") ||
+		!strings.Contains(body, "no such file or directory") {
+		t.Fatalf(
+			"expected one missing-directory traversal failure before the retry deadline: %s",
+			body,
+		)
 	}
 
-	t.Logf("observed missing-directory traversal failure: %s", readRecoveryLog(t, logPath))
 	if err := os.Rename(unavailable, directory); err != nil {
 		t.Fatal(err)
 	}
@@ -105,10 +94,7 @@ func TestRecoveryRetriesHistoricalTraversalAfterDirectoryRestore(t *testing.T) {
 
 	close(current.release)
 	ownershipWait(t, func() bool { return ownershipOutcomes(t, cfg)[1] == 1 })
-	t.Log("current receipt completed after restoring the directory")
-	// Allow fifteen seconds for dispatch beyond the thirty-second retry delay.
-	timer := time.NewTimer(time.Until(failedAt.Add(45 * time.Second)))
-	defer timer.Stop()
+	clock.advance(t, historicalRetryDelay)
 	select {
 	case recovered := <-harness.service.entered:
 		if !strings.Contains(recovered.input, "backlog-0") {
@@ -126,11 +112,7 @@ func TestRecoveryRetriesHistoricalTraversalAfterDirectoryRestore(t *testing.T) {
 			t.Fatal("rotation supplied an unrelated historical notification")
 		}
 
-		t.Logf(
-			"historical receipt, evaluation, and audit outcome completed after %s; current bucket unchanged",
-			time.Since(failedAt),
-		)
-	case <-timer.C:
+	case <-time.After(5 * time.Second):
 		handle, err := catalog.OpenWriter(t.Context(), historical)
 		if err != nil {
 			t.Fatal(err)
@@ -153,8 +135,7 @@ func TestRecoveryRetriesHistoricalTraversalAfterDirectoryRestore(t *testing.T) {
 		}
 
 		t.Fatalf(
-			"missing-directory historical retry did not run after %s; durable_pending=%v; outcomes=%v; log=%s",
-			time.Since(failedAt),
+			"missing-directory historical retry did not run at its deadline; durable_pending=%v; outcomes=%v; log=%s",
 			pending,
 			ownershipOutcomes(t, cfg),
 			readRecoveryLog(t, logPath),

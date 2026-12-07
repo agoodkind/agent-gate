@@ -223,12 +223,7 @@ func TestRunCLIUnknownCommandDoesNotEnterHookMode(t *testing.T) {
 }
 
 func TestAgentGateIgnoresSnapshotHelperEnvironmentWithoutDescriptors(t *testing.T) {
-	binaryPath := filepath.Join(t.TempDir(), "agent-gate")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", binaryPath, ".")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build agent-gate: %v\n%s", err, output)
-	}
-	command := exec.CommandContext(t.Context(), binaryPath, "help")
+	command := exec.CommandContext(t.Context(), testCLI(t), "help")
 	command.Env = append(os.Environ(), "AGENT_GATE_SNAPSHOT_LOCK_HELPER=1")
 
 	output, err := command.CombinedOutput()

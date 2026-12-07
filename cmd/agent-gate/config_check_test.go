@@ -1,4 +1,4 @@
-package main_test
+package main
 
 import (
 	"bytes"
@@ -18,19 +18,6 @@ const (
 	configCheckExitFailed      = 1
 	configCheckShortNameSuffix = "short"
 )
-
-func buildConfigCheckBinary(t *testing.T) string {
-	t.Helper()
-	binaryPath := filepath.Join(t.TempDir(), "bin", "agent-gate")
-	if err := os.MkdirAll(filepath.Dir(binaryPath), 0o700); err != nil {
-		t.Fatalf("create binary directory: %v", err)
-	}
-	command := exec.CommandContext(t.Context(), "go", "build", "-o", binaryPath, ".")
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("build agent-gate: %v\n%s", err, output)
-	}
-	return binaryPath
-}
 
 func writeConfigCheckRules(t *testing.T, configHome string, nameSuffix string) {
 	t.Helper()
@@ -72,15 +59,16 @@ func runConfigCheck(t *testing.T, binaryPath string, configHome string) (int, st
 	if errors.As(err, &exitError) {
 		return exitError.ExitCode(), stderr.String()
 	}
+
 	if err != nil {
 		t.Fatalf("run agent-gate config check: %v", err)
 	}
+
 	return configCheckExitOK, stderr.String()
 }
 
 func TestConfigCheckThroughCLI(t *testing.T) {
-	binaryPath := buildConfigCheckBinary(t)
-
+	binaryPath := testCLI(t)
 	t.Run(
 		"rejects a rule set the store refuses",
 		func(t *testing.T) {

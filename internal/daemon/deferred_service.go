@@ -21,20 +21,21 @@ type activeDeferredWork struct {
 }
 
 type deferredService struct {
-	mu           sync.Mutex
-	wake         chan struct{}
-	workers      int
-	queueLimit   int
-	paused       bool
-	next         uint64
-	epoch        uint64
-	active       map[uint64]activeDeferredWork
-	jobs         sync.WaitGroup
-	server       *Server
-	recovery     recoveryState
-	excluded     []string
-	transition   bool
-	cacheVersion uint64
+	mu                sync.Mutex
+	wake              chan struct{}
+	workers           int
+	queueLimit        int
+	dispatchByteLimit int
+	paused            bool
+	next              uint64
+	epoch             uint64
+	active            map[uint64]activeDeferredWork
+	jobs              sync.WaitGroup
+	server            *Server
+	recovery          recoveryState
+	excluded          []string
+	transition        bool
+	cacheVersion      uint64
 }
 
 func (p *deferredProcessor) configure(cfg *config.Config) {

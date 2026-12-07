@@ -47,20 +47,11 @@ func newResetInstallationFixture(t *testing.T) *resetInstallationFixture {
 		bin:       filepath.Join(home, "bin", "agent-gate"),
 		preserved: make(map[string]os.FileMode),
 	}
-	if err := os.MkdirAll(filepath.Dir(fixture.bin), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", fixture.bin, ".")
-	buildStart := time.Now()
-	if err := os.Remove(fixture.bin); err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, output)
-	}
+	fixtureStart := time.Now()
+	copyTestCLI(t, fixture.bin)
 	info, err := os.Stat(fixture.bin)
-	if err != nil || info.ModTime().Before(buildStart.Truncate(time.Second)) {
-		t.Fatalf("build artifact is not fresh: %v", err)
+	if err != nil || info.ModTime().Before(fixtureStart.Truncate(time.Second)) {
+		t.Fatalf("executable fixture is not fresh: %v", err)
 	}
 	fixture.AssertExecutableRestoredAndRunnable()
 	t.Setenv("HOME", home)

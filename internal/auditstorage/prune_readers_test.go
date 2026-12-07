@@ -16,19 +16,23 @@ func TestPruningProgressAndCompleteStatusBeyondOneHundredReaders(t *testing.T) {
 	policy.Interval = time.Hour
 	policy.Retained = 200
 	policy.MaxBytes = 0
+	if _, err := catalog.EnsureCurrent(t.Context(), policy, now); err != nil {
+		t.Fatal(err)
+	}
+
+	template := auditDatabaseTemplate(t)
 	var readers []*auditstorage.BucketHandle
 	var blocked []string
 	var available auditstorage.Bucket
 
 	for index := range 121 {
-		bucket, err := catalog.EnsureCurrent(
-			t.Context(),
+		bucket := seedAuditBucket(
+			t,
+			catalog,
 			policy,
 			now.Add(time.Duration(index-140)*time.Hour),
+			template,
 		)
-		if err != nil {
-			t.Fatal(err)
-		}
 
 		if index == 120 {
 			available = bucket
@@ -43,10 +47,6 @@ func TestPruningProgressAndCompleteStatusBeyondOneHundredReaders(t *testing.T) {
 		readers = append(readers, handle)
 		blocked = append(blocked, bucket.Path)
 		defer func() { _ = handle.Close() }()
-	}
-
-	if _, err := catalog.EnsureCurrent(t.Context(), policy, now); err != nil {
-		t.Fatal(err)
 	}
 
 	policy.Retained = 1

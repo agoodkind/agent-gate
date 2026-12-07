@@ -307,7 +307,7 @@ func TestReleaseInstallerRoutesSetupAndCleansTemporaryFiles(t *testing.T) {
 }
 
 func TestDocumentedCommandsExecute(t *testing.T) {
-	command := exec.Command("bash", "scripts/check-doc-commands.sh")
+	command := exec.CommandContext(t.Context(), "bash", "scripts/check-doc-commands.sh")
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("documented commands: %v\n%s", err, output)
@@ -315,6 +315,12 @@ func TestDocumentedCommandsExecute(t *testing.T) {
 
 	if !bytes.Contains(output, []byte("check-doc-commands.sh: PASS")) {
 		t.Fatalf("documented command output = %q", output)
+	}
+
+	for line := range strings.SplitSeq(string(output), "\n") {
+		if strings.HasPrefix(line, "Agent Gate documentation CLI ") {
+			t.Log(line)
+		}
 	}
 }
 

@@ -1,4 +1,4 @@
-package main_test
+package main
 
 import (
 	"bytes"
@@ -109,11 +109,7 @@ func startStatusTestDaemon(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	binaryPath := filepath.Join(root, "status-test")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", binaryPath, ".")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build agent-gate: %v\n%s", err, output)
-	}
+	binaryPath := testCLI(t)
 	t.Setenv("XDG_CONFIG_HOME", root)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
 	t.Setenv("XDG_RUNTIME_DIR", root)

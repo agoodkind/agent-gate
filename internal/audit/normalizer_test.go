@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"goodkind.io/agent-gate/internal/audit"
@@ -151,62 +152,67 @@ func TestNormalizerPreservesFilteringHashAndStoredIdentity(t *testing.T) {
 }
 
 func TestLoggerExpiresRecentDuplicateBeforeEvictingLiveEntry(t *testing.T) {
-	cfg := testConfig(t)
-	cfg.Performance.Limits.AuditDedupCacheSize = 2
-	cfg.Performance.Intervals.AuditDedupTTLMs = 2000
-	database, err := auditstorage.OpenWriter(t.Context(), cfg.AuditSQLitePath())
-	if err != nil {
-		t.Fatal(err)
-	}
+	synctest.Test(
+		t,
+		func(t *testing.T) {
+			cfg := testConfig(t)
+			cfg.Performance.Limits.AuditDedupCacheSize = 2
+			cfg.Performance.Intervals.AuditDedupTTLMs = 2000
+			database, err := auditstorage.OpenWriter(t.Context(), cfg.AuditSQLitePath())
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	defer func() { _ = database.Close() }()
-	if _, err := database.ExecContext(
-		t.Context(),
-		normalizerSQL(t, "dedup_attempts.sql"),
-	); err != nil {
-		t.Fatal(err)
-	}
+			defer func() { _ = database.Close() }()
+			if _, err := database.ExecContext(
+				t.Context(),
+				normalizerSQL(t, "dedup_attempts.sql"),
+			); err != nil {
+				t.Fatal(err)
+			}
 
-	logger, err := audit.NewEventLoggerWithOptions(
-		t.Context(),
-		cfg,
-		nil,
-		audit.LoggerOptions{SharedDB: database},
+			logger, err := audit.NewEventLoggerWithOptions(
+				t.Context(),
+				cfg,
+				nil,
+				audit.LoggerOptions{SharedDB: database},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			defer func() { _ = logger.Close() }()
+			write := func(session string) {
+				t.Helper()
+				if err := logger.LogDurable(
+					t.Context(),
+					"codex",
+					session,
+					"Stop",
+					"info",
+					"hook.allowed",
+					nil,
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("A")
+			time.Sleep(time.Second)
+			write("B")
+			time.Sleep(500 * time.Millisecond)
+			write("A")
+			if attempts := dedupAttempts(t, database); attempts != 2 {
+				t.Fatalf("duplicate A changed its write count: %d", attempts)
+			}
+
+			time.Sleep(700 * time.Millisecond)
+			write("C")
+			write("B")
+			if attempts := dedupAttempts(t, database); attempts != 3 {
+				t.Fatalf("expired A evicted live B: %d attempts", attempts)
+			}
+		},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = logger.Close() }()
-	write := func(session string) {
-		t.Helper()
-		if err := logger.LogDurable(
-			t.Context(),
-			"codex",
-			session,
-			"Stop",
-			"info",
-			"hook.allowed",
-			nil,
-		); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("A")
-	time.Sleep(time.Second)
-	write("B")
-	time.Sleep(500 * time.Millisecond)
-	write("A")
-	if attempts := dedupAttempts(t, database); attempts != 2 {
-		t.Fatalf("duplicate A changed its write count: %d", attempts)
-	}
-
-	time.Sleep(700 * time.Millisecond)
-	write("C")
-	write("B")
-	if attempts := dedupAttempts(t, database); attempts != 3 {
-		t.Fatalf("expired A evicted live B: %d attempts", attempts)
-	}
 }
 
 func TestLoggerLazyDeduplicationExpiresEvictsAndRetriesFailedWrites(t *testing.T) {
@@ -214,101 +220,113 @@ func TestLoggerLazyDeduplicationExpiresEvictsAndRetriesFailedWrites(t *testing.T
 		t.Run(
 			scenario,
 			func(t *testing.T) {
-				cfg := testConfig(t)
-				cfg.Performance.Limits.AuditDedupCacheSize = 2
-				cfg.Performance.Intervals.AuditDedupTTLMs = 100
-				if scenario != "expiry" {
-					cfg.Performance.Intervals.AuditDedupTTLMs = 3600000
-				}
+				synctest.Test(
+					t,
+					func(t *testing.T) {
+						cfg := testConfig(t)
+						cfg.Performance.Limits.AuditDedupCacheSize = 2
+						cfg.Performance.Intervals.AuditDedupTTLMs = 100
+						if scenario != "expiry" {
+							cfg.Performance.Intervals.AuditDedupTTLMs = 3600000
+						}
 
-				database, err := auditstorage.OpenWriter(t.Context(), cfg.AuditSQLitePath())
-				if err != nil {
-					t.Fatal(err)
-				}
+						database, err := auditstorage.OpenWriter(t.Context(), cfg.AuditSQLitePath())
+						if err != nil {
+							t.Fatal(err)
+						}
 
-				defer func() { _ = database.Close() }()
-				if _, err := database.ExecContext(
-					t.Context(),
-					normalizerSQL(t, "dedup_attempts.sql"),
-				); err != nil {
-					t.Fatal(err)
-				}
-
-				logger, err := audit.NewEventLoggerWithOptions(
-					t.Context(),
-					cfg,
-					nil,
-					audit.LoggerOptions{SharedDB: database},
-				)
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				defer func() { _ = logger.Close() }()
-				entry := logger.Normalize("codex", "dedup", "Stop", "info", "hook.allowed", nil)
-				if scenario == "retry" {
-					if _, err := database.ExecContext(
-						t.Context(),
-						normalizerSQL(t, "block_dedup_write.sql"),
-					); err != nil {
-						t.Fatal(err)
-					}
-
-					if err := logger.LogNormalizedDurable(t.Context(), entry); err == nil {
-						t.Fatal("blocked audit write succeeded")
-					}
-
-					if _, err := database.ExecContext(
-						t.Context(),
-						normalizerSQL(t, "unblock_dedup_write.sql"),
-					); err != nil {
-						t.Fatal(err)
-					}
-				}
-
-				for range 2 {
-					if err := logger.LogNormalizedDurable(t.Context(), entry); err != nil {
-						t.Fatal(err)
-					}
-				}
-
-				if count := dedupAttempts(t, database); count != 1 {
-					t.Fatalf("duplicate write attempts = %d", count)
-				}
-
-				switch scenario {
-				case "expiry":
-					time.Sleep(150 * time.Millisecond)
-					if err := logger.LogNormalizedDurable(t.Context(), entry); err != nil {
-						t.Fatal(err)
-					}
-
-					if count := dedupAttempts(t, database); count != 2 {
-						t.Fatalf("expired write attempts = %d", count)
-					}
-				case "capacity":
-					for _, session := range []string{"second", "third"} {
-						if err := logger.LogDurable(
+						defer func() { _ = database.Close() }()
+						if _, err := database.ExecContext(
 							t.Context(),
+							normalizerSQL(t, "dedup_attempts.sql"),
+						); err != nil {
+							t.Fatal(err)
+						}
+
+						logger, err := audit.NewEventLoggerWithOptions(
+							t.Context(),
+							cfg,
+							nil,
+							audit.LoggerOptions{SharedDB: database},
+						)
+						if err != nil {
+							t.Fatal(err)
+						}
+
+						defer func() { _ = logger.Close() }()
+						entry := logger.Normalize(
 							"codex",
-							session,
+							"dedup",
 							"Stop",
 							"info",
 							"hook.allowed",
 							nil,
-						); err != nil {
-							t.Fatal(err)
+						)
+						if scenario == "retry" {
+							if _, err := database.ExecContext(
+								t.Context(),
+								normalizerSQL(t, "block_dedup_write.sql"),
+							); err != nil {
+								t.Fatal(err)
+							}
+
+							if err := logger.LogNormalizedDurable(t.Context(), entry); err == nil {
+								t.Fatal("blocked audit write succeeded")
+							}
+
+							if _, err := database.ExecContext(
+								t.Context(),
+								normalizerSQL(t, "unblock_dedup_write.sql"),
+							); err != nil {
+								t.Fatal(err)
+							}
 						}
-					}
 
-					if err := logger.LogNormalizedDurable(t.Context(), entry); err != nil {
-						t.Fatal(err)
-					}
+						for range 2 {
+							if err := logger.LogNormalizedDurable(t.Context(), entry); err != nil {
+								t.Fatal(err)
+							}
+						}
 
-					if count := dedupAttempts(t, database); count != 4 {
-						t.Fatalf("evicted write attempts = %d", count)
-					}
-				}
+						if count := dedupAttempts(t, database); count != 1 {
+							t.Fatalf("duplicate write attempts = %d", count)
+						}
+
+						switch scenario {
+						case "expiry":
+							time.Sleep(150 * time.Millisecond)
+							if err := logger.LogNormalizedDurable(t.Context(), entry); err != nil {
+								t.Fatal(err)
+							}
+
+							if count := dedupAttempts(t, database); count != 2 {
+								t.Fatalf("expired write attempts = %d", count)
+							}
+						case "capacity":
+							for _, session := range []string{"second", "third"} {
+								if err := logger.LogDurable(
+									t.Context(),
+									"codex",
+									session,
+									"Stop",
+									"info",
+									"hook.allowed",
+									nil,
+								); err != nil {
+									t.Fatal(err)
+								}
+							}
+
+							if err := logger.LogNormalizedDurable(t.Context(), entry); err != nil {
+								t.Fatal(err)
+							}
+
+							if count := dedupAttempts(t, database); count != 4 {
+								t.Fatalf("evicted write attempts = %d", count)
+							}
+						}
+					},
+				)
 			},
 		)
 	}

@@ -31,10 +31,8 @@ func TestRecoveryRetriesHistoricalTraversalAfterCatalogRepair(t *testing.T) {
 	originalLog := slog.Default()
 	slog.SetDefault(log)
 	defer slog.SetDefault(originalLog)
-	server, err := daemon.New(t.Context(), log, harness.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	clock := newRecoveryClock(t, log, harness.cfg)
+	server := clock.server
 	defer server.Close()
 	harness.server = server
 	statePath := harness.cfg.AuditCatalogOptions().StatePath
@@ -48,15 +46,9 @@ func TestRecoveryRetriesHistoricalTraversalAfterCatalogRepair(t *testing.T) {
 	}
 
 	server.StartAuditScheduler(t.Context())
-	ownershipWait(
-		t,
-		func() bool {
-			return strings.Contains(readRecoveryLog(t, logPath), "discover audit files failed")
-		},
-	)
-	failedAt := time.Now()
-	// Keep the failure present across a scheduler tick to detect immediate retries.
-	time.Sleep(1100 * time.Millisecond)
+	clock.expectHistoryRetry(t)
+	clock.advance(t, historicalRetryDelay-time.Second)
+	clock.expectHistoryRetry(t)
 	if count := strings.Count(
 		readRecoveryLog(t, logPath),
 		"discover audit files failed",
@@ -76,9 +68,7 @@ func TestRecoveryRetriesHistoricalTraversalAfterCatalogRepair(t *testing.T) {
 
 	close(current.release)
 	ownershipWait(t, func() bool { return ownershipOutcomes(t, harness.cfg)[1] == 1 })
-	// Allow fifteen seconds for dispatch beyond the thirty-second retry delay.
-	timer := time.NewTimer(time.Until(failedAt.Add(45 * time.Second)))
-	defer timer.Stop()
+	clock.advance(t, historicalRetryDelay)
 	select {
 	case recovered := <-harness.service.entered:
 		if !strings.Contains(recovered.input, "backlog-0") {
@@ -90,11 +80,7 @@ func TestRecoveryRetriesHistoricalTraversalAfterCatalogRepair(t *testing.T) {
 			t,
 			func() bool { return ownershipOutcomes(t, harness.cfg) == [4]int{2, 2, 2, 2} },
 		)
-		t.Logf(
-			"historical receipt completed after %s; current receipt completed before retry",
-			time.Since(failedAt),
-		)
-	case <-timer.C:
+	case <-time.After(5 * time.Second):
 		handle, err := ownershipCatalog(t, harness.cfg).OpenWriter(t.Context(), historical)
 		if err != nil {
 			t.Fatal(err)

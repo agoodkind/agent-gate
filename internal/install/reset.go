@@ -31,6 +31,8 @@ type ResetOptions struct {
 // ResetTarget names one independently selectable installation artifact.
 type ResetTarget string
 
+const resetProcessExitWait = 10 * time.Second
+
 const (
 	// ResetTargetDatabase deletes audit databases and catalog state.
 	ResetTargetDatabase ResetTarget = "database"
@@ -73,10 +75,11 @@ func AllResetTargets() []ResetTarget {
 
 // ResetPlan freezes paths and identities observed before shutdown.
 type ResetPlan struct {
-	options     ResetOptions
-	servicePath string
-	catalog     *auditstorage.Catalog
-	processes   []ProcessIdentity
+	options         ResetOptions
+	servicePath     string
+	catalog         *auditstorage.Catalog
+	processes       []ProcessIdentity
+	processExitWait time.Duration
 }
 
 // ResetError identifies the stage that failed without claiming data rollback.
@@ -134,10 +137,11 @@ func PrepareReset(options ResetOptions) (*ResetPlan, error) {
 	}
 
 	plan := &ResetPlan{
-		options:     options,
-		servicePath: service.targetPath,
-		catalog:     nil,
-		processes:   nil,
+		options:         options,
+		servicePath:     service.targetPath,
+		catalog:         nil,
+		processes:       nil,
+		processExitWait: resetProcessExitWait,
 	}
 	catalog, err := auditstorage.NewCatalog(options.Audit)
 	if err != nil {
@@ -346,7 +350,7 @@ func (plan *ResetPlan) stopManagedReset(ctx context.Context) error {
 			ctx,
 			plan.options.Processes,
 			identity,
-			10*time.Second,
+			plan.processExitWait,
 		); err != nil {
 			return &ResetError{Stage: "stop daemon", Err: err}
 		}
