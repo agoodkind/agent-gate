@@ -409,6 +409,7 @@ func (p *deferredProcessor) selectRecoveryFile(
 		if errors.Is(err, io.EOF) {
 			_ = pass.files.Close()
 			pass.files = nil
+
 			return p.selectCurrentRecoveryFile(pass, snapshot.bucket)
 		}
 

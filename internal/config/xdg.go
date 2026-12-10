@@ -9,7 +9,10 @@ import (
 	"path/filepath"
 )
 
-const appName = "agent-gate"
+const (
+	appName = "agent-gate"
+	homeEnv = "HOME"
+)
 
 // DefaultConfigDir returns the XDG-derived config directory for agent-gate.
 //
@@ -25,7 +28,7 @@ func DefaultConfigDir() string {
 	if base == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			home = os.Getenv("HOME")
+			home = os.Getenv(homeEnv)
 		}
 
 		base = filepath.Join(home, ".config")
@@ -53,7 +56,7 @@ func DefaultStateDir() string {
 	if base == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			home = os.Getenv("HOME")
+			home = os.Getenv(homeEnv)
 		}
 
 		base = filepath.Join(home, ".local", "state")
@@ -73,7 +76,7 @@ func DefaultCacheDir() string {
 	if base == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			home = os.Getenv("HOME")
+			home = os.Getenv(homeEnv)
 		}
 
 		base = filepath.Join(home, ".cache")

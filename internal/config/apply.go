@@ -14,7 +14,13 @@ import (
 // The plan retains validated bytes and file identities. Each plan supports one
 // application and checks those identities before committing the replacement.
 //
+// Example:
+//
 //	path, err := ApplyDefaults(plan)
+//	if err != nil {
+//		return err
+//	}
+//	fmt.Println(path)
 func ApplyDefaults(plan *DefaultsPlan) (string, error) {
 	slog.Info("config apply defaults", "has_plan", plan != nil)
 	if err := validateDefaultsPlan(plan); err != nil {

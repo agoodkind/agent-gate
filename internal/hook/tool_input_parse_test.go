@@ -90,6 +90,7 @@ func TestPostToolBatchContinuesWithStringToolTimeout(t *testing.T) {
 	if fields.ToolName != "Monitor" {
 		t.Fatalf("tool name = %q, want Monitor", fields.ToolName)
 	}
+
 	if fields.ToolInputCommand != "echo done" {
 		t.Fatalf("tool command = %q, want echo done", fields.ToolInputCommand)
 	}
