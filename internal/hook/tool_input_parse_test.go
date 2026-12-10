@@ -76,7 +76,11 @@ func TestPostToolBatchContinuesWithStringToolTimeout(t *testing.T) {
 		}]
 	}`
 	evaluation := evaluateHot(
-		t.Context(), []byte(payload), nil, hook.SystemClaude, func(string) string { return "" },
+		t.Context(),
+		[]byte(payload),
+		nil,
+		hook.SystemClaude,
+		func(string) string { return "" },
 	)
 	if evaluation.ExitCode != 0 {
 		t.Fatalf("PostToolBatch exit code = %d, want 0: %s", evaluation.ExitCode, evaluation.Stderr)
