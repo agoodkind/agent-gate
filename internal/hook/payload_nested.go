@@ -156,7 +156,6 @@ type ClaudeToolInput struct {
 	FileText          string         `json:"file_text"`
 	StartLine         int            `json:"startLine"`
 	EndLine           int            `json:"endLine"`
-	Timeout           int            `json:"timeout"`
 	MaxResults        int            `json:"maxResults"`
 	IsRegexp          bool           `json:"isRegexp"`
 	ReplaceAll        bool           `json:"replace_all"`
