@@ -189,7 +189,8 @@ func (p *deferredProcessor) acknowledgePass(pass *recoveryPass) {
 	defer p.service.mu.Unlock()
 	recovery := &p.service.recovery
 	if pass.epoch == p.service.epoch && pass.clockGeneration == recovery.clockGeneration {
-		if pass.currentGeneration == recovery.currentGeneration {
+		if (!pass.historical || pass.currentDone) &&
+			pass.currentGeneration == recovery.currentGeneration {
 			recovery.currentAcknowledged = pass.currentGeneration
 		}
 
@@ -385,16 +386,8 @@ func (p *deferredProcessor) selectRecoveryFile(
 		return true
 	}
 
-	if !pass.historical {
-		if pass.currentDone {
-			p.acknowledgePass(pass)
-			return false
-		}
-
-		pass.bucket = snapshot.bucket
-		pass.currentDone = true
-
-		return true
+	if !pass.historical || pass.currentDone {
+		return p.selectCurrentRecoveryFile(pass, snapshot.bucket)
 	}
 
 	if pass.files == nil {
@@ -414,8 +407,9 @@ func (p *deferredProcessor) selectRecoveryFile(
 	if len(pass.buckets) == 0 {
 		buckets, err := pass.files.Next()
 		if errors.Is(err, io.EOF) {
-			p.acknowledgePass(pass)
-			return false
+			_ = pass.files.Close()
+			pass.files = nil
+			return p.selectCurrentRecoveryFile(pass, snapshot.bucket)
 		}
 
 		if err != nil {
@@ -424,13 +418,32 @@ func (p *deferredProcessor) selectRecoveryFile(
 		}
 
 		pass.buckets = buckets
-		if len(buckets) == 0 {
-			return false
+	}
+
+	// Search retired buckets for work before current receipts use the free dispatch bytes.
+	for len(pass.buckets) != 0 {
+		bucket := pass.buckets[0]
+		pass.buckets = pass.buckets[1:]
+		if bucket.Path != snapshot.bucket.Path {
+			pass.bucket = bucket
+			return true
 		}
 	}
 
-	pass.bucket = pass.buckets[0]
-	pass.buckets = pass.buckets[1:]
+	return false
+}
+
+func (p *deferredProcessor) selectCurrentRecoveryFile(
+	pass *recoveryPass,
+	bucket auditstorage.Bucket,
+) bool {
+	if pass.currentDone {
+		p.acknowledgePass(pass)
+		return false
+	}
+
+	pass.bucket = bucket
+	pass.currentDone = true
 
 	return true
 }
