@@ -59,3 +59,34 @@ func TestParseHookPayloadAcceptsStringToolInput(t *testing.T) {
 		)
 	}
 }
+
+func TestPostToolBatchContinuesWithStringToolTimeout(t *testing.T) {
+	const payload = `{
+		"hook_event_name": "PostToolBatch",
+		"session_id": "monitor-test",
+		"tool_calls": [{
+			"tool_name": "Monitor",
+			"tool_use_id": "toolu_monitor",
+			"tool_input": {"command": "echo done", "timeout": "1800000"},
+			"tool_response": "expires in 5m"
+		}, {
+			"tool_name": "Bash",
+			"tool_use_id": "toolu_bash",
+			"tool_input": {"command": "echo ready", "timeout": 1000}
+		}]
+	}`
+	evaluation := evaluateHot(
+		t.Context(), []byte(payload), nil, hook.SystemClaude, func(string) string { return "" },
+	)
+	if evaluation.ExitCode != 0 {
+		t.Fatalf("PostToolBatch exit code = %d, want 0: %s", evaluation.ExitCode, evaluation.Stderr)
+	}
+
+	fields := evaluation.Deferred.Fields
+	if fields.ToolName != "Monitor" {
+		t.Fatalf("tool name = %q, want Monitor", fields.ToolName)
+	}
+	if fields.ToolInputCommand != "echo done" {
+		t.Fatalf("tool command = %q, want echo done", fields.ToolInputCommand)
+	}
+}
