@@ -33,6 +33,8 @@ func Setup(opts Options) (io.Closer, error) {
 		ServiceNamespace:    "",
 		InstrumentationName: "",
 		Endpoint:            opts.OTLPEndpoint,
+		Sampler:             nil,
+		WrapTracerProvider:  nil,
 	})
 	if err != nil {
 		slog.Error("trace setup failed", "err", err)
