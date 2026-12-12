@@ -4,6 +4,8 @@ package hook
 // renderer must encode for the invoking agent host.
 type ResponseDecision string
 
+const permissionDeny = "deny"
+
 // ResponseDecision variants.
 const (
 	// ResponseDecisionAllow lets the provider continue the hook event.
@@ -109,6 +111,8 @@ func RenderResponse(request ResponseRequest) Response {
 
 func renderForSystem(request ResponseRequest) Response {
 	switch request.System {
+	case SystemAntigravity:
+		return renderAntigravityResponse(request)
 	case SystemCursor:
 		return renderCursorResponse(request)
 	case SystemCodex:

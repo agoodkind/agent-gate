@@ -105,12 +105,23 @@ func (p CopilotPayload) Fields() rules.FieldSet {
 // dispatched on the given agent host. Decoding errors are returned wrapped
 // with context so call sites do not need to wrap them again.
 func ParseHookPayload(system System, rawBytes []byte) (Payload, error) {
-	eventName, err := eventNameFromBytes(rawBytes)
+	eventName, err := eventNameFromBytes(system, rawBytes)
 	if err != nil {
 		return Payload{}, err
 	}
 
 	switch system {
+	case SystemAntigravity:
+		decode := antigravityDecoders[antigravityEvent(eventName)]
+		if decode == nil {
+			slog.Warn("decode Antigravity hook failed", "event", eventName)
+
+			return Payload{}, fmt.Errorf("%w %q", errUnknownAntigravityEvent, eventName)
+		}
+
+		event, err := decode(rawBytes)
+
+		return Payload{System: system, Event: event}, err
 	case SystemCursor:
 		event, err := parseCursorPayload(eventName, rawBytes)
 		return Payload{System: system, Event: event}, err
@@ -148,13 +159,18 @@ func ParseHookPayload(system System, rawBytes []byte) (Payload, error) {
 	}
 }
 
-func eventNameFromBytes(rawBytes []byte) (string, error) {
+func eventNameFromBytes(system System, rawBytes []byte) (string, error) {
 	var envelope struct {
-		HookEventName string `json:"hook_event_name"`
+		AntigravityEvent string `json:"hookEventName"`
+		HookEventName    string `json:"hook_event_name"`
 	}
 	if err := json.Unmarshal(rawBytes, &envelope); err != nil {
 		slog.Warn("decode event name failed", slog.Any("err", err))
 		return "", fmt.Errorf("decode event name: %w", err)
+	}
+
+	if system == SystemAntigravity {
+		return envelope.AntigravityEvent, nil
 	}
 
 	return envelope.HookEventName, nil

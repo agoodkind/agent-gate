@@ -14,6 +14,7 @@ type FieldSet struct {
 	HookEventName        string
 	SessionID            string
 	ConversationID       string
+	InvocationNum        string
 	GenerationID         string
 	Model                string
 	CursorVersion        string
@@ -128,6 +129,7 @@ var fieldStringAccessors = map[config.FieldSelector]func(FieldSet) string{
 	config.FieldHookEventName:        func(f FieldSet) string { return f.HookEventName },
 	config.FieldSessionID:            func(f FieldSet) string { return f.SessionID },
 	config.FieldConversationID:       func(f FieldSet) string { return f.ConversationID },
+	config.FieldInvocationNum:        func(f FieldSet) string { return f.InvocationNum },
 	config.FieldGenerationID:         func(f FieldSet) string { return f.GenerationID },
 	config.FieldModel:                func(f FieldSet) string { return f.Model },
 	config.FieldCursorVersion:        func(f FieldSet) string { return f.CursorVersion },

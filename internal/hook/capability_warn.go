@@ -107,10 +107,7 @@ type ruleSubscription struct {
 	event  string
 }
 
-// ruleSubscriptions expands a rule's Events / ClaudeEvents / CursorEvents /
-// CodexEvents / GeminiEvents into (system, event) pairs. Events without a
-// system prefix apply to every supported system that recognizes the event
-// name in its canonical form.
+// ruleSubscriptions expands shared and provider-specific event filters.
 func ruleSubscriptions(rule *config.Rule) []ruleSubscription {
 	if rule.AllEvents {
 		var out []ruleSubscription
@@ -127,35 +124,21 @@ func ruleSubscriptions(rule *config.Rule) []ruleSubscription {
 	}
 
 	var out []ruleSubscription
-	if !rule.ProviderDisabled("claude") {
-		for _, e := range rule.ClaudeEvents {
-			out = append(out, ruleSubscription{SystemClaude, e})
+	add := func(system System, events []string) {
+		if rule.ProviderDisabled(system.String()) {
+			return
 		}
-	}
 
-	if !rule.ProviderDisabled("codex") {
-		for _, e := range rule.CodexEvents {
-			out = append(out, ruleSubscription{SystemCodex, e})
+		for _, event := range events {
+			out = append(out, ruleSubscription{system, event})
 		}
 	}
-
-	if !rule.ProviderDisabled("copilot") {
-		for _, e := range rule.CopilotEvents {
-			out = append(out, ruleSubscription{SystemCopilot, e})
-		}
-	}
-
-	if !rule.ProviderDisabled("cursor") {
-		for _, e := range rule.CursorEvents {
-			out = append(out, ruleSubscription{SystemCursor, e})
-		}
-	}
-
-	if !rule.ProviderDisabled("gemini") {
-		for _, e := range rule.GeminiEvents {
-			out = append(out, ruleSubscription{SystemGemini, e})
-		}
-	}
+	add(SystemClaude, rule.ClaudeEvents)
+	add(SystemCodex, rule.CodexEvents)
+	add(SystemCopilot, rule.CopilotEvents)
+	add(SystemCursor, rule.CursorEvents)
+	add(SystemAntigravity, rule.AntigravityEvents)
+	add(SystemGemini, rule.GeminiEvents)
 
 	for _, e := range rule.Events {
 		// Events without a provider prefix: the daemon routes the same event
@@ -167,6 +150,7 @@ func ruleSubscriptions(rule *config.Rule) []ruleSubscription {
 			SystemCopilot,
 			SystemCursor,
 			SystemGemini,
+			SystemAntigravity,
 			SystemResponse,
 		} {
 			if rule.ProviderDisabled(sys.String()) {

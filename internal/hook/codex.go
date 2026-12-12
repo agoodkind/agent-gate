@@ -87,7 +87,7 @@ func CodexBlockText(eventName, text string) []byte {
 		resp.SystemMessage = text
 		resp.HookSpecificOutput = &CodexHookSpecificOutput{
 			HookEventName:            "PreToolUse",
-			PermissionDecision:       "deny",
+			PermissionDecision:       permissionDeny,
 			PermissionDecisionReason: text,
 			Decision:                 nil,
 			AdditionalContext:        "",
@@ -99,7 +99,7 @@ func CodexBlockText(eventName, text string) []byte {
 			PermissionDecision:       "",
 			PermissionDecisionReason: "",
 			Decision: &CodexPermissionDecision{
-				Behavior: "deny",
+				Behavior: permissionDeny,
 				Message:  text,
 			},
 			AdditionalContext: "",

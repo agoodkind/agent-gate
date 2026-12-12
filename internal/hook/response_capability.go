@@ -6,6 +6,8 @@ package hook
 // while still being able to inject context or replace a tool result.
 type ResponseCapability uint8
 
+const toolOutputTarget = "tool_output"
+
 const (
 	// ResponseCapabilityNone means the provider event accepts no model-facing
 	// injection or mutation response.
@@ -18,6 +20,8 @@ const (
 	ResponseCapabilityToolInputMutation
 	// ResponseCapabilityToolOutputMutation replaces structured tool output.
 	ResponseCapabilityToolOutputMutation
+	// ResponseCapabilityToolTextMutation replaces tool output with plain text.
+	ResponseCapabilityToolTextMutation
 )
 
 // Supports reports whether capability includes wanted.
@@ -29,6 +33,15 @@ func (c ResponseCapability) Supports(wanted ResponseCapability) bool {
 // absent from this table are intentionally no-ops so a newly observed event
 // cannot inject or mutate context before its contract is verified.
 var responseCapabilityTable = map[capabilityKey]ResponseCapability{
+	{SystemAntigravity, string(antigravityEventSessionStart)}:   ResponseCapabilityInject,
+	{SystemAntigravity, string(antigravityEventPreInvocation)}:  ResponseCapabilityInject,
+	{SystemAntigravity, string(antigravityEventPostInvocation)}: ResponseCapabilityInject,
+	{
+		SystemAntigravity,
+		string(antigravityEventPreToolUse),
+	}: ResponseCapabilityToolInputMutation,
+	{SystemAntigravity, string(antigravityEventPostToolUse)}: ResponseCapabilityToolTextMutation,
+
 	{SystemClaude, "SessionStart"}:        ResponseCapabilityInject,
 	{SystemClaude, "Setup"}:               ResponseCapabilityInject,
 	{SystemClaude, "SubagentStart"}:       ResponseCapabilityInject,
@@ -74,7 +87,7 @@ func LookupResponseCapability(system System, event string) ResponseCapability {
 
 func responseMutationTarget(capability ResponseCapability) (string, bool) {
 	if capability.Supports(ResponseCapabilityPromptMutation) {
-		return "prompt", false
+		return schemaPrompt, false
 	}
 
 	if capability.Supports(ResponseCapabilityToolInputMutation) {
@@ -82,7 +95,11 @@ func responseMutationTarget(capability ResponseCapability) (string, bool) {
 	}
 
 	if capability.Supports(ResponseCapabilityToolOutputMutation) {
-		return "tool_output", true
+		return toolOutputTarget, true
+	}
+
+	if capability.Supports(ResponseCapabilityToolTextMutation) {
+		return toolOutputTarget, false
 	}
 
 	return "", false

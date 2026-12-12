@@ -1,24 +1,34 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 )
 
-var validDisableProviders = []string{"claude", "cursor", "codex", "copilot", "gemini"}
+var errUnknownDisabledProvider = errors.New("unknown disable_providers entry")
+
+var validDisableProviders = []string{
+	"claude",
+	"cursor",
+	"codex",
+	"copilot",
+	"gemini",
+	"antigravity",
+}
 
 func validateDisableProviders(ruleName string, providers []string) error {
 	for _, provider := range providers {
 		if !slices.Contains(validDisableProviders, provider) {
+			slog.Warn("unknown disabled provider", "rule", ruleName, "provider", provider)
+
 			return fmt.Errorf(
-				"rule %q: unknown disable_providers entry %q (expected one of %q, %q, %q, %q, or %q)",
+				"rule %q: %w %q (expected one of %q)",
 				ruleName,
+				errUnknownDisabledProvider,
 				provider,
-				validDisableProviders[0],
-				validDisableProviders[1],
-				validDisableProviders[2],
-				validDisableProviders[3],
-				validDisableProviders[4],
+				validDisableProviders,
 			)
 		}
 	}

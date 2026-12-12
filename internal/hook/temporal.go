@@ -17,6 +17,12 @@ func UserPrompt(payload Payload) (string, bool) {
 		}
 
 		prompt = event.Prompt
+	case antigravityPreInvocation:
+		if event.InvocationNum == nil || *event.InvocationNum != 0 {
+			return "", false
+		}
+
+		prompt = event.LastUserInput
 	case GeminiBeforeAgentPayload:
 		prompt = event.Prompt
 	default:

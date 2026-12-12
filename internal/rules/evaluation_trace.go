@@ -420,6 +420,10 @@ const (
 	providerCursorBeforeRead    providerEvent = "cursor\x00beforeReadFile"
 	providerCursorBeforePrompt  providerEvent = "cursor\x00beforeSubmitPrompt"
 	providerCursorBeforeTabRead providerEvent = "cursor\x00beforeTabFileRead"
+	providerAgyPreTool          providerEvent = "antigravity\x00PreToolUse"
+	providerAgyPreInvocation    providerEvent = "antigravity\x00PreInvocation"
+	providerAgyPostInvocation   providerEvent = "antigravity\x00PostInvocation"
+	providerAgyStop             providerEvent = "antigravity\x00Stop"
 	providerGeminiBeforeTool    providerEvent = "gemini\x00BeforeTool"
 	providerCodexPostTool       providerEvent = "codex\x00PostToolUse"
 	providerCursorPostTool      providerEvent = "cursor\x00postToolUse"
@@ -527,7 +531,8 @@ func providerBlockingCapability(system string, eventName string) string {
 		providerCodexPreTool, providerCodexPermission, providerCodexPrompt,
 		providerCursorPreTool, providerCursorBeforeShell, providerCursorBeforeMCP,
 		providerCursorBeforeRead, providerCursorBeforePrompt, providerCursorBeforeTabRead,
-		providerGeminiBeforeTool:
+		providerGeminiBeforeTool, providerAgyPreTool, providerAgyPreInvocation,
+		providerAgyPostInvocation, providerAgyStop:
 		return "block"
 	case providerCodexPostTool, providerCursorPostTool:
 		return "substitute"

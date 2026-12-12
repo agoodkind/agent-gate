@@ -446,6 +446,17 @@ func payloadCandidates(
 		)
 	}
 
+	if hasAntigravityPayload(payload) {
+		candidates = append(
+			candidates,
+			payloadCandidate(
+				"antigravity_fields",
+				SystemAntigravity,
+				classificationStrengthPayload,
+			),
+		)
+	}
+
 	if hasCopilotPayload(payload) {
 		candidates = append(
 			candidates,
@@ -458,7 +469,7 @@ func payloadCandidates(
 			candidates,
 			classificationCandidate{
 				source:     "payload_event",
-				provenance: "hook_event_name",
+				provenance: schemaHookEventName,
 				signal:     payload.HookEventName,
 				provider:   SystemGemini,
 				strength:   classificationStrengthPayload,
@@ -482,14 +493,14 @@ func payloadCandidates(
 			candidates,
 			classificationCandidate{
 				source:     "payload_event",
-				provenance: "hook_event_name",
+				provenance: schemaHookEventName,
 				signal:     payload.HookEventName,
 				provider:   SystemCursor,
 				strength:   classificationStrengthShared,
 			},
 			classificationCandidate{
 				source:     "payload_event",
-				provenance: "hook_event_name",
+				provenance: schemaHookEventName,
 				signal:     payload.HookEventName,
 				provider:   SystemCopilot,
 				strength:   classificationStrengthShared,
@@ -802,14 +813,18 @@ func unmarshalClassificationPayload(
 		)
 	}
 
-	input.EventName = payload.HookEventName
+	input.EventName = firstNonEmpty(payload.HookEventName, payload.AntigravityEvent)
 	input.Shapes = detectedPayloadShapes(payload)
 
 	return input, payload, nil
 }
 
 func detectedPayloadShapes(payload DetectionPayload) []string {
-	shapes := make([]string, 0, 5)
+	var shapes []string
+	if hasAntigravityPayload(payload) {
+		shapes = append(shapes, "antigravity_fields")
+	}
+
 	if hasCursorPayload(payload) {
 		shapes = append(shapes, "cursor_fields")
 	}
@@ -885,6 +900,8 @@ func providerFromSignal(value string) System {
 		return SystemCursor
 	case "codex", "openai-codex":
 		return SystemCodex
+	case providerSignal(hookSystemNameAntigravity), "agy":
+		return SystemAntigravity
 	case "gemini", "gemini-cli", "google-gemini":
 		return SystemGemini
 	case "vscode", "code":

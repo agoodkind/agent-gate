@@ -229,6 +229,8 @@ const (
 	FieldLastResponseOutput
 	// FieldResponseOutput selects the current rule's configured response fallback.
 	FieldResponseOutput
+	// FieldInvocationNum selects the zero-based model call index within a turn.
+	FieldInvocationNum
 )
 
 // FieldSelectorSpec preserves the user-facing path for diagnostics while using
@@ -245,6 +247,7 @@ var fieldSelectorByPath = map[string]FieldSelector{
 	"hook_event_name":              FieldHookEventName,
 	"session_id":                   FieldSessionID,
 	"conversation_id":              FieldConversationID,
+	"invocation_num":               FieldInvocationNum,
 	"generation_id":                FieldGenerationID,
 	"model":                        FieldModel,
 	"cursor_version":               FieldCursorVersion,

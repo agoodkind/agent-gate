@@ -92,17 +92,25 @@ diagnostic_format = "detailed" # detailed | message_only
 redact_diagnostics = false
 disable_if_env = ["AGENT_GATE_MAINTENANCE"]
 
-# Provider-specific filters can supplement or replace shared `events` for the
-# five providers with dedicated fields:
+# Provider-specific filters can supplement or replace shared `events`.
 #   claude_events = ["PreToolUse"]
 #   codex_events = ["PreToolUse"]
 #   copilot_events = ["userPromptTransformed"]
 #   cursor_events = ["preToolUse", "beforeShellExecution"]
 #   gemini_events = ["BeforeTool"]
+#   antigravity_events = ["PreToolUse"]
 
 # Response rules use the same matching primitives as block and audit rules.
 # A rule with response action plus event filters and no pattern or conditions
 # matches every selected event. output_file is relative to this config file.
+#
+# [[rules]]
+# name = "antigravity-prompt-context"
+# antigravity_events = ["PreInvocation"]
+# field_paths = ["invocation_num"]
+# pattern = "^0$"
+# action = "inject"
+# output_file = "responses-rule.md"
 #
 # [[rules]]
 # name = "session-context"

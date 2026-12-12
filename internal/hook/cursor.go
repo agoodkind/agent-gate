@@ -101,7 +101,7 @@ func CursorBlock(ruleName, message string) []byte {
 // carrying the given free-form text in both message channels.
 func CursorBlockText(text string) []byte {
 	resp := cursorResponse{
-		Permission:           "deny",
+		Permission:           permissionDeny,
 		Continue:             nil,
 		UserMessage:          text,
 		AgentMessage:         text,
