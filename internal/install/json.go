@@ -54,6 +54,18 @@ func prepareJSONHooks(
 		target = make(map[string]json.RawMessage)
 	}
 
+	if tool == string(ProviderAntigravity) {
+		if err := setAntigravityHooks(target, renderedHooks); err != nil {
+			return nil, logInstallError(
+				"merge Antigravity hooks failed",
+				fmt.Errorf("merge %s: %w", targetPath, err),
+				slog.String("path", targetPath),
+			)
+		}
+
+		return marshalJSONHookConfig(targetPath, target)
+	}
+
 	if cursor {
 		if _, ok := target["version"]; !ok {
 			target["version"] = json.RawMessage("1")

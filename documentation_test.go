@@ -434,7 +434,10 @@ func TestDocumentedProvidersMatchShippedTemplates(t *testing.T) {
 	}
 
 	sort.Strings(providers)
-	if got := strings.Join(providers, ","); got != "claude,codex,copilot,cursor,gemini" {
+	if got := strings.Join(
+		providers,
+		",",
+	); got != "antigravity,claude,codex,copilot,cursor,gemini" {
 		t.Fatalf("shipped providers = %q", got)
 	}
 
@@ -442,11 +445,12 @@ func TestDocumentedProvidersMatchShippedTemplates(t *testing.T) {
 	hooks := readFiles(t, "HOOKS.md")
 	schemas := readFiles(t, "docs/hook-schemas.md")
 	providerNames := map[string]string{
-		"claude":  "Claude",
-		"codex":   "Codex",
-		"copilot": "Copilot",
-		"cursor":  "Cursor",
-		"gemini":  "Gemini",
+		"claude":      "Claude",
+		"codex":       "Codex",
+		"copilot":     "Copilot",
+		"cursor":      "Cursor",
+		"gemini":      "Gemini",
+		"antigravity": "Antigravity",
 	}
 
 	for _, provider := range providers {

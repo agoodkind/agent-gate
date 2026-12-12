@@ -1,0 +1,48 @@
+{
+  "SessionStart": [
+    {
+      "type": "command",
+      "command": "__AGENT_GATE_BIN__ managed-hook antigravity"
+    }
+  ],
+  "PreInvocation": [
+    {
+      "type": "command",
+      "command": "__AGENT_GATE_BIN__ managed-hook antigravity"
+    }
+  ],
+  "PreToolUse": [
+    {
+      "matcher": "*",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "__AGENT_GATE_BIN__ managed-hook antigravity"
+        }
+      ]
+    }
+  ],
+  "PostToolUse": [
+    {
+      "matcher": "*",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "__AGENT_GATE_BIN__ managed-hook antigravity"
+        }
+      ]
+    }
+  ],
+  "PostInvocation": [
+    {
+      "type": "command",
+      "command": "__AGENT_GATE_BIN__ managed-hook antigravity"
+    }
+  ],
+  "Stop": [
+    {
+      "type": "command",
+      "command": "__AGENT_GATE_BIN__ managed-hook antigravity"
+    }
+  ]
+}

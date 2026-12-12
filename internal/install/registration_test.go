@@ -32,6 +32,7 @@ func TestReadManagedLifecycleCommandReadsInstalledProviders(t *testing.T) {
 		{ProviderCodex, "SessionStart", []string{"managed-hook", "codex"}},
 		{ProviderCursor, "sessionStart", []string{"managed-hook", "cursor"}},
 		{ProviderGemini, "SessionStart", []string{"managed-hook", "gemini"}},
+		{ProviderAntigravity, "SessionStart", []string{"managed-hook", "antigravity"}},
 		{ProviderCopilot, "sessionStart", []string{"managed-hook", "copilot", "sessionStart"}},
 	}
 	for _, test := range tests {

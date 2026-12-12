@@ -7,7 +7,7 @@ import (
 )
 
 func TestParseProvidersReturnsCanonicalOrder(t *testing.T) {
-	providers, err := ParseProviders("copilot,claude,gemini,codex,cursor")
+	providers, err := ParseProviders("copilot,claude,antigravity,gemini,codex,cursor")
 	if err != nil {
 		t.Fatalf("ParseProviders: %v", err)
 	}

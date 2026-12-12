@@ -138,7 +138,7 @@ else
         --repo agoodkind/agent-gate --binary agent-gate "$@" -- \
         setup \
         --non-interactive \
-        --providers claude,codex,cursor,gemini,copilot \
+        --providers claude,codex,cursor,gemini,copilot,antigravity \
         --audit-profile full \
         --auto-update apply </dev/null &
 fi

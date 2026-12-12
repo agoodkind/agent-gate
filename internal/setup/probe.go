@@ -210,6 +210,9 @@ func marshalLifecycleProbePayload(provider installer.Provider, setupID string) (
 	case installer.ProviderClaude, installer.ProviderCodex, installer.ProviderGemini:
 		fields["hook_event_name"] = "SessionStart"
 		fields["session_id"] = setupID
+	case installer.ProviderAntigravity:
+		fields["hookEventName"] = "SessionStart"
+		fields["conversationId"] = setupID
 	case installer.ProviderCursor:
 		fields["hook_event_name"] = "sessionStart"
 		fields["session_id"] = setupID

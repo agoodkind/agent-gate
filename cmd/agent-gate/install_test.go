@@ -476,6 +476,7 @@ mode = "apply"
 			"--no-codex",
 			"--no-cursor",
 			"--no-gemini",
+			"--no-antigravity",
 			"--no-copilot",
 			"--auto-update",
 			config.UpdateModeCheck,
@@ -536,6 +537,7 @@ func TestRunInstallAllAppliesPreparedHookBytesAfterServiceReadiness(t *testing.T
 			"--no-claude",
 			"--no-codex",
 			"--no-gemini",
+			"--no-antigravity",
 			"--no-copilot",
 		},
 		dependencies,
@@ -591,6 +593,7 @@ func TestRunInstallAllHonorsOptOutFlags(t *testing.T) {
 			"--no-codex",
 			"--no-cursor",
 			"--no-gemini",
+			"--no-antigravity",
 			"--no-copilot",
 		},
 		dependencies,
@@ -624,7 +627,7 @@ func TestRunInstallProvidersUseCanonicalOrder(t *testing.T) {
 	}
 
 	exitCode := runInstallWithDependencies(
-		[]string{"hooks", "--providers", "gemini,claude,cursor"},
+		[]string{"hooks", "--providers", "antigravity,gemini,claude,cursor"},
 		dependencies,
 	)
 	if exitCode != 0 {
@@ -634,6 +637,7 @@ func TestRunInstallProvidersUseCanonicalOrder(t *testing.T) {
 		agentinstall.ProviderClaude,
 		agentinstall.ProviderCursor,
 		agentinstall.ProviderGemini,
+		agentinstall.ProviderAntigravity,
 	}
 	if !reflect.DeepEqual(hooks.Providers, want) {
 		t.Fatalf("providers = %v, want %v", hooks.Providers, want)
@@ -648,6 +652,7 @@ func TestRunInstallRejectsMixedProviderSelectionForms(t *testing.T) {
 		"--no-codex",
 		"--no-cursor",
 		"--no-gemini",
+		"--no-antigravity",
 		"--no-copilot",
 	} {
 		t.Run(
@@ -712,6 +717,7 @@ func TestRunInstallAllSharedPlanPreservesAllLegacyProviderOptOuts(t *testing.T) 
 			"--no-codex",
 			"--no-cursor",
 			"--no-gemini",
+			"--no-antigravity",
 			"--no-copilot",
 		},
 		dependencies,

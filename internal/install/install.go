@@ -249,8 +249,8 @@ func prepareProviderHooks(
 		}
 
 		plan.addWrite(targetPath, provider, content)
-	case ProviderGemini:
-		targetPath := filepath.Join(homeDir, ".gemini", "settings.json")
+	case ProviderGemini, ProviderAntigravity:
+		targetPath := lifecycleConfigurationPath(homeDir, provider)
 		content, err := prepareJSONHooks(
 			options.TemplatesDir,
 			string(provider),
@@ -366,6 +366,20 @@ func prepareHookRemoval(provider Provider, targetPath string) ([]byte, bool, err
 
 	if target == nil {
 		return content, true, nil
+	}
+
+	if provider == ProviderAntigravity {
+		if _, found := target[agentGateBinaryName]; !found {
+			return nil, false, nil
+		}
+
+		if err := setAntigravityHooks(target, nil); err != nil {
+			return nil, false, fmt.Errorf("remove hooks from %s: %w", targetPath, err)
+		}
+
+		output, err := marshalJSONHookConfig(targetPath, target)
+
+		return output, err == nil, err
 	}
 
 	cleaned, err := mergeJSONHooks(target["hooks"], json.RawMessage(`{}`))

@@ -24,6 +24,7 @@ func TestLifecycleProbePayloadsContainOnlySessionIdentity(t *testing.T) {
 		{installer.ProviderCursor, "sessionStart", "session_id"},
 		{installer.ProviderGemini, "SessionStart", "session_id"},
 		{installer.ProviderCopilot, "", "sessionId"},
+		{installer.ProviderAntigravity, "SessionStart", "conversationId"},
 	} {
 		t.Run(
 			string(test.provider),
@@ -56,8 +57,13 @@ func TestLifecycleProbePayloadsContainOnlySessionIdentity(t *testing.T) {
 				}
 
 				if test.eventName != "" {
+					key := "hook_event_name"
+					if test.provider == installer.ProviderAntigravity {
+						key = "hookEventName"
+					}
+
 					var eventName string
-					if err := json.Unmarshal(fields["hook_event_name"], &eventName); err != nil {
+					if err := json.Unmarshal(fields[key], &eventName); err != nil {
 						t.Fatalf("Unmarshal event name: %v", err)
 					}
 

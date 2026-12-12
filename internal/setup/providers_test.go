@@ -34,6 +34,7 @@ func TestDetectProvidersSeparatesClientsAndManagedRegistrations(t *testing.T) {
 	}
 
 	claudePath := filepath.Join(t.TempDir(), "claude")
+	agyPath := filepath.Join(t.TempDir(), "agy")
 	geminiPath := filepath.Join(t.TempDir(), "gemini")
 	states, err := DetectProviders(DetectOptions{
 		HomeDir: homeDir,
@@ -41,6 +42,8 @@ func TestDetectProvidersSeparatesClientsAndManagedRegistrations(t *testing.T) {
 			switch name {
 			case "claude":
 				return claudePath, nil
+			case "agy":
+				return agyPath, nil
 			case "gemini":
 				return geminiPath, nil
 			default:
@@ -58,6 +61,7 @@ func TestDetectProvidersSeparatesClientsAndManagedRegistrations(t *testing.T) {
 		{Provider: installer.ProviderCursor, ManagedRegistration: true},
 		{Provider: installer.ProviderGemini, ClientPath: geminiPath},
 		{Provider: installer.ProviderCopilot},
+		{Provider: installer.ProviderAntigravity, ClientPath: agyPath},
 	}
 	if !reflect.DeepEqual(states, want) {
 		t.Fatalf("states = %#v, want %#v", states, want)
