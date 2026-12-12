@@ -178,7 +178,7 @@ func (stop antigravityStop) finalReply(line []byte) json.RawMessage {
 func antigravityStopFeedback(footer string, violations []rules.Violation) string {
 	for _, violation := range violations {
 		if violation.FieldPath == schemaLastAssistantMessage {
-			return strings.TrimSpace(footer + "\n\n" + rewriteReply)
+			return rewriteReply
 		}
 	}
 

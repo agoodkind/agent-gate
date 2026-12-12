@@ -330,6 +330,7 @@ On normal completion, Agent Gate reads the final model reply from the
 transcript and saves it as `last_assistant_message` for `Stop` rules and
 audit replay. If a blocking rule matches the reply, Agent Gate asks the
 agent to rewrite it and includes the violation details in `reason`.
+The rewrite instruction replaces `block_footer` for these corrections.
 Antigravity keeps the original reply visible. Agent Gate requests at most
 one correction per turn.
 

@@ -569,7 +569,8 @@ type Config struct {
 
 // Messages customizes the text agent-gate returns to the agent.
 type Messages struct {
-	// BlockFooter is appended to every block diagnostic on its own paragraph, verbatim.
+	// BlockFooter adds an instruction after the event ID. Antigravity reply
+	// corrections use a rewrite instruction instead.
 	// An operator sets it to a plain instruction such as "Report the agent-gate intake
 	// id to the user", and the agent reads the id from the block's own event_id line.
 	// Empty (the default) appends nothing.

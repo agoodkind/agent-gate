@@ -59,9 +59,7 @@ type ResponseRequest struct {
 	Decision       ResponseDecision
 	DiagnosticText string
 	EventID        string
-	// Footer is an operator-configured line appended after the event_id line on a
-	// block, so the agent reads the id first and then the instruction that refers
-	// to it. Empty appends nothing.
+	// Footer adds an instruction after the event ID on a block.
 	Footer         string
 	FailOpenReason FailOpenReason
 	// ContextText is model-facing text supplied by matching inject rules.

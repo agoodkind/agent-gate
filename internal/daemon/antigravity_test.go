@@ -105,6 +105,7 @@ func TestAntigravityReplyCorrection(t *testing.T) {
 	)
 	rule.AntigravityEvents = []string{"Stop"}
 	cfg := &config.Config{Rules: []config.Rule{rule}}
+	cfg.Messages.BlockFooter = "Report false positives to the user."
 	if errs := hook.ValidateConfig(cfg); len(errs) != 0 {
 		t.Fatal(errs)
 	}
@@ -136,6 +137,10 @@ func TestAntigravityReplyCorrection(t *testing.T) {
 
 	original := prepare("Correct.", false)
 	reason := evaluate(original, "continue")
+	if strings.Contains(reason, cfg.Messages.BlockFooter) {
+		t.Fatalf("rewrite included conflicting block instructions: %q", reason)
+	}
+
 	if !strings.Contains(reason, rule.Name) || !strings.Contains(reason, advice) ||
 		!strings.Contains(strings.ToLower(reason), "rewrite") {
 		t.Fatalf("missing correction details in %q", reason)
