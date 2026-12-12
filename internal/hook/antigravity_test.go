@@ -195,6 +195,7 @@ func TestAntigravityBlocks(t *testing.T) {
 		{"PostToolUse", tool, "{}", false},
 		{"Stop", stop, `"decision":"continue"`, true},
 		{"Stop", stop + `,"continuationActive":true`, `"decision":"stop"`, false},
+		{"Stop", stop + `,"executionNum":1,"continuationActive":false`, `"decision":"stop"`, false},
 		{"Stop", `,"terminationReason":"USER_CANCELED"`, `"decision":"stop"`, false},
 		{"Stop", `,"terminationReason":"ERROR","error":"error"`, `"decision":"stop"`, false},
 	}

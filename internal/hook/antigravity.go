@@ -137,7 +137,8 @@ func (p antigravityStop) Fields() rules.FieldSet {
 	fields := p.antigravityEnvelope.Fields()
 	fields.LastAssistantMessage = p.LastAssistantMessage
 	fields.Reason = p.TerminationReason
-	fields.StopHookActive = boolString(p.ContinuationActive)
+	// agy 1.5.27 can report continuationActive=false after a Stop retry.
+	fields.StopHookActive = boolString(p.ContinuationActive || p.ExecutionNum > 0)
 	fields.Error = p.Error
 
 	return fields
