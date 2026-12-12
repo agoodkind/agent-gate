@@ -871,6 +871,7 @@ func diffConditionGateMatch(fields FieldSet, c *config.Condition) bool {
 				CodexEvents:       nil,
 				CopilotEvents:     nil,
 				GeminiEvents:      nil,
+				AntigravityEvents: nil,
 				DisableProviders:  nil,
 				AllEvents:         false,
 				Conditions:        nil,
@@ -949,6 +950,7 @@ func shellReadConditionGateMatch(fields FieldSet, c *config.Condition) bool {
 				CodexEvents:       nil,
 				CopilotEvents:     nil,
 				GeminiEvents:      nil,
+				AntigravityEvents: nil,
 				DisableProviders:  nil,
 				AllEvents:         false,
 				Conditions:        nil,
@@ -1020,11 +1022,12 @@ func appliesToEvent(rule *config.Rule, system, eventName string) bool {
 type ruleSystem string
 
 const (
-	ruleSystemClaude  ruleSystem = "claude"
-	ruleSystemCodex   ruleSystem = "codex"
-	ruleSystemCopilot ruleSystem = "copilot"
-	ruleSystemCursor  ruleSystem = "cursor"
-	ruleSystemGemini  ruleSystem = "gemini"
+	ruleSystemClaude      ruleSystem = "claude"
+	ruleSystemCodex       ruleSystem = "codex"
+	ruleSystemCopilot     ruleSystem = "copilot"
+	ruleSystemCursor      ruleSystem = "cursor"
+	ruleSystemAntigravity ruleSystem = "antigravity"
+	ruleSystemGemini      ruleSystem = "gemini"
 )
 
 func systemSpecificEvents(rule *config.Rule, system string) []string {
@@ -1037,6 +1040,8 @@ func systemSpecificEvents(rule *config.Rule, system string) []string {
 		return rule.CodexEvents
 	case ruleSystemCopilot:
 		return rule.CopilotEvents
+	case ruleSystemAntigravity:
+		return rule.AntigravityEvents
 	case ruleSystemGemini:
 		return rule.GeminiEvents
 	default:

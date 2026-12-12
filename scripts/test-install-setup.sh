@@ -106,13 +106,13 @@ assert_bytes "$CAPTURE_DIR/hosted-args" \
     -- \
     setup \
     --non-interactive \
-    --providers claude,codex,cursor,gemini,copilot \
+    --providers claude,codex,cursor,gemini,copilot,antigravity \
     --audit-profile full \
     --auto-update apply
 assert_bytes "$CAPTURE_DIR/setup-args" \
     setup \
     --non-interactive \
-    --providers claude,codex,cursor,gemini,copilot \
+    --providers claude,codex,cursor,gemini,copilot,antigravity \
     --audit-profile full \
     --auto-update apply
 assert_download_removed "$CAPTURE_DIR"

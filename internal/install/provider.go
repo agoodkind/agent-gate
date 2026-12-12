@@ -19,6 +19,8 @@ const (
 	ProviderGemini Provider = "gemini"
 	// ProviderCopilot selects GitHub Copilot hooks.
 	ProviderCopilot Provider = "copilot"
+	// ProviderAntigravity selects Antigravity hooks.
+	ProviderAntigravity Provider = "antigravity"
 )
 
 var canonicalProviders = [...]Provider{
@@ -27,6 +29,7 @@ var canonicalProviders = [...]Provider{
 	ProviderCursor,
 	ProviderGemini,
 	ProviderCopilot,
+	ProviderAntigravity,
 }
 
 // AllProviders returns every supported provider in canonical installation order.
@@ -96,7 +99,8 @@ func providersFromSet(requested map[Provider]bool) []Provider {
 
 func isKnownProvider(provider Provider) bool {
 	switch provider {
-	case ProviderClaude, ProviderCodex, ProviderCursor, ProviderGemini, ProviderCopilot:
+	case ProviderClaude, ProviderCodex, ProviderCursor, ProviderGemini, ProviderCopilot,
+		ProviderAntigravity:
 		return true
 	default:
 		return false

@@ -61,7 +61,7 @@ func GeminiBlockText(eventName, text string) []byte {
 		SuppressOutput: nil,
 		Continue:       nil,
 		StopReason:     "",
-		Decision:       "deny",
+		Decision:       permissionDeny,
 		Reason:         text,
 	}
 

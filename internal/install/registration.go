@@ -184,8 +184,8 @@ func ReadManagedLifecycleCommandContext(
 
 func lifecycleRegistration(provider Provider) (string, []string, []string) {
 	switch provider {
-	case ProviderClaude:
-		return "SessionStart", []string{""}, []string{"managed-hook", "claude"}
+	case ProviderClaude, ProviderAntigravity:
+		return "SessionStart", []string{""}, []string{"managed-hook", string(provider)}
 	case ProviderCodex:
 		return "SessionStart", []string{"startup|resume|clear"}, []string{"managed-hook", "codex"}
 	case ProviderCursor:
@@ -247,6 +247,10 @@ func readLifecycleGroups(
 		}
 
 		return configuration.Hooks.SessionStart, nil
+	}
+
+	if provider == ProviderAntigravity {
+		return antigravityLifecycleGroups(ctx, content)
 	}
 
 	var configuration jsonHookConfiguration
@@ -320,6 +324,8 @@ func lifecycleConfigurationPath(homeDir string, provider Provider) string {
 		return filepath.Join(homeDir, ".codex", "config.toml")
 	case ProviderCursor:
 		return filepath.Join(homeDir, ".cursor", "hooks.json")
+	case ProviderAntigravity:
+		return filepath.Join(homeDir, ".gemini", "config", "hooks.json")
 	case ProviderGemini:
 		return filepath.Join(homeDir, ".gemini", "settings.json")
 	case ProviderCopilot:

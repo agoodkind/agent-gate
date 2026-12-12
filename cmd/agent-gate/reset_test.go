@@ -124,6 +124,7 @@ func (f *resetInstallationFixture) ReadPreservedFiles() map[string][]byte {
 		filepath.Join(f.home, ".codex", "config.toml"),
 		filepath.Join(f.home, ".cursor", "hooks.json"),
 		filepath.Join(f.home, ".gemini", "settings.json"),
+		filepath.Join(f.home, ".gemini", "config", "hooks.json"),
 		filepath.Join(f.home, ".copilot", "hooks", "agent-gate.json"),
 	}
 	result := make(map[string][]byte)

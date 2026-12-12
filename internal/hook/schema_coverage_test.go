@@ -45,6 +45,10 @@ func TestSchemaPathsHaveTypedSelectors(t *testing.T) {
 		checkSchema("copilot", eventName, schema)
 	}
 
+	for eventName, schema := range antigravitySchema {
+		checkSchema("antigravity", eventName, schema)
+	}
+
 	for eventName, schema := range geminiSchema {
 		checkSchema("gemini", string(eventName), schema)
 	}
@@ -63,6 +67,10 @@ func TestKnownEventsDecodeToConcretePayloads(t *testing.T) {
 	checkEvent := func(system System, eventName string) {
 		t.Helper()
 		rawPayload := []byte(`{"hook_event_name":"` + eventName + `"}`)
+		if system == SystemAntigravity {
+			rawPayload = []byte(`{"hookEventName":"` + eventName + `"}`)
+		}
+
 		payload, err := ParseHookPayload(system, rawPayload)
 		if err != nil {
 			t.Fatalf("ParseHookPayload(%s, %s): %v", system.String(), eventName, err)
@@ -91,6 +99,10 @@ func TestKnownEventsDecodeToConcretePayloads(t *testing.T) {
 
 	for eventName := range copilotSchema {
 		checkEvent(SystemCopilot, eventName)
+	}
+
+	for eventName := range antigravitySchema {
+		checkEvent(SystemAntigravity, eventName)
 	}
 
 	for eventName := range geminiSchema {

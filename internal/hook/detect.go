@@ -1,6 +1,4 @@
-// Package hook decodes hook payloads emitted by supported agent hosts
-// (Claude, Cursor, Codex, Gemini, VS Code, Copilot) into a closed set of
-// typed events that the rules engine can evaluate.
+// Package hook decodes agent hook payloads into typed events.
 package hook
 
 import (
@@ -12,6 +10,8 @@ import (
 // DetectionPayload is the shallow envelope used to identify which agent
 // host produced a hook payload before the full schema is resolved.
 type DetectionPayload struct {
+	AntigravityEvent      string          `json:"hookEventName,omitempty"`
+	AntigravityID         string          `json:"conversationId,omitempty"`
 	HookEventName         string          `json:"hook_event_name,omitempty"`
 	CursorVersion         string          `json:"cursor_version,omitempty"`
 	ConversationID        string          `json:"conversation_id,omitempty"`
@@ -37,9 +37,13 @@ func hasCursorPayload(p DetectionPayload) bool {
 		p.UserEmail != ""
 }
 
+func hasAntigravityPayload(p DetectionPayload) bool {
+	return p.AntigravityEvent != "" && p.AntigravityID != ""
+}
+
 func hasCopilotPayload(p DetectionPayload) bool {
 	return p.CopilotSessionID != "" ||
-		p.CopilotTranscriptPath != "" ||
+		(p.CopilotTranscriptPath != "" && !hasAntigravityPayload(p)) ||
 		p.CopilotToolName != "" ||
 		p.CopilotToolUseID != "" ||
 		(len(p.CopilotToolInput) > 0 && string(p.CopilotToolInput) != "null")

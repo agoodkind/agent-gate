@@ -129,6 +129,11 @@ func evaluatePayloadHot(
 	blockingViolations := blockingMatches(violations)
 	auditOnlyViolations := auditOnlyMatches(violations)
 	canBlock := CanBlock(payload.System, eventName)
+	if payload.System == SystemAntigravity && antigravityEvent(eventName) == antigravityEventStop {
+		canBlock = fields.StopHookActive != "true" &&
+			fields.Reason == "NO_TOOL_CALL" && fields.Error == ""
+	}
+
 	if len(blockingViolations) > 0 && !canBlock {
 		auditOnlyViolations = append(auditOnlyViolations, blockingViolations...)
 		blockingViolations = nil
@@ -204,7 +209,7 @@ func responseTargetForAction(system System, eventName string, action string) str
 	if action == config.ActionInject {
 		capability := LookupResponseCapability(system, eventName)
 		if capability.Supports(ResponseCapabilityInject | ResponseCapabilityPromptMutation) {
-			return "prompt"
+			return schemaPrompt
 		}
 
 		return "context"
@@ -237,7 +242,7 @@ func temporalResponseOutputs(
 		return []TemporalResponseOutput{
 			{
 				Action: action,
-				Target: "prompt",
+				Target: schemaPrompt,
 				Output: promptOutput,
 			},
 		}
@@ -381,7 +386,11 @@ func composeResponseEffects(
 }
 
 func validResponseMutation(system System, target string, value string) bool {
-	if system == SystemCopilot && target == "tool_output" {
+	if system == SystemAntigravity && target == "tool_input" {
+		return validAntigravityOverwrite(value) != nil
+	}
+
+	if system == SystemCopilot && target == toolOutputTarget {
 		_, ok := validCopilotToolOutputMutation(value)
 		return ok
 	}

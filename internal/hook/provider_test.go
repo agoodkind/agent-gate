@@ -488,6 +488,70 @@ func TestEvaluateHotRecordsTargetForEmptyResponseEffect(t *testing.T) {
 	}
 }
 
+func TestAntigravityPromptInjection(t *testing.T) {
+	const source = `
+[[rules]]
+name = "responses"
+antigravity_events = ["PreInvocation"]
+field_paths = ["invocation_num"]
+pattern = "^0$"
+action = "inject"
+output_file = "responses.md"
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(
+		filepath.Join(dir, "responses.md"),
+		[]byte("Write clearly."),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.LoadExisting(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if errs := hook.ValidateConfig(cfg); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+
+	const start = `{"hookEventName":"PreInvocation","conversationId":"session","lastUserInput":"repeat"`
+
+	const injected = `{"injectSteps":[{"systemMessage":{"systemMessage":"Write clearly."}}]}`
+	for _, test := range []struct {
+		input string
+		want  string
+	}{
+		{start + `,"invocationNum":0}`, injected},
+		{start + `,"invocationNum":1}`, "{}"},
+		{start + `,"invocationNum":0}`, injected},
+		{start + `}`, "{}"},
+	} {
+		result := evaluateHot(
+			t.Context(),
+			[]byte(test.input),
+			cfg,
+			hook.SystemUnknown,
+			func(string) string { return "" },
+		)
+		if result.ExitCode != 0 || strings.TrimSpace(string(result.Stdout)) != test.want {
+			t.Fatalf(
+				"input %s: got %s, stderr %s, want %s",
+				test.input,
+				result.Stdout,
+				result.Stderr,
+				test.want,
+			)
+		}
+	}
+}
+
 func TestEvaluateHotComposesEveryPromptSubmitInjection(t *testing.T) {
 	configDir := t.TempDir()
 	if err := os.WriteFile(

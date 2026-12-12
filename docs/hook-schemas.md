@@ -308,6 +308,24 @@ also accepts `updated_mcp_tool_output`. Cursor `beforeSubmitPrompt` accepts
 submission control and a user-visible message only, so injection and mutation
 rules for it render an audited no-op.
 
+## Antigravity
+
+Agent Gate reads `hookEventName` and uses `conversationId` as the session ID.
+The payload supplies the agent's working directory in `cwd`. Tool events
+include `toolCall.id`, `toolCall.name`, and `toolCall.args`. For example,
+Agent Gate reads `run_command` arguments from `CommandLine` and exposes the
+command to rules as `tool_input.command`.
+
+Antigravity calls `PreInvocation` before each model request. The first request
+of each user turn has `invocation_num` equal to `0`. Subsequent requests after
+tool calls increment that number. Agent Gate uses `lastUserInput` from the
+first request to record a new user prompt.
+
+Antigravity reads context from `injectSteps[].systemMessage.systemMessage`.
+A block on either invocation event sets `terminationBehavior` to `terminate`
+and supplies an error message. A tool denial sets `decision` to `deny`
+with a reason. A `Stop` hook can request one continuation after normal completion.
+
 ## Gemini
 
 Gemini payloads share this envelope:

@@ -8,6 +8,27 @@ import (
 	"slices"
 )
 
+// ResetPreservedPaths lists the configuration files that reset must protect.
+//
+// Each provider uses its installation path. An explicit configuration reset
+// excludes the Agent Gate directory from the protected paths.
+//
+//	paths := ResetPreservedPaths(home, targets, configDir)
+//	options.PreservedPaths = paths
+func ResetPreservedPaths(home string, targets []ResetTarget, configDir string) []string {
+	paths := make([]string, 0, len(canonicalProviders)+1)
+
+	for _, provider := range AllProviders() {
+		paths = append(paths, lifecycleConfigurationPath(home, provider))
+	}
+
+	if !slices.Contains(targets, ResetTargetConfig) {
+		paths = append(paths, configDir)
+	}
+
+	return paths
+}
+
 func resetCanonicalPath(path string) (string, error) {
 	if path == "" {
 		return "", errors.New("reset path is required")

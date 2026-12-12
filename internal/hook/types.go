@@ -8,16 +8,28 @@ package hook
 // misattributed.
 type System int
 
+type antigravityEvent string
+
+const (
+	antigravityEventSessionStart   antigravityEvent = "SessionStart"
+	antigravityEventPreInvocation  antigravityEvent = "PreInvocation"
+	antigravityEventPreToolUse     antigravityEvent = "PreToolUse"
+	antigravityEventPostToolUse    antigravityEvent = "PostToolUse"
+	antigravityEventPostInvocation antigravityEvent = "PostInvocation"
+	antigravityEventStop           antigravityEvent = "Stop"
+)
+
 type hookSystemName string
 
 const (
-	hookSystemNameClaude   hookSystemName = "claude"
-	hookSystemNameCodex    hookSystemName = "codex"
-	hookSystemNameCopilot  hookSystemName = "copilot"
-	hookSystemNameCursor   hookSystemName = "cursor"
-	hookSystemNameGemini   hookSystemName = "gemini"
-	hookSystemNameResponse hookSystemName = "response"
-	hookSystemNameVSCode   hookSystemName = "vscode"
+	hookSystemNameAntigravity hookSystemName = "antigravity"
+	hookSystemNameClaude      hookSystemName = "claude"
+	hookSystemNameCodex       hookSystemName = "codex"
+	hookSystemNameCopilot     hookSystemName = "copilot"
+	hookSystemNameCursor      hookSystemName = "cursor"
+	hookSystemNameGemini      hookSystemName = "gemini"
+	hookSystemNameResponse    hookSystemName = "response"
+	hookSystemNameVSCode      hookSystemName = "vscode"
 )
 
 // System variants. Each constant tags a single detected agent host.
@@ -38,6 +50,8 @@ const (
 	SystemCopilot
 	// SystemResponse identifies response events without provider wire fields.
 	SystemResponse
+	// SystemAntigravity identifies Google Antigravity, including the agy CLI.
+	SystemAntigravity
 )
 
 // String returns a lowercase label suitable for audit output.
@@ -59,6 +73,8 @@ func (s System) String() string {
 		return "copilot"
 	case SystemResponse:
 		return "response"
+	case SystemAntigravity:
+		return string(hookSystemNameAntigravity)
 	default:
 		return "unknown"
 	}
@@ -82,6 +98,8 @@ func SystemFromString(s string) System {
 		return SystemCopilot
 	case hookSystemNameResponse:
 		return SystemResponse
+	case hookSystemNameAntigravity:
+		return SystemAntigravity
 	default:
 		return SystemUnknown
 	}

@@ -64,6 +64,14 @@ type capabilityKey struct {
 var capabilityTable = map[capabilityKey]Capability{
 	{SystemResponse, ResponseEvent}: CapabilityBlock,
 
+	// Antigravity can terminate an invocation or ask the agent to continue at Stop.
+	{SystemAntigravity, string(antigravityEventSessionStart)}:   CapabilityObserve,
+	{SystemAntigravity, string(antigravityEventPreInvocation)}:  CapabilityBlock,
+	{SystemAntigravity, string(antigravityEventPostInvocation)}: CapabilityBlock,
+	{SystemAntigravity, string(antigravityEventPreToolUse)}:     CapabilityBlock,
+	{SystemAntigravity, string(antigravityEventPostToolUse)}:    CapabilityObserve,
+	{SystemAntigravity, string(antigravityEventStop)}:           CapabilityBlock,
+
 	// Claude: PreToolUse blocks; PostToolUse only adds context.
 	{SystemClaude, "PreToolUse"}:         CapabilityBlock,
 	{SystemClaude, "PostToolUse"}:        CapabilityObserve,

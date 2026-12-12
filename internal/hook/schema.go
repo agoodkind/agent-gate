@@ -9,6 +9,28 @@ import (
 	"goodkind.io/agent-gate/internal/config"
 )
 
+const (
+	schemaHookEventName        = "hook_event_name"
+	schemaSessionID            = "session_id"
+	schemaModel                = "model"
+	schemaTranscriptPath       = "transcript_path"
+	schemaCWD                  = "cwd"
+	schemaPrompt               = "prompt"
+	schemaToolName             = "tool_name"
+	schemaToolUseID            = "tool_use_id"
+	schemaToolInputFilePath    = "tool_input.file_path"
+	schemaToolInputContent     = "tool_input.content"
+	schemaToolInputCommand     = "tool_input.command"
+	schemaToolInputOldString   = "tool_input.old_string"
+	schemaToolInputNewString   = "tool_input.new_string"
+	schemaToolInputDescription = "tool_input.description"
+	schemaToolInputPrompt      = "tool_input.prompt"
+	schemaToolInputPath        = "tool_input.path"
+	schemaToolInputQuery       = "tool_input.query"
+)
+
+var errUnknownAntigravityEvent = errors.New("unknown Antigravity event")
+
 var errUnknownConditionKind = errors.New("unknown kind")
 
 // EventSchema is the set of valid dot-path field names for a single event.
@@ -66,39 +88,40 @@ var virtualFields = []string{
 type schemaSystem string
 
 const (
-	schemaSystemClaude   schemaSystem = "claude"
-	schemaSystemCodex    schemaSystem = "codex"
-	schemaSystemCopilot  schemaSystem = "copilot"
-	schemaSystemCursor   schemaSystem = "cursor"
-	schemaSystemGemini   schemaSystem = "gemini"
-	schemaSystemResponse schemaSystem = "response"
+	schemaSystemClaude      schemaSystem = "claude"
+	schemaSystemCodex       schemaSystem = "codex"
+	schemaSystemCopilot     schemaSystem = "copilot"
+	schemaSystemCursor      schemaSystem = "cursor"
+	schemaSystemAntigravity schemaSystem = "antigravity"
+	schemaSystemGemini      schemaSystem = "gemini"
+	schemaSystemResponse    schemaSystem = "response"
 )
 
 // ── Cursor ──────────────────────────────────────────────────────────────────
 
 // cursorEnvelope contains fields present on every Cursor event.
 var cursorEnvelope = []string{
-	"hook_event_name",
-	"session_id",
+	schemaHookEventName,
+	schemaSessionID,
 	"conversation_id",
 	"generation_id",
-	"model",
+	schemaModel,
 	"cursor_version",
 	"user_email",
-	"transcript_path",
+	schemaTranscriptPath,
 }
 
 // toolInputPaths are the tool_input sub-fields sent on preToolUse / postToolUse.
 var toolInputPaths = []string{
-	"tool_input.file_path",
-	"tool_input.content",
-	"tool_input.command",
-	"tool_input.old_string",
-	"tool_input.new_string",
+	schemaToolInputFilePath,
+	schemaToolInputContent,
+	schemaToolInputCommand,
+	schemaToolInputOldString,
+	schemaToolInputNewString,
 	"tool_input.pattern",
-	"tool_input.path",
+	schemaToolInputPath,
 	"tool_input.url",
-	"tool_input.query",
+	schemaToolInputQuery,
 }
 
 var cursorSchema map[CursorEvent]EventSchema
@@ -108,14 +131,19 @@ func init() {
 	claudeSchema = buildClaudeSchema()
 	codexSchema = buildCodexSchema()
 	copilotSchema = buildCopilotSchema()
+	antigravitySchema = buildAntigravitySchema()
 	geminiSchema = buildGeminiSchema()
 	responseSchema = map[string]EventSchema{
-		ResponseEvent: makeSchema([]string{"hook_event_name", "session_id", "assistant_message"}),
+		ResponseEvent: makeSchema([]string{
+			schemaHookEventName,
+			schemaSessionID,
+			"assistant_message",
+		}),
 	}
 }
 
 func buildCursorSchema() map[CursorEvent]EventSchema {
-	toolUseBase := combinePaths(cursorEnvelope, toolInputPaths, []string{"tool_name", "cwd"})
+	toolUseBase := combinePaths(cursorEnvelope, toolInputPaths, []string{schemaToolName, schemaCWD})
 
 	return map[CursorEvent]EventSchema{
 		CursorSessionStart: makeSchema(cursorEnvelope),
@@ -125,14 +153,19 @@ func buildCursorSchema() map[CursorEvent]EventSchema {
 		CursorPostToolUse:        makeSchema(toolUseBase, "tool_output"),
 		CursorPostToolUseFailure: makeSchema(toolUseBase, "error"),
 
-		CursorBeforeShellExecution: makeSchema(cursorEnvelope, "command", "cwd"),
-		CursorAfterShellExecution:  makeSchema(cursorEnvelope, "command", "cwd", "output"),
+		CursorBeforeShellExecution: makeSchema(cursorEnvelope, "command", schemaCWD),
+		CursorAfterShellExecution:  makeSchema(cursorEnvelope, "command", schemaCWD, "output"),
 
-		CursorBeforeMCPExecution: makeSchema(cursorEnvelope, "tool_name", "cwd"),
-		CursorAfterMCPExecution:  makeSchema(cursorEnvelope, "tool_name", "cwd", "tool_output"),
+		CursorBeforeMCPExecution: makeSchema(cursorEnvelope, schemaToolName, schemaCWD),
+		CursorAfterMCPExecution: makeSchema(
+			cursorEnvelope,
+			schemaToolName,
+			schemaCWD,
+			"tool_output",
+		),
 
-		CursorBeforeReadFile:    makeSchema(cursorEnvelope, "file_path", "cwd"),
-		CursorBeforeTabFileRead: makeSchema(cursorEnvelope, "file_path", "cwd"),
+		CursorBeforeReadFile:    makeSchema(cursorEnvelope, "file_path", schemaCWD),
+		CursorBeforeTabFileRead: makeSchema(cursorEnvelope, "file_path", schemaCWD),
 
 		CursorAfterFileEdit: makeSchema(
 			cursorEnvelope,
@@ -147,7 +180,7 @@ func buildCursorSchema() map[CursorEvent]EventSchema {
 			"edits[*].new_string",
 		),
 
-		CursorBeforeSubmitPrompt: makeSchema(cursorEnvelope, "prompt", "text", "cwd"),
+		CursorBeforeSubmitPrompt: makeSchema(cursorEnvelope, schemaPrompt, "text", schemaCWD),
 
 		CursorSubagentStart: makeSchema(cursorEnvelope),
 		CursorSubagentStop:  makeSchema(cursorEnvelope),
@@ -166,10 +199,10 @@ func buildCursorSchema() map[CursorEvent]EventSchema {
 // claudeEnvelope contains fields present on every Claude hook event.
 // Source: baseHookInput in claude-code-hooks-extracted.schema.json.
 var claudeEnvelope = []string{
-	"hook_event_name",
-	"session_id",
-	"transcript_path",
-	"cwd",
+	schemaHookEventName,
+	schemaSessionID,
+	schemaTranscriptPath,
+	schemaCWD,
 	"permission_mode",
 	"agent_id",
 	"agent_type",
@@ -177,29 +210,30 @@ var claudeEnvelope = []string{
 
 // claudeToolInputPaths are the tool_input sub-fields for Claude tool events.
 var claudeToolInputPaths = []string{
-	"tool_input.command",
-	"tool_input.file_path",
-	"tool_input.content",
-	"tool_input.old_string",
-	"tool_input.new_string",
-	"tool_input.description",
-	"tool_input.prompt",
+	schemaToolInputCommand,
+	schemaToolInputFilePath,
+	schemaToolInputContent,
+	schemaToolInputOldString,
+	schemaToolInputNewString,
+	schemaToolInputDescription,
+	schemaToolInputPrompt,
 	"tool_input.url",
-	"tool_input.query",
+	schemaToolInputQuery,
 	"tool_input.pattern",
 }
 
 var (
-	claudeSchema   map[ClaudeEvent]EventSchema
-	codexSchema    map[CodexEvent]EventSchema
-	copilotSchema  map[string]EventSchema
-	geminiSchema   map[GeminiEvent]EventSchema
-	responseSchema map[string]EventSchema
+	claudeSchema      map[ClaudeEvent]EventSchema
+	codexSchema       map[CodexEvent]EventSchema
+	copilotSchema     map[string]EventSchema
+	antigravitySchema map[string]EventSchema
+	geminiSchema      map[GeminiEvent]EventSchema
+	responseSchema    map[string]EventSchema
 )
 
 func buildCopilotSchema() map[string]EventSchema {
-	envelope := []string{"hook_event_name", "session_id", "transcript_path", "cwd"}
-	toolEvent := combinePaths(envelope, toolInputPaths, []string{"tool_name", "tool_use_id"})
+	envelope := []string{schemaHookEventName, schemaSessionID, schemaTranscriptPath, schemaCWD}
+	toolEvent := combinePaths(envelope, toolInputPaths, []string{schemaToolName, schemaToolUseID})
 
 	return map[string]EventSchema{
 		"sessionStart":          makeSchema(envelope),
@@ -208,7 +242,7 @@ func buildCopilotSchema() map[string]EventSchema {
 		"postToolUse":           makeSchema(toolEvent, "tool_output", "tool_response"),
 		"postToolUseFailure":    makeSchema(toolEvent, "error"),
 		"notification":          makeSchema(envelope, "message", "text"),
-		"userPromptTransformed": makeSchema(envelope, "prompt"),
+		"userPromptTransformed": makeSchema(envelope, schemaPrompt),
 		"SessionStart":          makeSchema(envelope),
 		"SubagentStart":         makeSchema(envelope),
 		"PreToolUse":            makeSchema(toolEvent),
@@ -223,14 +257,14 @@ func buildClaudeSchema() map[ClaudeEvent]EventSchema {
 		claudeEnvelope,
 		claudeToolInputPaths,
 		[]string{
-			"tool_name",
-			"tool_use_id",
+			schemaToolName,
+			schemaToolUseID,
 		},
 	)
 
 	return map[ClaudeEvent]EventSchema{
 		// source: startup | resume | clear | compact; model present on subagent starts.
-		ClaudeSessionStart: makeSchema(claudeEnvelope, "source", "model"),
+		ClaudeSessionStart: makeSchema(claudeEnvelope, "source", schemaModel),
 		// reason: clear | resume | logout | prompt_input_exit | other | bypass_permissions_disabled
 		ClaudeSessionEnd: makeSchema(claudeEnvelope, "reason"),
 		// trigger: init | maintenance
@@ -247,7 +281,7 @@ func buildClaudeSchema() map[ClaudeEvent]EventSchema {
 		ClaudePermissionRequest: makeSchema(claudeToolUseBase, "permission_suggestions"),
 		ClaudePermissionDenied:  makeSchema(claudeToolUseBase, "reason"),
 
-		ClaudeUserPromptSubmit: makeSchema(claudeEnvelope, "prompt", "session_title"),
+		ClaudeUserPromptSubmit: makeSchema(claudeEnvelope, schemaPrompt, "session_title"),
 
 		// stop_hook_active distinguishes whether a Stop hook is already running.
 		ClaudeStop: makeSchema(
@@ -330,7 +364,7 @@ func buildClaudeSchema() map[ClaudeEvent]EventSchema {
 		// PostToolBatch surfaces its first tool call through the standard tool
 		// paths; MessageDisplay surfaces the streamed delta as assistant text.
 		ClaudePostToolBatch:       makeSchema(claudeToolUseBase, "tool_response"),
-		ClaudeUserPromptExpansion: makeSchema(claudeEnvelope, "prompt"),
+		ClaudeUserPromptExpansion: makeSchema(claudeEnvelope, schemaPrompt),
 		ClaudeMessageDisplay:      makeSchema(claudeEnvelope, "text", "assistant_message"),
 	}
 }
@@ -348,22 +382,22 @@ func claudeTaskEventSchema() EventSchema {
 
 func buildCodexSchema() map[CodexEvent]EventSchema {
 	codexEnvelope := []string{
-		"hook_event_name",
-		"session_id",
-		"transcript_path",
-		"cwd",
-		"model",
+		schemaHookEventName,
+		schemaSessionID,
+		schemaTranscriptPath,
+		schemaCWD,
+		schemaModel,
 	}
 	codexToolInputPaths := []string{
-		"tool_input.command",
-		"tool_input.file_path",
-		"tool_input.content",
-		"tool_input.old_string",
-		"tool_input.new_string",
-		"tool_input.description",
-		"tool_input.prompt",
+		schemaToolInputCommand,
+		schemaToolInputFilePath,
+		schemaToolInputContent,
+		schemaToolInputOldString,
+		schemaToolInputNewString,
+		schemaToolInputDescription,
+		schemaToolInputPrompt,
 		"tool_input.url",
-		"tool_input.query",
+		schemaToolInputQuery,
 		"tool_input.pattern",
 	}
 	codexToolBase := combinePaths(
@@ -371,17 +405,17 @@ func buildCodexSchema() map[CodexEvent]EventSchema {
 		codexToolInputPaths,
 		[]string{
 			"turn_id",
-			"tool_name",
-			"tool_use_id",
+			schemaToolName,
+			schemaToolUseID,
 		},
 	)
 
 	return map[CodexEvent]EventSchema{
 		CodexSessionStart:      makeSchema(codexEnvelope, "source"),
 		CodexPreToolUse:        makeSchema(codexToolBase),
-		CodexPermissionRequest: makeSchema(codexToolBase, "tool_input.description"),
+		CodexPermissionRequest: makeSchema(codexToolBase, schemaToolInputDescription),
 		CodexPostToolUse:       makeSchema(codexToolBase, "tool_response"),
-		CodexUserPromptSubmit:  makeSchema(codexEnvelope, "turn_id", "prompt"),
+		CodexUserPromptSubmit:  makeSchema(codexEnvelope, "turn_id", schemaPrompt),
 		CodexStop: makeSchema(
 			codexEnvelope,
 			"turn_id",
@@ -413,31 +447,76 @@ func buildCodexSchema() map[CodexEvent]EventSchema {
 	}
 }
 
+func buildAntigravitySchema() map[string]EventSchema {
+	envelope := []string{
+		schemaHookEventName,
+		schemaSessionID,
+		"conversation_id",
+		schemaModel,
+		schemaTranscriptPath,
+		schemaCWD,
+		schemaPrompt,
+	}
+	tool := combinePaths(
+		envelope,
+		[]string{
+			schemaToolName,
+			schemaToolUseID,
+			schemaToolInputCommand,
+			schemaToolInputFilePath,
+			schemaToolInputPath,
+			schemaToolInputContent,
+			schemaToolInputOldString,
+			schemaToolInputNewString,
+			schemaToolInputPrompt,
+			schemaToolInputDescription,
+			schemaToolInputQuery,
+			"mcp_server_name",
+			"original_request_name",
+			"mcp_context",
+		},
+	)
+
+	return map[string]EventSchema{
+		string(antigravityEventSessionStart):   makeSchema(envelope),
+		string(antigravityEventPreInvocation):  makeSchema(envelope, "invocation_num"),
+		string(antigravityEventPostInvocation): makeSchema(envelope, "invocation_num"),
+		string(antigravityEventPreToolUse):     makeSchema(tool),
+		string(antigravityEventPostToolUse):    makeSchema(tool, "error"),
+		string(antigravityEventStop): makeSchema(
+			envelope,
+			"reason",
+			"error",
+			"stop_hook_active",
+		),
+	}
+}
+
 func buildGeminiSchema() map[GeminiEvent]EventSchema {
 	geminiEnvelope := []string{
-		"hook_event_name",
-		"session_id",
-		"transcript_path",
-		"cwd",
+		schemaHookEventName,
+		schemaSessionID,
+		schemaTranscriptPath,
+		schemaCWD,
 		"timestamp",
 	}
 	geminiToolInputPaths := []string{
-		"tool_input.file_path",
-		"tool_input.content",
-		"tool_input.command",
-		"tool_input.old_string",
-		"tool_input.new_string",
+		schemaToolInputFilePath,
+		schemaToolInputContent,
+		schemaToolInputCommand,
+		schemaToolInputOldString,
+		schemaToolInputNewString,
 		"tool_input.pattern",
-		"tool_input.path",
+		schemaToolInputPath,
 		"tool_input.url",
-		"tool_input.query",
-		"tool_input.description",
+		schemaToolInputQuery,
+		schemaToolInputDescription,
 	}
 	geminiToolBase := combinePaths(
 		geminiEnvelope,
 		geminiToolInputPaths,
 		[]string{
-			"tool_name",
+			schemaToolName,
 			"mcp_context",
 			"original_request_name",
 		},
@@ -446,10 +525,10 @@ func buildGeminiSchema() map[GeminiEvent]EventSchema {
 	return map[GeminiEvent]EventSchema{
 		GeminiBeforeTool:  makeSchema(geminiToolBase),
 		GeminiAfterTool:   makeSchema(geminiToolBase, "tool_response"),
-		GeminiBeforeAgent: makeSchema(geminiEnvelope, "prompt"),
+		GeminiBeforeAgent: makeSchema(geminiEnvelope, schemaPrompt),
 		GeminiAfterAgent: makeSchema(
 			geminiEnvelope,
-			"prompt",
+			schemaPrompt,
 			"prompt_response",
 			"stop_hook_active",
 		),
@@ -482,6 +561,8 @@ func ValidPaths(system, eventName string) EventSchema {
 		return codexSchema[CodexEvent(eventName)]
 	case schemaSystemCopilot:
 		return copilotSchema[eventName]
+	case schemaSystemAntigravity:
+		return antigravitySchema[eventName]
 	case schemaSystemGemini:
 		return geminiSchema[GeminiEvent(eventName)]
 	case schemaSystemResponse:
@@ -513,6 +594,15 @@ func ValidateConfig(cfg *config.Config) []error {
 
 func validateRuleConfig(r *config.Rule) []error {
 	errs := validateConditionKinds(r)
+	for _, event := range r.AntigravityEvents {
+		if antigravitySchema[event] == nil {
+			errs = append(
+				errs,
+				fmt.Errorf("rule %q: %w %q", r.Name, errUnknownAntigravityEvent, event),
+			)
+		}
+	}
+
 	errs = append(errs, validateResponseRuleConfig(r)...)
 	errs = append(errs, validateTemporalSelectorScope(r)...)
 	allPaths := collectRuleFieldPaths(r)
@@ -759,10 +849,8 @@ func applicableEventPairs(r *config.Rule) []schemaEventPair {
 	applicable := make(
 		[]schemaEventPair,
 		0,
-		len(r.Events)*6+
-			len(
-				r.ClaudeEvents,
-			)+len(r.CursorEvents)+len(r.CodexEvents)+len(r.CopilotEvents)+len(r.GeminiEvents),
+		len(r.Events)*7+len(r.ClaudeEvents)+len(r.CursorEvents)+len(r.CodexEvents)+
+			len(r.CopilotEvents)+len(r.GeminiEvents)+len(r.AntigravityEvents),
 	)
 	for _, event := range r.Events {
 		for _, system := range []string{
@@ -771,6 +859,7 @@ func applicableEventPairs(r *config.Rule) []schemaEventPair {
 			"codex",
 			"copilot",
 			"gemini",
+			string(schemaSystemAntigravity),
 			"response",
 		} {
 			if r.ProviderDisabled(system) {
@@ -786,6 +875,12 @@ func applicableEventPairs(r *config.Rule) []schemaEventPair {
 	applicable = appendProviderEventPairs(applicable, r, "codex", r.CodexEvents)
 	applicable = appendProviderEventPairs(applicable, r, "copilot", r.CopilotEvents)
 	applicable = appendProviderEventPairs(applicable, r, "gemini", r.GeminiEvents)
+	applicable = appendProviderEventPairs(
+		applicable,
+		r,
+		string(schemaSystemAntigravity),
+		r.AntigravityEvents,
+	)
 
 	return applicable
 }
@@ -826,15 +921,15 @@ func allEventPairs() []schemaEventPair {
 	applicable := make(
 		[]schemaEventPair,
 		0,
-		len(cursorSchema)+len(
-			claudeSchema,
-		)+len(codexSchema)+len(copilotSchema)+len(geminiSchema)+len(responseSchema),
+		len(cursorSchema)+len(claudeSchema)+len(codexSchema)+len(copilotSchema)+
+			len(geminiSchema)+len(antigravitySchema)+len(responseSchema),
 	)
 	applicable = appendSchemaEvents(applicable, "cursor", cursorSchema)
 	applicable = appendSchemaEvents(applicable, "claude", claudeSchema)
 	applicable = appendSchemaEvents(applicable, "codex", codexSchema)
 	applicable = appendSchemaEvents(applicable, "copilot", copilotSchema)
 	applicable = appendSchemaEvents(applicable, "gemini", geminiSchema)
+	applicable = appendSchemaEvents(applicable, string(schemaSystemAntigravity), antigravitySchema)
 	applicable = appendSchemaEvents(applicable, "response", responseSchema)
 
 	return applicable

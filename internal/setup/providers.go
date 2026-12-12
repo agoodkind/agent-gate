@@ -22,11 +22,12 @@ type DetectOptions struct {
 }
 
 var providerExecutables = map[installer.Provider]string{
-	installer.ProviderClaude:  "claude",
-	installer.ProviderCodex:   "codex",
-	installer.ProviderCursor:  "cursor",
-	installer.ProviderGemini:  "gemini",
-	installer.ProviderCopilot: "copilot",
+	installer.ProviderClaude:      "claude",
+	installer.ProviderCodex:       "codex",
+	installer.ProviderCursor:      "cursor",
+	installer.ProviderGemini:      "gemini",
+	installer.ProviderCopilot:     "copilot",
+	installer.ProviderAntigravity: "agy",
 }
 
 // DetectProviders detects supported clients and managed registrations in canonical order.

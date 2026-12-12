@@ -541,7 +541,9 @@ func prepareHookEvaluationInput(
 		invocationContextFromProto(request.GetInvocationContext()),
 	)
 	normalizedJSON := cloneBytes(wireInput)
-	if cwd := request.GetCwd(); cwd != "" {
+	// Antigravity reports the agent's working directory separately from the hook's.
+	cwd := request.GetCwd()
+	if cwd != "" && classification.ResolvedSystem() != hook.SystemAntigravity {
 		normalizedJSON = injectCWD(normalizedJSON, cwd)
 	}
 

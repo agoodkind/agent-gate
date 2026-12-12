@@ -1,7 +1,7 @@
 # Hook inventory
 
 `agent-gate` installs the registered events below for Claude Code, Codex,
-Cursor, Gemini CLI, and GitHub Copilot Chat. The
+Cursor, Antigravity, Gemini CLI, and GitHub Copilot Chat. The
 [hook contract](docs/hook-schemas.md) describes the payload fields the daemon
 parses and the responses it renders.
 
@@ -9,6 +9,7 @@ The provider contracts are
 [Claude Code hooks](https://code.claude.com/docs/en/hooks),
 [Codex hooks](https://learn.chatgpt.com/docs/hooks),
 [Cursor hooks](https://cursor.com/docs/hooks),
+[Antigravity hooks](https://antigravity.google/docs/hooks/),
 [Gemini CLI hooks](https://geminicli.com/docs/hooks/reference/), and
 [GitHub Copilot hooks](https://docs.github.com/en/enterprise-cloud@latest/copilot/reference/hooks-reference).
 
@@ -30,6 +31,9 @@ when a blocking rule targets an observe-only event.
 | Cursor `preToolUse`, `beforeShellExecution`, `beforeMCPExecution`, `beforeReadFile`, `beforeSubmitPrompt`, `beforeTabFileRead` | block |
 | Cursor `postToolUse` | substitute supported tool output |
 | Cursor post and agent-output events | observe |
+| Antigravity `PreToolUse`, `PreInvocation`, `PostInvocation` | block |
+| Antigravity `Stop` | request one continuation |
+| Antigravity `SessionStart`, `PostToolUse` | observe |
 | Gemini `BeforeTool` | block |
 | Gemini `AfterTool` and lifecycle events | observe |
 
@@ -59,6 +63,8 @@ audited as no-ops without recording their content.
 
 | Provider and event | Injection | Mutation |
 | --- | --- | --- |
+| Antigravity `SessionStart`, `PreInvocation`, `PostInvocation` | `injectSteps` | none |
+| Antigravity `PreToolUse`, `PostToolUse` | none | `overwrite` for arguments, `overwriteResult` for the result |
 | Claude `SessionStart`, `Setup`, `SubagentStart`, `UserPromptSubmit`, `UserPromptExpansion`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `Stop`, `SubagentStop` | `hookSpecificOutput.additionalContext` | `PreToolUse.permissionDecision = "allow"` with `updatedInput`, `PostToolUse.updatedToolOutput` |
 | Codex `SessionStart`, `SubagentStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | `hookSpecificOutput.additionalContext` | `PreToolUse.updatedInput` |
 | Cursor `sessionStart`, `postToolUse` | `additional_context` | `postToolUse.updated_mcp_tool_output` |
@@ -77,11 +83,13 @@ model-facing response field for that event.
 | Claude | `$HOME/.claude/settings.json` | installed binary plus `managed-hook claude` | Replaces prior agent-gate commands inside `hooks`; preserves unrelated settings and hooks. |
 | Codex | `$HOME/.codex/config.toml` | installed binary plus `managed-hook codex` | Replaces the marked agent-gate block and sets `[features] hooks = true`; preserves content outside the block. |
 | Cursor | `$HOME/.cursor/hooks.json` | installed binary plus `managed-hook cursor` | Replaces prior agent-gate commands inside the top-level `hooks` object; preserves unrelated settings and hooks. |
+| Antigravity | `$HOME/.gemini/config/hooks.json` | installed binary plus `managed-hook antigravity` | Agent Gate manages the `agent-gate` group and preserves other groups. |
 | Gemini | `$HOME/.gemini/settings.json` | installed binary plus `managed-hook gemini` | Replaces prior agent-gate commands inside `hooks`; preserves unrelated settings and hooks. |
 | Copilot | `$HOME/.copilot/hooks/agent-gate.json` | installed binary plus `managed-hook copilot <event>` | Owns and replaces this dedicated file. Other files in the hooks directory remain untouched. |
 
-Every JSON template sets `failClosed: false`. Writes are atomic, and malformed
-existing JSON stops installation before the target changes. The template
+Antigravity uses its own error handling. The other JSON templates set
+`failClosed: false`. The installer writes files atomically and stops if the
+existing JSON cannot parse. The template
 placeholder `__AGENT_GATE_BIN__` becomes the absolute installed binary path.
 
 Reinstall every hook template around the current binary:
@@ -91,19 +99,12 @@ Reinstall every hook template around the current binary:
 agent-gate install hooks --bin-path "$(command -v agent-gate)"
 ```
 
-Reinstall one provider by opting out of the other four:
+Use `--providers` to select one provider or a comma-separated list.
 
 <!-- doc-test: skip reason=changes-installed-hooks -->
 ```sh
-agent-gate install hooks --bin-path "$(command -v agent-gate)" --no-codex --no-cursor --no-gemini --no-copilot
-agent-gate install hooks --bin-path "$(command -v agent-gate)" --no-claude --no-cursor --no-gemini --no-copilot
-agent-gate install hooks --bin-path "$(command -v agent-gate)" --no-claude --no-codex --no-gemini --no-copilot
-agent-gate install hooks --bin-path "$(command -v agent-gate)" --no-claude --no-codex --no-cursor --no-copilot
-agent-gate install hooks --bin-path "$(command -v agent-gate)" --no-claude --no-codex --no-cursor --no-gemini
+agent-gate install hooks --providers antigravity
 ```
-
-The commands above select Claude, Codex, Cursor, Gemini, and Copilot in that
-order.
 
 ## Claude
 
@@ -182,6 +183,19 @@ Cursor registers these events without matchers:
 | `afterMCPExecution` | `beforeReadFile` | `afterFileEdit` | `beforeSubmitPrompt` |
 | `subagentStart` | `subagentStop` | `preCompact` | `stop` |
 | `afterAgentResponse` | `afterAgentThought` | `beforeTabFileRead` | `afterTabFileEdit` |
+
+## Antigravity
+
+Antigravity CLI (`agy`), App, and IDE share the global hook configuration.
+
+| Event | Matcher |
+| --- | --- |
+| `SessionStart` | none |
+| `PreInvocation` | none |
+| `PreToolUse` | `*` |
+| `PostToolUse` | `*` |
+| `PostInvocation` | none |
+| `Stop` | none |
 
 ## Gemini
 

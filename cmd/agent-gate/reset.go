@@ -150,17 +150,7 @@ func resetOptions(
 }
 
 func resetPreservedPaths(home string, targets []installer.ResetTarget) []string {
-	paths := []string{
-		filepath.Join(home, ".claude", "settings.json"),
-		filepath.Join(home, ".codex", "config.toml"),
-		filepath.Join(home, ".cursor", "hooks.json"),
-		filepath.Join(home, ".gemini", "settings.json"),
-		filepath.Join(home, ".copilot", "hooks", "agent-gate.json"),
-	}
-	if !slices.Contains(targets, installer.ResetTargetConfig) {
-		paths = append(paths, config.DefaultConfigDir())
-	}
-	return paths
+	return installer.ResetPreservedPaths(home, targets, config.DefaultConfigDir())
 }
 
 func applyHookReset(stdout io.Writer, stderr io.Writer, dependencies resetDependencies) int {
