@@ -131,7 +131,7 @@ func evaluatePayloadHot(
 	canBlock := CanBlock(payload.System, eventName)
 	if payload.System == SystemAntigravity && antigravityEvent(eventName) == antigravityEventStop {
 		canBlock = fields.StopHookActive != "true" &&
-			fields.Reason == "NO_TOOL_CALL" && fields.Error == ""
+			fields.Reason == antigravityNormalStop && fields.Error == ""
 	}
 
 	if len(blockingViolations) > 0 && !canBlock {
@@ -163,6 +163,11 @@ func evaluatePayloadHot(
 		request.Decision = ResponseDecisionBlock
 		request.DiagnosticText = rules.FormatViolations(blockingViolations)
 		request.Footer = cfg.BlockFooter()
+		if payload.System == SystemAntigravity &&
+			antigravityEvent(eventName) == antigravityEventStop {
+			request.Footer = antigravityStopFeedback(request.Footer, blockingViolations)
+		}
+
 		request.ContextText = ""
 		request.MutationText = ""
 	}

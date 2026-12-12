@@ -324,7 +324,17 @@ first request to record a new user prompt.
 Antigravity reads context from `injectSteps[].systemMessage.systemMessage`.
 A block on either invocation event sets `terminationBehavior` to `terminate`
 and supplies an error message. A tool denial sets `decision` to `deny`
-with a reason. A `Stop` hook can request one continuation after normal completion.
+with a reason.
+
+On normal completion, Agent Gate reads the final model reply from the
+transcript and saves it as `last_assistant_message` for `Stop` rules and
+audit replay. If a blocking rule matches the reply, Agent Gate asks the
+agent to rewrite it and includes the violation details in `reason`.
+Antigravity keeps the original reply visible. Agent Gate requests at most
+one correction per turn.
+
+If Agent Gate cannot identify a complete final reply, it logs a warning
+and skips the reply check.
 
 ## Gemini
 

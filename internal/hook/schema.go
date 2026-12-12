@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	schemaLastAssistantMessage = "last_assistant_message"
 	schemaHookEventName        = "hook_event_name"
 	schemaSessionID            = "session_id"
 	schemaModel                = "model"
@@ -287,13 +288,13 @@ func buildClaudeSchema() map[ClaudeEvent]EventSchema {
 		ClaudeStop: makeSchema(
 			claudeEnvelope,
 			"stop_hook_active",
-			"last_assistant_message",
+			schemaLastAssistantMessage,
 		),
 		ClaudeStopFailure: makeSchema(
 			claudeEnvelope,
 			"error",
 			"error_details",
-			"last_assistant_message",
+			schemaLastAssistantMessage,
 		),
 
 		ClaudeSubagentStart: makeSchema(claudeEnvelope),
@@ -301,7 +302,7 @@ func buildClaudeSchema() map[ClaudeEvent]EventSchema {
 			claudeEnvelope,
 			"stop_hook_active",
 			"agent_transcript_path",
-			"last_assistant_message",
+			schemaLastAssistantMessage,
 		),
 		ClaudeTaskCreated:   claudeTaskEventSchema(),
 		ClaudeTaskCompleted: claudeTaskEventSchema(),
@@ -420,7 +421,7 @@ func buildCodexSchema() map[CodexEvent]EventSchema {
 			codexEnvelope,
 			"turn_id",
 			"stop_hook_active",
-			"last_assistant_message",
+			schemaLastAssistantMessage,
 		),
 
 		// Paths from live codex-native samples (PreCompact/PostCompact/
@@ -442,7 +443,7 @@ func buildCodexSchema() map[CodexEvent]EventSchema {
 			"agent_type",
 			"stop_hook_active",
 			"agent_transcript_path",
-			"last_assistant_message",
+			schemaLastAssistantMessage,
 		),
 	}
 }
@@ -485,6 +486,7 @@ func buildAntigravitySchema() map[string]EventSchema {
 		string(antigravityEventPostToolUse):    makeSchema(tool, "error"),
 		string(antigravityEventStop): makeSchema(
 			envelope,
+			schemaLastAssistantMessage,
 			"reason",
 			"error",
 			"stop_hook_active",
