@@ -547,6 +547,11 @@ func prepareHookEvaluationInput(
 		normalizedJSON = injectCWD(normalizedJSON, cwd)
 	}
 
+	if classification.ResolvedSystem() == hook.SystemAntigravity &&
+		classification.Input.Payload.EventName == "Stop" {
+		normalizedJSON = hook.NormalizeAntigravityStop(wireInput)
+	}
+
 	if classification.ResolvedSystem() == hook.SystemCopilot {
 		var err error
 		normalizedJSON, err = hook.NormalizeCopilotPayload(

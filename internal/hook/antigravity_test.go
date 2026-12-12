@@ -3,6 +3,8 @@ package hook_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -25,6 +27,98 @@ func evaluateAntigravity(t *testing.T, raw string, rules ...config.Rule) hook.Ho
 	}
 
 	return result
+}
+
+func TestAntigravityFinalReply(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	logs := filepath.Join(
+		home,
+		".gemini",
+		"antigravity-cli",
+		"brain",
+		"chat",
+		".system_generated",
+		"logs",
+	)
+	if err := os.MkdirAll(logs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(logs, "transcript_full.jsonl")
+	const firstTurn = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"Previous."}
+{"type":"USER_INPUT","source":"USER_EXPLICIT","content":"New question."}
+`
+	const final = `{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"Final."}`
+	const input = `{"hookEventName":"Stop","conversationId":%q,"terminationReason":%q,"transcriptPath":%q,"last_assistant_message":"Untrusted."}`
+	read := func(session, reason string) string {
+		t.Helper()
+		raw := []byte(fmt.Sprintf(input, session, reason, path))
+		normalized := hook.NormalizeAntigravityStop(raw)
+		payload, err := hook.ParseHookPayload(hook.SystemAntigravity, normalized)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return payload.Fields().LastAssistantMessage
+	}
+
+	longReply := strings.Repeat("Reply. ", 2048)
+	const normal = "NO_TOOL_CALL"
+	if got := read("chat", normal); got != "" {
+		t.Fatalf("missing transcript produced %q", got)
+	}
+
+	for _, tc := range []struct {
+		name string
+		last string
+		want string
+	}{
+		{"new turn", "", ""},
+		{
+			"tool result",
+			`{"type":"GENERIC","source":"MODEL","status":"DONE","content":"Result."}`,
+			"",
+		},
+		{
+			"tool call",
+			`{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"Working.","tool_calls":[{}]}`,
+			"",
+		},
+		{
+			"unfinished",
+			`{"type":"PLANNER_RESPONSE","source":"MODEL","status":"RUNNING","content":"Partial."}`,
+			"",
+		},
+		{
+			"truncated",
+			`{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"Cut","truncated_fields":["content"]}`,
+			"",
+		},
+		{"malformed", `{"type":`, ""},
+		{"long reply", strings.ReplaceAll(final, "Final.", longReply), longReply},
+		{
+			"final",
+			`{"type":"GENERIC","source":"MODEL","content":"Result."}` + "\n" + final,
+			"Final.",
+		},
+	} {
+		if err := os.WriteFile(path, []byte(firstTurn+tc.last+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := read("chat", normal); got != tc.want {
+			t.Fatalf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	if got := read("other", normal); got != "" {
+		t.Fatalf("read another conversation's reply %q", got)
+	}
+
+	if got := read("chat", "USER_CANCELED"); got != "" {
+		t.Fatalf("canceled turn produced %q", got)
+	}
 }
 
 func TestAntigravityInjection(t *testing.T) {
@@ -101,6 +195,7 @@ func TestAntigravityBlocks(t *testing.T) {
 		{"PostToolUse", tool, "{}", false},
 		{"Stop", stop, `"decision":"continue"`, true},
 		{"Stop", stop + `,"continuationActive":true`, `"decision":"stop"`, false},
+		{"Stop", stop + `,"executionNum":1,"continuationActive":false`, `"decision":"stop"`, false},
 		{"Stop", `,"terminationReason":"USER_CANCELED"`, `"decision":"stop"`, false},
 		{"Stop", `,"terminationReason":"ERROR","error":"error"`, `"decision":"stop"`, false},
 	}
