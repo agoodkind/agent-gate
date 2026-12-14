@@ -22,7 +22,7 @@ require (
 	goodkind.io/gklog v0.5.1-0.20261210063924-9d4266fc1824
 	goodkind.io/gksyntax v0.1.1-0.20261028154122-2b63552ac7fe
 	goodkind.io/go-makefile v0.1.1
-	google.golang.org/grpc v1.85.1
+	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 )
 
