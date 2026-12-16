@@ -19,7 +19,7 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.48.0
 	golang.org/x/sys v0.51.0
 	goodkind.io/clyde v0.0.0-20261210054600-ca4a94aa50c9
-	goodkind.io/gklog v0.5.1-0.20261210063924-9d4266fc1824
+	goodkind.io/gklog v0.5.1
 	goodkind.io/gksyntax v0.1.1-0.20261028154122-2b63552ac7fe
 	goodkind.io/go-makefile v0.1.1
 	google.golang.org/grpc v1.86.0
