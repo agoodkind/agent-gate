@@ -525,7 +525,7 @@ func deferredFinalDisposition(event hook.DeferredAuditEvent) finalDisposition {
 }
 
 func hotFinalDisposition(result hook.HotEvaluation, systemError string) finalDisposition {
-	if systemError == intakeParseFailed {
+	if systemError == intakeParseFailed && result.Outcome == hook.PayloadMalformed {
 		return finalDisposition{
 			verdict:           "error",
 			source:            "input_validation",
@@ -535,7 +535,7 @@ func hotFinalDisposition(result hook.HotEvaluation, systemError string) finalDis
 		}
 	}
 
-	if systemError != "" {
+	if result.Outcome == hook.PayloadUnsupported || systemError != "" {
 		return finalDisposition{
 			verdict:           "error",
 			source:            "system_error",
