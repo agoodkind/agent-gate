@@ -59,8 +59,9 @@ func TestCredentialReadRuleDeniesEachProvider(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				normalized := raw
+				var argv []string
 				if provider.system == hook.SystemCopilot {
+					argv = []string{"copilot-hook", provider.event}
 					raw, err = json.Marshal(credentialCopilotReadPayload{
 						Session: "credential-provider",
 						Tool:    "Read",
@@ -70,14 +71,14 @@ func TestCredentialReadRuleDeniesEachProvider(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-
-					normalized, err = hook.NormalizeCopilotPayload(raw, provider.event)
-					if err != nil {
-						t.Fatal(err)
-					}
 				}
 
-				classification := hook.Classify(normalized, provider.system, nil, nil)
+				classification := hook.Classify(raw, provider.system, argv, nil)
+				normalized, err := classification.NormalizePayload(raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+
 				result := hook.EvaluateClassifiedHotWithEventID(
 					context.Background(),
 					hook.EvaluationInput{

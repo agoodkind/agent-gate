@@ -23,6 +23,7 @@ import (
 	"goodkind.io/agent-gate/internal/regex"
 	"goodkind.io/agent-gate/internal/rules"
 	execconcern "goodkind.io/agent-gate/internal/rules/concerns/exec"
+	"goodkind.io/agent-gate/internal/testutil"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -554,6 +555,123 @@ func TestBuildIntakeRecordMapsUnresolvableCwdToEmpty(t *testing.T) {
 	}
 }
 
+func TestEvaluateHookCodexGitAddWorkingDirectory(t *testing.T) {
+	primary, linked := testutil.GitCheckouts(t)
+	const command = "git add opentofu/modules/contracts/terrakube/connect.tf " +
+		"opentofu/terrakube/service/connect.tf opentofu/terrakube/service/providers.tf " +
+		"opentofu/terrakube/workspaces/connect.tf"
+
+	for _, tc := range []struct {
+		name    string
+		cwd     *string
+		wantCWD string
+	}{
+		{"linked worktree", &linked, linked},
+		{"primary checkout", &primary, primary},
+		{"missing directory", nil, primary},
+		{"empty directory", new(string), primary},
+	} {
+		t.Run(
+			tc.name,
+			func(t *testing.T) {
+				setDaemonTestDirs(t)
+				cfg, err := config.LoadExisting("testdata/codex_git_add.toml")
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				srv, err := newReadyTestServer(newDiscardLogger(), cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer srv.Close()
+
+				payload := map[string]any{
+					"hook_event_name": "PreToolUse",
+					"session_id":      "codex-git-add",
+					"turn_id":         "turn",
+					"tool_name":       "Bash",
+					"tool_input":      map[string]string{"command": command},
+				}
+				if tc.cwd != nil {
+					payload["cwd"] = *tc.cwd
+				}
+
+				raw, err := json.Marshal(payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				resp, err := srv.EvaluateHook(
+					t.Context(),
+					&daemonpb.EvaluateHookRequest{
+						RawJson:      raw,
+						ProviderHint: "codex",
+						Cwd:          primary,
+					},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				op := onlyIntakeRecord(t, srv).Operation
+				if op.CWD != tc.wantCWD || op.EffectiveCWD != tc.wantCWD {
+					t.Errorf(
+						"cwd = %q, effective cwd = %q, want both %q",
+						op.CWD,
+						op.EffectiveCWD,
+						tc.wantCWD,
+					)
+				}
+
+				denied := bytes.Contains(resp.StdoutData, []byte(`"permissionDecision":"deny"`))
+				if resp.ExitCode != 0 || denied != (tc.wantCWD == primary) {
+					t.Fatalf("unexpected hook decision: %s", resp)
+				}
+			},
+		)
+	}
+}
+
+func TestHookDirectoryPrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		event, tool, want string
+	}{
+		{"", "", "/process"},
+		{"/event", "", "/event"},
+		{"/event", "/tool", "/tool"},
+	} {
+		raw, err := json.Marshal(map[string]any{
+			"hook_event_name": "PreToolUse",
+			"session_id":      "directory-test",
+			"tool_name":       "Bash",
+			"cwd":             tc.event,
+			"tool_input":      map[string]string{"workdir": tc.tool, "command": "cd child && pwd"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		input, err := prepareHookEvaluationInput(&daemonpb.EvaluateHookRequest{
+			RawJson:      raw,
+			Cwd:          "/process",
+			ProviderHint: "claude",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		record, err := prepareHookIntakeRecord(input, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := record.Operation.EffectiveCWD; got != tc.want+"/child" {
+			t.Fatalf("effective directory = %q, want %s/child", got, tc.want)
+		}
+	}
+}
+
 func TestEvaluateHookPreservesWireInput(t *testing.T) {
 	setDaemonTestDirs(t)
 	srv, err := newReadyTestServer(newDiscardLogger(), daemonTestConfig(t))
@@ -597,11 +715,19 @@ func TestEvaluateHookPreservesWireInput(t *testing.T) {
 		t.Fatalf("decode normalized cwd: %v", err)
 	}
 
-	if normalizedCWD != requestCWD {
-		t.Fatalf("normalized cwd = %q, want %q", normalizedCWD, requestCWD)
+	if normalizedCWD != "/payload" || record.Operation.CWD != "/payload" {
+		t.Fatalf(
+			"event directory changed: payload %q, intake %q",
+			normalizedCWD,
+			record.Operation.CWD,
+		)
 	}
 
 	classification := decodeClassification(t, record.ClassificationJSON)
+	if got := classification.Input.Invocation.WorkingDirectory.Value; got != requestCWD {
+		t.Fatalf("process directory = %q, want %q", got, requestCWD)
+	}
+
 	if classification.ResolvedSystem() != hook.SystemCursor {
 		t.Fatalf("resolved system = %q, want cursor", classification.ResolvedSystem())
 	}

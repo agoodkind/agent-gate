@@ -1919,34 +1919,15 @@ func recoveryHookResponse(
 	invocationContext hook.InvocationContext,
 	getenv func(string) string,
 ) (hook.Response, bool) {
-	if !recoveryTokenAvailable(getenv) {
-		return hook.Response{}, false
-	}
-	classification := hook.ClassifyWithContext(
+	return hook.RecoveryResponse(
 		rawJSON,
-		systemHint.String(),
+		systemHint,
 		argv,
 		environment,
 		invocationContext,
+		recoveryTokenAvailable(getenv),
+		isConfigRecoveryCommand,
 	)
-	system := classification.ResolvedSystem()
-	normalizedJSON := rawJSON
-	if system == hook.SystemCopilot {
-		var err error
-		normalizedJSON, err = hook.NormalizeCopilotPayload(rawJSON, recoveryCopilotEventHint(argv))
-		if err != nil {
-			return hook.Response{}, false
-		}
-	}
-	payload, err := hook.ParseHookPayload(system, normalizedJSON)
-	if err != nil || !isConfigRecoveryCommand(payload.Fields().CommandValue(), payload.CWD()) {
-		return hook.Response{}, false
-	}
-	return hook.RenderResponse(hook.ResponseRequest{
-		System:    system,
-		EventName: payload.EventName(),
-		Decision:  hook.ResponseDecisionAllow,
-	}), true
 }
 
 func recoveryTokenAvailable(getenv func(string) string) bool {
@@ -1967,22 +1948,6 @@ func recoveryTokenAvailable(getenv func(string) string) bool {
 		return false
 	}
 	return strings.TrimSpace(string(token)) != ""
-}
-
-func recoveryCopilotEventHint(argv []string) string {
-	for index := range argv {
-		if argv[index] == "copilot-hook" {
-			if index+1 < len(argv) {
-				return argv[index+1]
-			}
-			return ""
-		}
-		if argv[index] == "managed-hook" &&
-			index+2 < len(argv) && argv[index+1] == "copilot" {
-			return argv[index+2]
-		}
-	}
-	return ""
 }
 
 func isConfigRecoveryCommand(command string, cwd string) bool {

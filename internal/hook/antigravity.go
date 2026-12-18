@@ -231,7 +231,7 @@ func antigravityInvocationResponse(request ResponseRequest) antigravityResponse 
 // Antigravity merges the top-level keys of an object into toolCall.args.
 func validAntigravityOverwrite(value string) json.RawMessage {
 	mutation, ok := validStructuredMutation(value)
-	if !ok || mutation[0] != '{' {
+	if !ok || !acceptsMutation(SystemAntigravity, "tool_input", mutation) {
 		return nil
 	}
 

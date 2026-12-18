@@ -42,6 +42,7 @@ func EvaluateClassifiedHotWithEventID(
 	return evaluatePayloadHot(
 		ctx,
 		payload,
+		input.Classification.FieldsFor(payload),
 		input.NormalizedJSON,
 		input.WireBytes,
 		cfg,
@@ -98,6 +99,7 @@ func CanBlock(system System, eventName string) bool {
 func evaluatePayloadHot(
 	ctx context.Context,
 	payload Payload,
+	fields rules.FieldSet,
 	normalizedJSON []byte,
 	wireBytes []byte,
 	cfg *config.Config,
@@ -106,8 +108,6 @@ func evaluatePayloadHot(
 ) HotEvaluation {
 	systemStr := payload.System.String()
 	eventName := payload.EventName()
-	fields := payload.Fields()
-	fields = recoverCodexExecWorkdir(payload.System, fields)
 	ruleSet := rulesForConfig(cfg)
 	ctx = rules.WithExecResponseTargetResolver(
 		ctx,
@@ -129,9 +129,9 @@ func evaluatePayloadHot(
 	blockingViolations := blockingMatches(violations)
 	auditOnlyViolations := auditOnlyMatches(violations)
 	canBlock := CanBlock(payload.System, eventName)
-	if payload.System == SystemAntigravity && antigravityEvent(eventName) == antigravityEventStop {
-		canBlock = fields.StopHookActive != "true" &&
-			fields.Reason == antigravityNormalStop && fields.Error == ""
+	operations := providerHooks[payload.System]
+	if operations.CanBlock != nil {
+		canBlock = operations.CanBlock(eventName, fields, canBlock)
 	}
 
 	if len(blockingViolations) > 0 && !canBlock {
@@ -145,7 +145,7 @@ func evaluatePayloadHot(
 		staged.effects,
 		len(blockingViolations) > 0 && canBlock,
 	)
-	promptText := payloadPromptText(payload)
+	promptText := fields.Prompt
 
 	request := ResponseRequest{
 		System:         payload.System,
@@ -163,9 +163,8 @@ func evaluatePayloadHot(
 		request.Decision = ResponseDecisionBlock
 		request.DiagnosticText = rules.FormatViolations(blockingViolations)
 		request.Footer = cfg.BlockFooter()
-		if payload.System == SystemAntigravity &&
-			antigravityEvent(eventName) == antigravityEventStop {
-			request.Footer = antigravityStopFeedback(request.Footer, blockingViolations)
+		if operations.Footer != nil {
+			request.Footer = operations.Footer(eventName, request.Footer, blockingViolations)
 		}
 
 		request.ContextText = ""
@@ -229,6 +228,39 @@ func responseTargetForAction(system System, eventName string, action string) str
 	return target
 }
 
+func promptResponseOutput(
+	capability ResponseCapability,
+	contextText string,
+	mutationText string,
+	promptText string,
+) string {
+	if !capability.Supports(ResponseCapabilityPromptMutation) {
+		return ""
+	}
+
+	if mutationText != "" {
+		return prependContext(contextText, mutationText)
+	}
+
+	if contextText == "" || !capability.Supports(ResponseCapabilityInject) {
+		return ""
+	}
+
+	return prependContext(contextText, promptText)
+}
+
+func prependContext(contextText string, prompt string) string {
+	if contextText == "" {
+		return prompt
+	}
+
+	if prompt == "" {
+		return contextText
+	}
+
+	return contextText + "\n\n" + prompt
+}
+
 func temporalResponseOutputs(
 	system System,
 	eventName string,
@@ -237,7 +269,7 @@ func temporalResponseOutputs(
 	promptText string,
 ) []TemporalResponseOutput {
 	capability := LookupResponseCapability(system, eventName)
-	promptOutput := copilotPromptResponseOutput(capability, contextText, mutationText, promptText)
+	promptOutput := promptResponseOutput(capability, contextText, mutationText, promptText)
 	if promptOutput != "" {
 		action := config.ActionInject
 		if mutationText != "" {
@@ -309,7 +341,7 @@ func newDeferredAuditEvent(
 		EventName:           payload.EventName(),
 		SessionID:           payload.SessionID(),
 		EventID:             eventID,
-		CWD:                 payload.CWD(),
+		CWD:                 fields.CWD,
 		Fields:              fields,
 		Rules:               ruleSet,
 		BlockingViolations:  blockingViolations,
@@ -390,31 +422,29 @@ func composeResponseEffects(
 	return strings.Join(contextParts, "\n\n"), mutationText, records
 }
 
-func validResponseMutation(system System, target string, value string) bool {
-	if system == SystemAntigravity && target == "tool_input" {
-		return validAntigravityOverwrite(value) != nil
+func validStructuredMutation(value string) (json.RawMessage, bool) {
+	var decoded json.RawMessage
+	if json.Unmarshal([]byte(value), &decoded) != nil {
+		return nil, false
 	}
 
-	if system == SystemCopilot && target == toolOutputTarget {
-		_, ok := validCopilotToolOutputMutation(value)
-		return ok
+	if len(decoded) == 0 || !json.Valid(decoded) {
+		return nil, false
 	}
 
-	_, ok := validStructuredMutation(value)
-
-	return ok
+	return decoded, true
 }
 
-func payloadPromptText(payload Payload) string {
-	if copilot, ok := payload.Event.(CopilotPayload); ok {
-		if copilot.TransformedPrompt != "" {
-			return copilot.TransformedPrompt
-		}
+func validResponseMutation(system System, target string, value string) bool {
+	mutation, ok := validStructuredMutation(value)
 
-		return copilot.Prompt
-	}
+	return ok && acceptsMutation(system, target, mutation)
+}
 
-	return ""
+func acceptsMutation(system System, target string, mutation json.RawMessage) bool {
+	validate := providerHooks[system].ValidMutation[target]
+
+	return validate == nil || validate(mutation)
 }
 
 // WriteDeferredAudit emits the original rendered decision, violations, and

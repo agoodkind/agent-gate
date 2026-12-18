@@ -192,16 +192,3 @@ func applyClaudeMutation(
 		output.UpdatedToolOutput = mutation
 	}
 }
-
-func validStructuredMutation(value string) (json.RawMessage, bool) {
-	var decoded json.RawMessage
-	if json.Unmarshal([]byte(value), &decoded) != nil {
-		return nil, false
-	}
-
-	if len(decoded) == 0 || !json.Valid(decoded) {
-		return nil, false
-	}
-
-	return decoded, true
-}
