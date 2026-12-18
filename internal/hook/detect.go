@@ -46,7 +46,7 @@ func hasCopilotPayload(p DetectionPayload) bool {
 		(p.CopilotTranscriptPath != "" && !hasAntigravityPayload(p)) ||
 		p.CopilotToolName != "" ||
 		p.CopilotToolUseID != "" ||
-		(len(p.CopilotToolInput) > 0 && string(p.CopilotToolInput) != "null")
+		(len(p.CopilotToolInput) > 0 && string(p.CopilotToolInput) != jsonNull)
 }
 
 func hasCursorEvent(p DetectionPayload) bool {

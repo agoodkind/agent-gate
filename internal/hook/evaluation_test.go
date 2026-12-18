@@ -2,6 +2,7 @@ package hook_test
 
 import (
 	"context"
+	"testing"
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hook"
@@ -62,4 +63,40 @@ func evaluateHotWithEventID(
 		getenv,
 		eventID,
 	)
+}
+
+func TestHotPayloadOutcome(t *testing.T) {
+	getenv := func(string) string { return "" }
+
+	for _, test := range []struct {
+		raw      string
+		outcome  hook.PayloadOutcome
+		exitCode int
+	}{
+		{
+			`{"hook_event_name":"PreToolUse","tool_input":{"filters":"text"}}`,
+			hook.PayloadEvaluated,
+			0,
+		},
+		{`{"hook_event_name":"PreToolUse","tool_input":[]}`, hook.PayloadUnsupported, 0},
+		{`{`, hook.PayloadMalformed, 2},
+	} {
+		result := evaluateHot(
+			t.Context(),
+			[]byte(test.raw),
+			&config.Config{},
+			hook.SystemClaude,
+			getenv,
+		)
+		if result.Outcome != test.outcome || result.ExitCode != test.exitCode {
+			t.Errorf(
+				"%s: outcome %v, exit %d, want %v, %d",
+				test.raw,
+				result.Outcome,
+				result.ExitCode,
+				test.outcome,
+				test.exitCode,
+			)
+		}
+	}
 }

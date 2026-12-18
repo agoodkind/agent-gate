@@ -499,6 +499,11 @@ func TestEvaluateHookParseFailurePersistsValidationEvaluation(t *testing.T) {
 		record.Layers[0].ErrorCode != "intake_parse_failed" {
 		t.Fatalf("parse layers = %+v", record.Layers)
 	}
+
+	summary, err := FailOpenRecordSummary()
+	if err != nil || summary.Count != 0 {
+		t.Fatalf("fail-open count = %d, want 0: %v", summary.Count, err)
+	}
 }
 
 func TestEvaluateHookQueueSaturationAfterEvaluationDoesNotChangeVerdict(t *testing.T) {
@@ -549,3 +554,91 @@ func blockingLedgerRequest(t *testing.T) *daemonpb.EvaluateHookRequest {
 }
 
 var _ evaluationRecorder = (*recordingEvaluationRecorder)(nil)
+
+func TestEvaluateHookUnreadableToolInputFailsOpen(t *testing.T) {
+	setDaemonTestDirs(t)
+	server, err := newReadyTestServer(newDiscardLogger(), daemonTestConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	recorder := new(recordingEvaluationRecorder)
+	server.runtime.Load().evaluationRecorder = recorder
+	response, err := server.EvaluateHook(
+		t.Context(),
+		&daemonpb.EvaluateHookRequest{
+			RawJson: []byte(
+				`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":[]}`,
+			),
+			ProviderHint: "claude",
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var notice struct {
+		Message string `json:"systemMessage"`
+	}
+	if err := json.Unmarshal(response.StdoutData, &notice); err != nil {
+		t.Fatalf("missing visible notice: %v, response: %s", err, response)
+	}
+
+	if response.ExitCode != 0 ||
+		!strings.Contains(notice.Message, string(hook.FailOpenReasonPayloadUnreadable)) {
+		t.Fatalf("unexpected response: %s", response)
+	}
+
+	summary, err := FailOpenRecordSummary()
+	if err != nil || summary.Count != 1 {
+		t.Fatalf("fail-open count = %d, want 1: %v", summary.Count, err)
+	}
+
+	records := recorder.snapshot()
+	if len(records) != 1 || records[0].Evaluation.EnforcementAction != "fail_open" ||
+		records[0].Evaluation.Enforced {
+		t.Fatal("expected one evaluation without enforcement")
+	}
+
+	layers := records[0].Layers
+	if len(layers) != 2 || layers[0].Kind != "validation" ||
+		layers[0].ErrorCode != intakeParseFailed || layers[0].Status != "error" {
+		t.Fatalf("unexpected validation layers: %+v", layers)
+	}
+}
+
+func TestIntakeFailurePreservesNormalizationError(t *testing.T) {
+	setDaemonTestDirs(t)
+	raw := []byte(`{}`)
+	input := hook.EvaluationInput{
+		WireBytes:      raw,
+		NormalizedJSON: raw,
+		Classification: hook.Classification{ResolvedProvider: "unknown"},
+	}
+	err := errors.New("unsupported event format")
+	result, code, detail := intakeFailure(err, input, "")
+	if result.Outcome != hook.PayloadUnsupported || result.ExitCode != 0 ||
+		code != intakeParseFailed || detail != err.Error() {
+		t.Fatalf(
+			"unexpected normalization outcome %v, exit %d, %s: %s",
+			result.Outcome,
+			result.ExitCode,
+			code,
+			detail,
+		)
+	}
+
+	assertSaysUnevaluated(
+		t,
+		&daemonpb.EvaluateHookResponse{
+			StdoutData: result.Stdout,
+			StderrData: result.Stderr,
+		},
+		hook.FailOpenReasonPayloadUnreadable,
+	)
+
+	summary, err := FailOpenRecordSummary()
+	if err != nil || summary.Count != 1 {
+		t.Fatalf("fail-open count = %d, want 1: %v", summary.Count, err)
+	}
+}

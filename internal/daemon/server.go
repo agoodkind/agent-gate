@@ -488,13 +488,13 @@ func (s *Server) EvaluateHook(
 		observeUserPrompt(snapshot.execRuntime, evaluationInput, order)
 	}
 
-	syncCfg := hook.SyncConfig(snapshot.cfg)
-	result := snapshot.hotEvaluate(ctx, evaluationInput, syncCfg, getenv, appendResult.EventID)
-	systemError := ""
-	errorMessage := ""
+	var result hook.HotEvaluation
+	var systemError, errorMessage string
 	if intakeErr != nil {
-		systemError = intakeParseFailed
-		errorMessage = intakeErr.Error()
+		result, systemError, errorMessage = intakeFailure(intakeErr, evaluationInput, req.GetCwd())
+	} else {
+		syncCfg := hook.SyncConfig(snapshot.cfg)
+		result = snapshot.hotEvaluate(ctx, evaluationInput, syncCfg, getenv, appendResult.EventID)
 	}
 
 	return s.commitHotEvaluation(
@@ -511,6 +511,27 @@ func (s *Server) EvaluateHook(
 			ErrorMessage:     errorMessage,
 		},
 	), nil
+}
+
+func intakeFailure(
+	err error,
+	input hook.EvaluationInput,
+	cwd string,
+) (hook.HotEvaluation, string, string) {
+	result := hook.PayloadFailure(input, err)
+	if result.Outcome == hook.PayloadUnsupported {
+		classification := input.Classification
+		RecordFailOpen(
+			string(hook.FailOpenReasonPayloadUnreadable),
+			classification.ResolvedSystem().String(),
+			classification.Input.Payload.EventName,
+			"",
+			cwd,
+			err.Error(),
+		)
+	}
+
+	return result, intakeParseFailed, err.Error()
 }
 
 func hookEvaluationContext(

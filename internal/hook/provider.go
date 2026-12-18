@@ -24,19 +24,7 @@ func EvaluateClassifiedHotWithEventID(
 	system := input.Classification.ResolvedSystem()
 	payload, err := ParseHookPayload(system, input.NormalizedJSON)
 	if err != nil {
-		message := "agent-gate: parse typed hook JSON: "
-		if input.Classification.Result == ClassificationResultInvalid {
-			message = "agent-gate: parse stdin JSON: "
-		}
-
-		return HotEvaluation{
-			Stdout:                  nil,
-			Stderr:                  []byte(message + err.Error() + "\n"),
-			ExitCode:                2,
-			Deferred:                emptyDeferredAuditEvent(system),
-			Trace:                   emptyDecisionTrace(),
-			TemporalResponseOutputs: nil,
-		}
+		return PayloadFailure(input, err)
 	}
 
 	return evaluatePayloadHot(
@@ -49,6 +37,48 @@ func EvaluateClassifiedHotWithEventID(
 		getenv,
 		eventID,
 	)
+}
+
+// PayloadFailure distinguishes malformed JSON from unsupported input.
+//
+// Malformed JSON stops the call. Valid JSON that the provider cannot
+// decode produces a warning and allows the call without enforcement.
+//
+//   - A tool sends a list where the provider expects an object.
+//   - Agent Gate allows the call and warns that it skipped the rules.
+//   - If the input ends halfway through the list, Agent Gate rejects it.
+func PayloadFailure(input EvaluationInput, err error) HotEvaluation {
+	system := input.Classification.ResolvedSystem()
+	var outcome PayloadOutcome
+	var response Response
+	if json.Valid(input.NormalizedJSON) {
+		outcome = PayloadUnsupported
+		response = FailOpenResponse(
+			system,
+			input.Classification.Input.Payload.EventName,
+			err.Error(),
+			FailOpenReasonPayloadUnreadable,
+		)
+	} else {
+		outcome = PayloadMalformed
+		message := "agent-gate: parse typed hook JSON: "
+		if input.Classification.Result == ClassificationResultInvalid {
+			message = "agent-gate: parse stdin JSON: "
+		}
+
+		response.Stderr = []byte(message + err.Error() + "\n")
+		response.ExitCode = 2
+	}
+
+	return HotEvaluation{
+		Outcome:                 outcome,
+		Stdout:                  response.Stdout,
+		Stderr:                  response.Stderr,
+		ExitCode:                response.ExitCode,
+		Deferred:                emptyDeferredAuditEvent(system),
+		Trace:                   emptyDecisionTrace(),
+		TemporalResponseOutputs: nil,
+	}
 }
 
 func emptyDecisionTrace() rules.DecisionTrace {
@@ -174,6 +204,7 @@ func evaluatePayloadHot(
 	response := RenderResponse(request)
 
 	return HotEvaluation{
+		Outcome:  PayloadEvaluated,
 		Stdout:   response.Stdout,
 		Stderr:   response.Stderr,
 		ExitCode: response.ExitCode,

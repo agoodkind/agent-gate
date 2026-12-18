@@ -2,8 +2,10 @@ package hook_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
+	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hook"
 )
 
@@ -93,5 +95,36 @@ func TestPostToolBatchContinuesWithStringToolTimeout(t *testing.T) {
 
 	if fields.ToolInputCommand != "echo done" {
 		t.Fatalf("tool command = %q, want echo done", fields.ToolInputCommand)
+	}
+}
+
+func TestToolInputMismatchedFiltersStillBlocksCommand(t *testing.T) {
+	rule := testProviderRule(
+		t,
+		"block-test-command",
+		"bad-command",
+		[]string{"PreToolUse"},
+		[]string{"tool_input.command"},
+		"Do not run bad-command.",
+	)
+	const payload = `{
+		"hook_event_name": "PreToolUse",
+		"tool_name": "Bash",
+		"tool_input": {"filters": [], "command": "bad-command"}
+	}`
+	evaluation := evaluateHot(
+		t.Context(),
+		[]byte(payload),
+		&config.Config{Rules: []config.Rule{rule}},
+		hook.SystemClaude,
+		func(string) string { return "" },
+	)
+	if evaluation.ExitCode != 2 || !strings.Contains(string(evaluation.Stderr), rule.Name) {
+		t.Fatalf(
+			"expected Claude to block the command, got exit %d, stderr %q, stdout %q",
+			evaluation.ExitCode,
+			evaluation.Stderr,
+			evaluation.Stdout,
+		)
 	}
 }
