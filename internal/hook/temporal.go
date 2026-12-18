@@ -1,37 +1,19 @@
 package hook
 
-// UserPrompt returns user-authored text only for typed prompt submission
-// events. Tool prompt fields and assistant output events are not observations.
+// UserPrompt returns the original user text for a submission event.
+//
+// Providers choose which events represent a new user prompt. The daemon
+// records only nonempty submissions.
+//
+//   - A user submits a prompt. The daemon records the original text.
+//   - A tool argument contains a prompt. The daemon skips it.
 func UserPrompt(payload Payload) (string, bool) {
-	var prompt string
-	switch event := payload.Event.(type) {
-	case ClaudeUserPromptSubmitPayload:
-		prompt = event.Prompt
-	case CodexUserPromptSubmitPayload:
-		prompt = event.Prompt
-	case CursorBeforeSubmitPromptPayload:
-		prompt = event.Prompt
-	case CopilotPayload:
-		if event.EventName() != "userPromptTransformed" {
-			return "", false
-		}
-
-		prompt = event.Prompt
-	case antigravityPreInvocation:
-		if event.InvocationNum == nil || *event.InvocationNum != 0 {
-			return "", false
-		}
-
-		prompt = event.LastUserInput
-	case GeminiBeforeAgentPayload:
-		prompt = event.Prompt
-	default:
+	extract := providerHooks[payload.System].UserPrompt
+	if extract == nil || payload.Event == nil {
 		return "", false
 	}
 
-	if prompt == "" {
-		return "", false
-	}
+	prompt := extract(payload.Event)
 
-	return prompt, true
+	return prompt, prompt != ""
 }

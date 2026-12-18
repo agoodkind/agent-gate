@@ -52,6 +52,10 @@ func ReadState(path string) (State, error) {
 		return State{}, err
 	}
 
+	return readWorktreeState(currentWorktree, gitDir)
+}
+
+func readWorktreeState(currentWorktree, gitDir string) (State, error) {
 	commonDir, err := resolveCommonDir(gitDir)
 	if err != nil {
 		return State{}, err

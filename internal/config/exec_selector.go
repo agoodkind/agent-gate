@@ -90,7 +90,7 @@ func compileExecForEach(ruleName string, index int, condition *Condition) error 
 		)
 	}
 
-	if !commandUsesItem {
+	if condition.Native == "" && !commandUsesItem {
 		return fmt.Errorf(
 			"rule %q condition %d: for_each %q requires command to contain {{item}}",
 			ruleName,

@@ -193,6 +193,15 @@ func execConditionGateMatch(
 		runtime = defaultExecRuntime()
 	}
 
+	if c.Native != "" {
+		verdict := runtime.runNativeTargets(ctx, fields, rule, c)
+		if memo != nil {
+			memo.record(c, rule.Name, verdict)
+		}
+
+		return verdict.Block
+	}
+
 	cwd := fields.BaseCWD()
 	keyValue := execCacheKeyValue(fields, c)
 	keyView := canonicalizeCacheKeyField(runtime.canon, cwd, keyValue)

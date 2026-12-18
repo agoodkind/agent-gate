@@ -27,6 +27,7 @@ type deferredProcessor struct {
 	store              intakeStore
 	sink               audit.EntryNormalizer
 	cfg                *config.Config
+	deferredPlan       *hook.RulePlan
 	inferRuntime       *rules.InferRuntime
 	evaluationRecorder evaluationRecorder
 	log                *slog.Logger
@@ -83,6 +84,7 @@ func newDeferredProcessor(
 	ctx, cancel := context.WithCancel(ctx)
 	var recovery recoveryState
 
+	_, deferredPlan := hook.PrepareRules(cfg)
 	processor := &deferredProcessor{
 		service: &deferredService{
 			mu:                sync.Mutex{},
@@ -105,6 +107,7 @@ func newDeferredProcessor(
 		store:              store,
 		sink:               sink,
 		cfg:                cfg,
+		deferredPlan:       deferredPlan,
 		inferRuntime:       inferRuntime,
 		evaluationRecorder: nil,
 		log:                log,
@@ -465,10 +468,11 @@ func (p *deferredProcessor) rebuildDeferredAudit(
 		ctx = rules.WithInferRuntime(ctx, p.inferRuntime)
 	}
 
+	ctx, deferredCfg := p.deferredPlan.Evaluation(ctx)
 	result := hook.EvaluateClassifiedHotWithEventID(
 		ctx,
 		evaluationInput,
-		hook.DeferredConfig(p.cfg),
+		deferredCfg,
 		getenv,
 		record.EventID,
 	)

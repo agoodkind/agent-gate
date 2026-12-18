@@ -31,11 +31,17 @@ func unusableHookResponse(
 	return failOpenEvaluateHookResponseFor(system, hook.FailOpenReasonConfigUnusable, diagnostic)
 }
 
+type preparedIntake struct {
+	intake.Record
+
+	payload hook.Payload
+}
+
 func prepareHookIntakeRecord(
 	input hook.EvaluationInput,
 	environment map[string]string,
 	normalizationErr error,
-) (intake.Record, error) {
+) (preparedIntake, error) {
 	record, intakeErr := buildClassifiedIntakeRecord(
 		input.WireBytes,
 		input.NormalizedJSON,
@@ -47,7 +53,7 @@ func prepareHookIntakeRecord(
 	}
 
 	if intakeErr != nil {
-		record = buildInvalidIntakeRecord(input.WireBytes, input.Classification, environment)
+		record.Record = buildInvalidIntakeRecord(input.WireBytes, input.Classification, environment)
 	}
 
 	return record, intakeErr

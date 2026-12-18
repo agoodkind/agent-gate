@@ -48,7 +48,7 @@ func evaluateStagedRules(
 		}
 	}
 
-	deterministicRules, inferenceRules := partitionInferenceRules(ruleSet)
+	deterministicRules, inferenceRules := evaluationStages(ctx, cfg, ruleSet)
 	deterministic := rules.EvaluateAllDetailed(
 		ctx,
 		system,

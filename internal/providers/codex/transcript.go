@@ -20,6 +20,7 @@ const codexTranscriptTailBytes int64 = 2 * 1024 * 1024
 var Hooks = func() adapter.Hooks {
 	var hooks adapter.Hooks
 	hooks.Enrich = recoverExecWorkdir
+	hooks.UserPrompt = adapter.PromptOn("UserPromptSubmit")
 
 	return hooks
 }()

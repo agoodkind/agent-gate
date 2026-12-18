@@ -195,19 +195,36 @@ func TestEvaluateAllUsesContextGitStateReader(t *testing.T) {
 		`
 [[rules.conditions]]
 kind = "git_default_branch"
-field_paths = ["tool_input.file_path"]
+field_paths = ["file_path"]
 `,
 	)
 	fields := FieldSet{
-		ToolInputFilePath: "/repo/main/file.go",
-		CWD:               "/repo/feature",
+		FilePath: "/repo/main/file.go",
+		CWD:      "/repo/feature",
 	}
 	ctx := WithGitStateReader(context.Background(), fixture.read)
 
-	violations := EvaluateAll(ctx, "codex", "AnyEvent", fields, []config.Rule{*rule}, nil)
+	second := *rule
+	second.Name += "-second"
+	rules := []config.Rule{*rule, second}
+	violations := EvaluateAll(ctx, "test", "AnyEvent", fields, rules, nil)
 
-	if len(violations) != 1 {
-		t.Fatalf("violations = %+v, want one", violations)
+	if len(violations) != len(rules) || len(fixture.paths) != 1 {
+		t.Fatalf(
+			"violations = %+v, reads = %v, want two violations from one read",
+			violations,
+			fixture.paths,
+		)
+	}
+
+	fixture.state = gitbranch.State{}
+	violations = EvaluateAll(ctx, "test", "AnyEvent", fields, rules, nil)
+	if len(violations) != 0 || len(fixture.paths) != 2 {
+		t.Fatalf(
+			"second event reused stale state: violations=%+v, reads=%v",
+			violations,
+			fixture.paths,
+		)
 	}
 }
 

@@ -23,7 +23,6 @@ import (
 	"goodkind.io/agent-gate/internal/audit"
 	"goodkind.io/agent-gate/internal/auditstorage"
 	"goodkind.io/agent-gate/internal/config"
-	"goodkind.io/agent-gate/internal/gitbranch"
 	"goodkind.io/agent-gate/internal/hook"
 	"goodkind.io/agent-gate/internal/hotkv"
 	"goodkind.io/agent-gate/internal/intake"
@@ -44,6 +43,8 @@ type runtimeSnapshot struct {
 	bucket               auditstorage.Bucket
 	bucketHandle         *auditstorage.BucketHandle
 	cfg                  *config.Config
+	syncPlan             *hook.RulePlan
+	deferredPlan         *hook.RulePlan
 	eventLogger          *audit.EventLogger
 	intakeStore          intakeStore
 	evaluationRecorder   evaluationRecorder
@@ -105,7 +106,8 @@ func zeroConfig() *config.Config {
 	var emptyAuditStorage config.AuditStorage
 
 	return &config.Config{
-		Log: config.Log{Level: ""},
+		NativeValidatorsOnly: false,
+		Log:                  config.Log{Level: ""},
 		Audit: config.Audit{
 			Enabled: nil,
 			Level:   "",
@@ -467,13 +469,13 @@ func (s *Server) EvaluateHook(
 	}
 
 	evalStart := hotEvalNow()
-	intakeRecord, intakeErr := prepareHookIntakeRecord(
+	prepared, intakeErr := prepareHookIntakeRecord(
 		evaluationInput,
 		envFingerprint,
 		normalizationErr,
 	)
 
-	appendResult, err := snapshot.intakeStore.Append(ctx, intakeRecord)
+	appendResult, err := snapshot.intakeStore.Append(ctx, prepared.Record)
 	if err != nil {
 		requestLog.WarnContext(ctx, "append hook intake failed; failing open", "err", err)
 		return s.unevaluated(ctx, req, hook.FailOpenReasonIntakeWriteFailed, err.Error()), nil
@@ -485,7 +487,7 @@ func (s *Server) EvaluateHook(
 	}
 	s.hotKV.RegisterObservation(order)
 	if intakeErr == nil {
-		observeUserPrompt(snapshot.execRuntime, evaluationInput, order)
+		observeUserPrompt(snapshot.execRuntime, evaluationInput, prepared.payload, order)
 	}
 
 	var result hook.HotEvaluation
@@ -493,7 +495,7 @@ func (s *Server) EvaluateHook(
 	if intakeErr != nil {
 		result, systemError, errorMessage = intakeFailure(intakeErr, evaluationInput, req.GetCwd())
 	} else {
-		syncCfg := hook.SyncConfig(snapshot.cfg)
+		ctx, syncCfg := snapshot.syncPlan.Evaluation(ctx)
 		result = snapshot.hotEvaluate(ctx, evaluationInput, syncCfg, getenv, appendResult.EventID)
 	}
 
@@ -502,7 +504,7 @@ func (s *Server) EvaluateHook(
 		hotEvaluationCommitInput{
 			Log:              requestLog,
 			Snapshot:         snapshot,
-			Intake:           intakeRecord,
+			Intake:           prepared.Record,
 			AppendResult:     appendResult,
 			ObservationOrder: order,
 			StartedAt:        evalStart,
@@ -541,7 +543,7 @@ func hookEvaluationContext(
 	ctx = rules.WithExecRuntime(ctx, snapshot.execRuntime)
 	ctx = rules.WithInferRuntime(ctx, snapshot.inferRuntime)
 
-	return rules.WithGitStateReader(ctx, gitbranch.ReadState)
+	return ctx
 }
 
 func prepareHookEvaluationInput(
@@ -577,14 +579,10 @@ func prepareHookEvaluationInput(
 func observeUserPrompt(
 	runtime *rules.ExecRuntime,
 	input hook.EvaluationInput,
+	payload hook.Payload,
 	order hotkv.ObservationOrder,
 ) {
 	system := input.Classification.ResolvedSystem()
-	payload, err := hook.ParseHookPayload(system, input.NormalizedJSON)
-	if err != nil {
-		return
-	}
-
 	prompt, ok := hook.UserPrompt(payload)
 	if !ok {
 		return
@@ -603,11 +601,11 @@ func buildClassifiedIntakeRecord(
 	normalizedJSON []byte,
 	classification hook.Classification,
 	envFingerprint map[string]string,
-) (intake.Record, error) {
+) (preparedIntake, error) {
 	system := classification.ResolvedSystem()
 	payload, err := hook.ParseHookPayload(system, normalizedJSON)
 	if err != nil {
-		return intake.Record{}, wrapServerError("parse intake hook payload", err)
+		return preparedIntake{}, wrapServerError("parse intake hook payload", err)
 	}
 
 	fields := classification.FieldsFor(payload)
@@ -618,8 +616,8 @@ func buildClassifiedIntakeRecord(
 	record.EventName = payload.EventName()
 	record.ToolName = fields.ToolName
 	record.ToolUseID = fields.ToolUseID
-	record.RawPayload = cloneBytes(wireInput)
-	record.NormalizedJSON = cloneBytes(normalizedJSON)
+	record.RawPayload = wireInput
+	record.NormalizedJSON = normalizedJSON
 	record.ClassificationJSON = hook.MarshalClassification(classification)
 	record.EnvFingerprint = cloneStringMap(envFingerprint)
 	record.Operation.CWD = fields.CWD
@@ -634,7 +632,7 @@ func buildClassifiedIntakeRecord(
 	record.Operation.Command = fields.CommandValue()
 	record.Operation.FilePath = fields.FilePathValue()
 
-	return record, nil
+	return preparedIntake{Record: record, payload: payload}, nil
 }
 
 func buildInvalidIntakeRecord(
@@ -660,7 +658,7 @@ func buildInvalidIntakeRecord(
 			Command:      "",
 			FilePath:     "",
 		},
-		RawPayload:         cloneBytes(wireInput),
+		RawPayload:         wireInput,
 		NormalizedJSON:     json.RawMessage(`{}`),
 		ClassificationJSON: hook.MarshalClassification(classification),
 		RawPayloadHash:     "",

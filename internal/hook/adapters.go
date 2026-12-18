@@ -12,10 +12,43 @@ import (
 )
 
 var providerHooks = map[System]adapter.Hooks{
-	SystemAntigravity: antigravity.Hooks,
-	SystemCodex:       codex.Hooks,
+	SystemAntigravity: antigravity.WithDecoders(antigravityDecoders, errUnknownAntigravityEvent),
+	SystemClaude:      namedHooks(claude.Hooks, parseClaudePayload),
+	SystemCodex:       namedHooks(codex.Hooks, parseCodexPayload),
 	SystemCopilot:     copilot.Hooks,
+	SystemCursor:      namedHooks(cursor.Hooks, parseCursorPayload),
+	SystemGemini:      namedHooks(gemini.Hooks, parseGeminiPayload),
+	SystemVSCode:      vscode.Hooks,
+	SystemResponse:    responseHooks(),
 }
+
+var transformedPromptKey = capabilityKey{system: SystemCopilot, event: copilot.SubmissionEvent}
+
+func namedHooks(hooks adapter.Hooks, parse func(string, []byte) (Event, error)) adapter.Hooks {
+	hooks.Decode = func(raw []byte) (Event, error) {
+		name, err := eventNameFromBytes(raw)
+		if err != nil {
+			return nil, err
+		}
+
+		return parse(name, raw)
+	}
+
+	return hooks
+}
+
+func responseHooks() adapter.Hooks {
+	var hooks adapter.Hooks
+	hooks.Decode = decodeJSONPayload[ResponsePayload]
+
+	return hooks
+}
+
+// VSCodePayload preserves the existing event type for hook clients.
+type VSCodePayload = vscode.Payload
+
+// CopilotPayload preserves the existing event type for hook clients.
+type CopilotPayload = copilot.Payload
 
 // ClaudeToolInput contains tool arguments from Claude.
 type ClaudeToolInput = claude.ToolInput

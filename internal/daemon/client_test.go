@@ -50,3 +50,58 @@ func TestClientEvaluateHookUsesTwelveSecondDeadline(t *testing.T) {
 		t.Fatalf("EvaluateHook deadline remaining = %s, want between 11s and 12s", rpc.remaining)
 	}
 }
+
+type environmentProbe struct {
+	daemonpb.AgentGateDClient
+	payload string
+}
+
+func (probe *environmentProbe) ResolveHookEnvironment(
+	_ context.Context,
+	request *daemonpb.ResolveHookEnvironmentRequest,
+	_ ...grpc.CallOption,
+) (*daemonpb.ResolveHookEnvironmentResponse, error) {
+	probe.payload = string(request.GetRawJson())
+
+	return &daemonpb.ResolveHookEnvironmentResponse{
+		ReferencedNames: []string{"PROJECT"},
+	}, nil
+}
+
+func TestResolveHookEnvironmentSkipsOnlyUnreferencedInputs(t *testing.T) {
+	t.Parallel()
+
+	probe := &environmentProbe{}
+	client := &Client{rpc: probe}
+
+	for _, payload := range []string{"plain", "$PROJECT", `\u0024PROJECT`} {
+		probe.payload = ""
+		names, err := client.ResolveHookEnvironment(
+			[]byte(payload),
+			"test",
+			nil,
+			nil,
+			hook.InvocationContext{},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if payload == "plain" {
+			if len(names) != 0 || probe.payload != "" {
+				t.Fatalf(
+					"unexpected lookup for %q: names=%v payload=%q",
+					payload,
+					names,
+					probe.payload,
+				)
+			}
+
+			continue
+		}
+
+		if probe.payload != payload || len(names) != 1 || names[0] != "PROJECT" {
+			t.Fatalf("lookup for %q: names=%v payload=%q", payload, names, probe.payload)
+		}
+	}
+}

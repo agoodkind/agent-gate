@@ -1,25 +1,11 @@
 package main
 
 import (
-	"context"
-	"errors"
-	"fmt"
-	"log/slog"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
-	"time"
 
 	"goodkind.io/agent-gate/internal/hook"
 )
-
-type processTableEntry struct {
-	parentID       int
-	executablePath string
-}
 
 func collectHookInvocationContext(
 	argv []string,
@@ -195,64 +181,5 @@ func environmentEvidence(environment map[string]string) []hook.EnvironmentEviden
 }
 
 func collectProcessEvidence() (hook.ProcessEvidence, []hook.ProcessEvidence, error) {
-	table, err := readProcessTable()
-	if err != nil {
-		return hook.ProcessEvidence{}, nil, err
-	}
-	processID := os.Getppid()
-	seen := make(map[int]bool)
-	chain := make([]hook.ProcessEvidence, 0)
-	for processID > 0 && !seen[processID] {
-		seen[processID] = true
-		entry, ok := table[processID]
-		if !ok {
-			break
-		}
-		source := "ancestor_process"
-		if len(chain) == 0 {
-			source = "parent_process"
-		}
-		chain = append(
-			chain,
-			observedProcess(filepath.Base(entry.executablePath), entry.executablePath, source),
-		)
-		processID = entry.parentID
-	}
-	if len(chain) == 0 {
-		return hook.ProcessEvidence{}, nil, errors.New(
-			"parent process was not present in the process table",
-		)
-	}
-	return chain[0], chain[1:], nil
-}
-
-func readProcessTable() (map[int]processTableEntry, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,comm=")
-	output, err := command.Output()
-	if err != nil {
-		slog.Warn("read hook process table failed", slog.Any("err", err))
-		return nil, fmt.Errorf("read process table: %w", err)
-	}
-	table := make(map[int]processTableEntry)
-	for _, line := range strings.Split(string(output), "\n") {
-		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) < 3 {
-			continue
-		}
-		processID, processErr := strconv.Atoi(fields[0])
-		if processErr != nil {
-			continue
-		}
-		parentID, parentErr := strconv.Atoi(fields[1])
-		if parentErr != nil {
-			continue
-		}
-		table[processID] = processTableEntry{
-			parentID:       parentID,
-			executablePath: strings.Join(fields[2:], " "),
-		}
-	}
-	return table, nil
+	return hook.CollectProcessEvidence()
 }
