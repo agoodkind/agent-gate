@@ -4,17 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hook"
+	"goodkind.io/agent-gate/internal/testutil"
 )
 
 func TestCodexExecRecoveryEnforcesCommandCheckout(t *testing.T) {
-	primary, worktree := codexRecoveryCheckouts(t)
+	primary, worktree := testutil.GitCheckouts(t)
 	cfg, err := config.LoadExisting("testdata/codex_exec/rules.toml")
 	if err != nil {
 		t.Fatal(err)
@@ -125,46 +125,6 @@ func TestCodexExecRecoveryEnforcesCommandCheckout(t *testing.T) {
 			},
 		)
 	}
-}
-
-func codexRecoveryCheckouts(t *testing.T) (string, string) {
-	t.Helper()
-	directory := t.TempDir()
-	primary := filepath.Join(directory, "primary")
-	worktree := filepath.Join(directory, "feature")
-	if err := os.Mkdir(primary, 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	runGit := func(arguments ...string) {
-		t.Helper()
-		command := exec.CommandContext(context.Background(), "git", arguments...)
-		command.Dir = primary
-		command.Env = append(
-			os.Environ(),
-			"GIT_CONFIG_GLOBAL="+os.DevNull,
-			"GIT_CONFIG_SYSTEM="+os.DevNull,
-		)
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", arguments, err, output)
-		}
-	}
-	runGit("init", "--initial-branch=main")
-	runGit(
-		"-c",
-		"user.name=Test",
-		"-c",
-		"user.email=test@example.com",
-		"-c",
-		"commit.gpgsign=false",
-		"commit",
-		"--allow-empty",
-		"-m",
-		"Initialize checkout",
-	)
-	runGit("worktree", "add", "-b", "feature", worktree)
-
-	return primary, worktree
 }
 
 func writeCodexRecoveryTranscript(t *testing.T, path, primary, worktree string, scripts ...string) {

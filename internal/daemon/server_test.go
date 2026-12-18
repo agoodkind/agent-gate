@@ -23,6 +23,7 @@ import (
 	"goodkind.io/agent-gate/internal/regex"
 	"goodkind.io/agent-gate/internal/rules"
 	execconcern "goodkind.io/agent-gate/internal/rules/concerns/exec"
+	"goodkind.io/agent-gate/internal/testutil"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -550,6 +551,84 @@ func TestBuildIntakeRecordMapsUnresolvableCwdToEmpty(t *testing.T) {
 		t.Fatalf(
 			"EffectiveCWD = %q, want empty for an unresolvable cwd",
 			record.Operation.EffectiveCWD,
+		)
+	}
+}
+
+func TestEvaluateHookCodexGitAddWorkingDirectory(t *testing.T) {
+	primary, linked := testutil.GitCheckouts(t)
+	const command = "git add opentofu/modules/contracts/terrakube/connect.tf " +
+		"opentofu/terrakube/service/connect.tf opentofu/terrakube/service/providers.tf " +
+		"opentofu/terrakube/workspaces/connect.tf"
+
+	for _, tc := range []struct {
+		name    string
+		cwd     *string
+		wantCWD string
+	}{
+		{"linked worktree", &linked, linked},
+		{"primary checkout", &primary, primary},
+		{"missing directory", nil, primary},
+		{"empty directory", new(string), primary},
+	} {
+		t.Run(
+			tc.name,
+			func(t *testing.T) {
+				setDaemonTestDirs(t)
+				cfg, err := config.LoadExisting("testdata/codex_git_add.toml")
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				srv, err := newReadyTestServer(newDiscardLogger(), cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer srv.Close()
+
+				payload := map[string]any{
+					"hook_event_name": "PreToolUse",
+					"session_id":      "codex-git-add",
+					"turn_id":         "turn",
+					"tool_name":       "Bash",
+					"tool_input":      map[string]string{"command": command},
+				}
+				if tc.cwd != nil {
+					payload["cwd"] = *tc.cwd
+				}
+
+				raw, err := json.Marshal(payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				resp, err := srv.EvaluateHook(
+					t.Context(),
+					&daemonpb.EvaluateHookRequest{
+						RawJson:      raw,
+						ProviderHint: "codex",
+						Cwd:          primary,
+					},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				op := onlyIntakeRecord(t, srv).Operation
+				if op.CWD != tc.wantCWD || op.EffectiveCWD != tc.wantCWD {
+					t.Errorf(
+						"cwd = %q, effective cwd = %q, want both %q",
+						op.CWD,
+						op.EffectiveCWD,
+						tc.wantCWD,
+					)
+				}
+
+				denied := bytes.Contains(resp.StdoutData, []byte(`"permissionDecision":"deny"`))
+				if resp.ExitCode != 0 || denied != (tc.wantCWD == primary) {
+					t.Fatalf("unexpected hook decision: %s", resp)
+				}
+			},
 		)
 	}
 }

@@ -544,7 +544,7 @@ func prepareHookEvaluationInput(
 	// Antigravity reports the agent's working directory separately from the hook's.
 	cwd := request.GetCwd()
 	if cwd != "" && classification.ResolvedSystem() != hook.SystemAntigravity {
-		normalizedJSON = injectCWD(normalizedJSON, cwd)
+		normalizedJSON = injectCWD(normalizedJSON, cwd, classification.ResolvedSystem())
 	}
 
 	if classification.ResolvedSystem() == hook.SystemAntigravity &&
@@ -851,7 +851,7 @@ func clampExitCode(exitCode int) int32 {
 	return int32(exitCode)
 }
 
-func injectCWD(rawJSON []byte, cwd string) []byte {
+func injectCWD(rawJSON []byte, cwd string, system hook.System) []byte {
 	if cwd == "" || len(rawJSON) == 0 {
 		return rawJSON
 	}
@@ -859,6 +859,14 @@ func injectCWD(rawJSON []byte, cwd string) []byte {
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(rawJSON, &payload); err != nil {
 		return rawJSON
+	}
+
+	// Codex can run a command in a different worktree from the hook process.
+	if supplied, ok := payload["cwd"]; system == hook.SystemCodex && ok {
+		var directory string
+		if err := json.Unmarshal(supplied, &directory); err != nil || directory != "" {
+			return rawJSON
+		}
 	}
 
 	encodedCWD, err := json.Marshal(cwd)

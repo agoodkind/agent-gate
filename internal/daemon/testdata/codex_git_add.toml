@@ -1,0 +1,11 @@
+[[rules]]
+name = "native-worktree-primary-git-mutation"
+codex_events = ["PreToolUse"]
+action = "block"
+violation_message = "Do not stage files in the primary checkout."
+[[rules.conditions]]
+kind = "command"
+argv0 = "git"
+subcommands = ["add"]
+[[rules.conditions]]
+kind = "git_primary_checkout"
