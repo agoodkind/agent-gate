@@ -42,6 +42,7 @@ func EvaluateClassifiedHotWithEventID(
 	return evaluatePayloadHot(
 		ctx,
 		payload,
+		input.Classification.FieldsFor(payload),
 		input.NormalizedJSON,
 		input.WireBytes,
 		cfg,
@@ -98,6 +99,7 @@ func CanBlock(system System, eventName string) bool {
 func evaluatePayloadHot(
 	ctx context.Context,
 	payload Payload,
+	fields rules.FieldSet,
 	normalizedJSON []byte,
 	wireBytes []byte,
 	cfg *config.Config,
@@ -106,8 +108,6 @@ func evaluatePayloadHot(
 ) HotEvaluation {
 	systemStr := payload.System.String()
 	eventName := payload.EventName()
-	fields := payload.Fields()
-	fields = recoverCodexExecWorkdir(payload.System, fields)
 	ruleSet := rulesForConfig(cfg)
 	ctx = rules.WithExecResponseTargetResolver(
 		ctx,
@@ -309,7 +309,7 @@ func newDeferredAuditEvent(
 		EventName:           payload.EventName(),
 		SessionID:           payload.SessionID(),
 		EventID:             eventID,
-		CWD:                 payload.CWD(),
+		CWD:                 fields.CWD,
 		Fields:              fields,
 		Rules:               ruleSet,
 		BlockingViolations:  blockingViolations,

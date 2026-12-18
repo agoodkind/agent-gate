@@ -7,16 +7,14 @@ import (
 	"strings"
 	"testing"
 
-	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+
+	"goodkind.io/agent-gate/internal/testutil"
 )
 
-const testHash = "1111111111111111111111111111111111111111"
-
 func TestReadStatePrimaryCheckoutFromNestedTarget(t *testing.T) {
-	primary, repo := initStateRepository(t)
-	setBranch(t, repo, "main")
-	primary = cleanStatePath(primary)
+	repo := testutil.NewGitRepository(t, "main")
+	primary := cleanStatePath(repo.Primary)
 
 	state, err := ReadState(filepath.Join(primary, "missing", "new.go"))
 	if err != nil {
@@ -42,10 +40,7 @@ func TestReadStatePrimaryCheckoutFromNestedTarget(t *testing.T) {
 }
 
 func TestReadStateLinkedWorktree(t *testing.T) {
-	primary, repo := initStateRepository(t)
-	setBranch(t, repo, "main")
-	linked := filepath.Join(t.TempDir(), "feature")
-	addLinkedWorktree(t, primary, linked, "feature")
+	primary, linked := testutil.GitCheckouts(t)
 	primary = cleanStatePath(primary)
 	linked = cleanStatePath(linked)
 
@@ -79,18 +74,8 @@ func TestReadStateLinkedWorktree(t *testing.T) {
 }
 
 func TestReadStateLinkedDefaultBranchWorktree(t *testing.T) {
-	primary, repo := initStateRepository(t)
-	setBranch(t, repo, "feature-primary")
-	setReference(
-		t,
-		repo,
-		plumbing.NewHashReference(
-			plumbing.NewBranchReferenceName("main"),
-			plumbing.NewHash(testHash),
-		),
-	)
-	linked := filepath.Join(t.TempDir(), "main-copy")
-	addLinkedWorktree(t, primary, linked, "main")
+	repo := testutil.NewGitRepository(t, "feature-primary")
+	linked := repo.AddWorktree(t, "main-copy", "main")
 
 	state, err := ReadState(linked)
 	if err != nil {
@@ -107,17 +92,16 @@ func TestReadStateLinkedDefaultBranchWorktree(t *testing.T) {
 }
 
 func TestReadStateUsesOriginHeadAndSupportsDetachedHead(t *testing.T) {
-	primary, repo := initStateRepository(t)
-	setBranch(t, repo, "release")
-	setReference(
+	repo := testutil.NewGitRepository(t, "release")
+	primary := repo.Primary
+	repo.SetReference(
 		t,
-		repo,
 		plumbing.NewSymbolicReference(
 			plumbing.ReferenceName("refs/remotes/origin/HEAD"),
 			plumbing.ReferenceName("refs/remotes/origin/release"),
 		),
 	)
-	setReference(t, repo, plumbing.NewHashReference(plumbing.HEAD, plumbing.NewHash(testHash)))
+	repo.SetReference(t, plumbing.NewHashReference(plumbing.HEAD, repo.Hash))
 
 	state, err := ReadState(primary)
 	if err != nil {
@@ -134,10 +118,10 @@ func TestReadStateUsesOriginHeadAndSupportsDetachedHead(t *testing.T) {
 }
 
 func TestReadStateSkipsStaleLinkedWorktree(t *testing.T) {
-	primary, repo := initStateRepository(t)
-	setBranch(t, repo, "main")
+	repo := testutil.NewGitRepository(t, "main")
+	primary := repo.Primary
 	staleAdmin := filepath.Join(primary, ".git", "worktrees", "stale")
-	writeStateFile(t, filepath.Join(staleAdmin, "gitdir"), "/missing/worktree/.git\n")
+	testutil.WriteGitFile(t, filepath.Join(staleAdmin, "gitdir"), "/missing/worktree/.git\n")
 
 	state, err := ReadState(primary)
 	if err != nil {
@@ -154,8 +138,8 @@ func TestReadStateSkipsStaleLinkedWorktree(t *testing.T) {
 }
 
 func TestWorktreeForPathResolvesSymlinkedMissingTarget(t *testing.T) {
-	primary, repo := initStateRepository(t)
-	setBranch(t, repo, "main")
+	repo := testutil.NewGitRepository(t, "main")
+	primary := repo.Primary
 	aliasRoot := t.TempDir()
 	alias := filepath.Join(aliasRoot, "checkout")
 	if err := os.Symlink(primary, alias); err != nil {
@@ -175,12 +159,12 @@ func TestWorktreeForPathResolvesSymlinkedMissingTarget(t *testing.T) {
 }
 
 func TestReadStateUsesPackedBranchRef(t *testing.T) {
-	primary, repo := initStateRepository(t)
-	setBranch(t, repo, "main")
-	writeStateFile(
+	repo := testutil.NewGitRepository(t, "main")
+	primary := repo.Primary
+	testutil.WriteGitFile(
 		t,
 		filepath.Join(primary, ".git", "packed-refs"),
-		"# pack-refs with: peeled fully-peeled sorted\n"+testHash+" refs/heads/main\n",
+		"# pack-refs with: peeled fully-peeled sorted\n"+repo.Hash.String()+" refs/heads/main\n",
 	)
 	if err := os.Remove(filepath.Join(primary, ".git", "refs", "heads", "main")); err != nil {
 		t.Fatalf("Remove loose main ref: %v", err)
@@ -201,22 +185,18 @@ func TestReadStateUsesPackedBranchRef(t *testing.T) {
 }
 
 func TestReadStateListsLooseAndPackedLocalBranches(t *testing.T) {
-	primary, repo := initStateRepository(t)
-	setBranch(t, repo, "main")
-	setReference(
+	repo := testutil.NewGitRepository(t, "main")
+	primary := repo.Primary
+	repo.SetReference(
 		t,
-		repo,
-		plumbing.NewHashReference(
-			plumbing.NewBranchReferenceName("feature"),
-			plumbing.NewHash(testHash),
-		),
+		plumbing.NewHashReference(plumbing.NewBranchReferenceName("feature"), repo.Hash),
 	)
-	writeStateFile(
+	testutil.WriteGitFile(
 		t,
 		filepath.Join(primary, ".git", "packed-refs"),
 		"# pack-refs with: peeled fully-peeled sorted\n"+
-			testHash+" refs/heads/main\n"+
-			testHash+" refs/heads/release\n",
+			repo.Hash.String()+" refs/heads/main\n"+
+			repo.Hash.String()+" refs/heads/release\n",
 	)
 
 	state, err := ReadState(primary)
@@ -232,7 +212,7 @@ func TestReadStateListsLooseAndPackedLocalBranches(t *testing.T) {
 
 func TestFirstLineRejectsEmptyMetadataFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "HEAD")
-	writeStateFile(t, path, "")
+	testutil.WriteGitFile(t, path, "")
 
 	_, err := firstLine(path)
 	if err == nil || !strings.Contains(err.Error(), "empty") {
@@ -275,8 +255,8 @@ func TestStatePredicates(t *testing.T) {
 }
 
 func TestReadStateToleratesWorktreeConfigExtension(t *testing.T) {
-	primary, repo := initStateRepository(t)
-	setBranch(t, repo, "main")
+	repo := testutil.NewGitRepository(t, "main")
+	primary := repo.Primary
 	// git enables extensions.worktreeconfig for repositories that use linked
 	// worktrees, and go-git PlainOpen rejects that extension. ReadState reads
 	// references through a storer instead of opening the repository, so it must
@@ -303,59 +283,5 @@ func TestReadStateToleratesWorktreeConfigExtension(t *testing.T) {
 
 	if !IsPrimaryCheckout(state, primary) {
 		t.Fatal("primary checkout not recognized with worktreeconfig extension set")
-	}
-}
-
-func initStateRepository(t *testing.T) (string, *git.Repository) {
-	t.Helper()
-	primary := filepath.Join(t.TempDir(), "primary")
-	repo, err := git.PlainInit(primary, false)
-	if err != nil {
-		t.Fatalf("PlainInit: %v", err)
-	}
-
-	return primary, repo
-}
-
-func setBranch(t *testing.T, repo *git.Repository, branch string) {
-	t.Helper()
-	branchRef := plumbing.NewBranchReferenceName(branch)
-	setReference(t, repo, plumbing.NewHashReference(branchRef, plumbing.NewHash(testHash)))
-	setReference(t, repo, plumbing.NewSymbolicReference(plumbing.HEAD, branchRef))
-}
-
-func setReference(t *testing.T, repo *git.Repository, reference *plumbing.Reference) {
-	t.Helper()
-	if err := repo.Storer.SetReference(reference); err != nil {
-		t.Fatalf("SetReference(%s): %v", reference.Name(), err)
-	}
-}
-
-func addLinkedWorktree(t *testing.T, primary, linked, branch string) {
-	t.Helper()
-	admin := filepath.Join(primary, ".git", "worktrees", "feature")
-	if err := os.MkdirAll(admin, 0o755); err != nil {
-		t.Fatalf("MkdirAll admin: %v", err)
-	}
-
-	if err := os.MkdirAll(linked, 0o755); err != nil {
-		t.Fatalf("MkdirAll linked: %v", err)
-	}
-
-	writeStateFile(t, filepath.Join(linked, ".git"), "gitdir: "+admin+"\n")
-	writeStateFile(t, filepath.Join(admin, "gitdir"), filepath.Join(linked, ".git")+"\n")
-	writeStateFile(t, filepath.Join(admin, "commondir"), "../..\n")
-	writeStateFile(t, filepath.Join(admin, "HEAD"), "ref: refs/heads/"+branch+"\n")
-	writeStateFile(t, filepath.Join(primary, ".git", "refs", "heads", branch), testHash+"\n")
-}
-
-func writeStateFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll %s: %v", path, err)
-	}
-
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile %s: %v", path, err)
 	}
 }

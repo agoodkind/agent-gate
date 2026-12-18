@@ -307,7 +307,9 @@ func claudeToolFields(
 	base.ToolInputNewString = input.NormalizedNewString()
 	base.ToolInputDescription = input.Description
 	base.ToolInputPrompt = input.Prompt
-	base.ToolInputWorkdir = input.Path
+	base.ToolInputWorkdir = input.Workdir
+	base.ToolInputWorkingDir = input.WorkingDirectory
+	base.ToolInputDirectory = input.Directory
 	base.ToolInputPattern = input.Pattern
 	base.ToolInputPath = input.Path
 	base.ToolInputURL = input.URL

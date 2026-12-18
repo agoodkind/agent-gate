@@ -10,7 +10,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -486,12 +485,7 @@ func (s *Server) EvaluateHook(
 	}
 	s.hotKV.RegisterObservation(order)
 	if intakeErr == nil {
-		observeUserPrompt(
-			snapshot.execRuntime,
-			intakeRecord.System,
-			evaluationInput.NormalizedJSON,
-			order,
-		)
+		observeUserPrompt(snapshot.execRuntime, evaluationInput, order)
 	}
 
 	syncCfg := hook.SyncConfig(snapshot.cfg)
@@ -533,54 +527,39 @@ func prepareHookEvaluationInput(
 	request *daemonpb.EvaluateHookRequest,
 ) (hook.EvaluationInput, error) {
 	wireInput := cloneBytes(request.GetRawJson())
+	invocation := invocationContextFromProto(request.GetInvocationContext())
+	if invocation.WorkingDirectory.Value == "" && request.GetCwd() != "" {
+		invocation.WorkingDirectory = hook.ObservedValue{
+			Value:      request.GetCwd(),
+			Source:     "working_directory",
+			Provenance: "operating_system",
+			Status:     hook.SignalStatusObserved,
+		}
+	}
+
 	classification := hook.ClassifyWithContext(
 		wireInput,
 		request.GetProviderHint(),
 		request.GetArgv(),
 		request.GetEnvFingerprint(),
-		invocationContextFromProto(request.GetInvocationContext()),
+		invocation,
 	)
-	normalizedJSON := cloneBytes(wireInput)
-	// Antigravity reports the agent's working directory separately from the hook's.
-	cwd := request.GetCwd()
-	if cwd != "" && classification.ResolvedSystem() != hook.SystemAntigravity {
-		normalizedJSON = injectCWD(normalizedJSON, cwd, classification.ResolvedSystem())
-	}
-
-	if classification.ResolvedSystem() == hook.SystemAntigravity &&
-		classification.Input.Payload.EventName == "Stop" {
-		normalizedJSON = hook.NormalizeAntigravityStop(wireInput)
-	}
-
-	if classification.ResolvedSystem() == hook.SystemCopilot {
-		var err error
-		normalizedJSON, err = hook.NormalizeCopilotPayload(
-			normalizedJSON,
-			copilotEventHint(request.GetArgv()),
-		)
-		if err != nil {
-			return hook.EvaluationInput{
-				WireBytes:      wireInput,
-				NormalizedJSON: cloneBytes(wireInput),
-				Classification: classification,
-			}, wrapServerError("normalize Copilot payload", err)
-		}
-	}
+	normalized, err := classification.NormalizePayload(wireInput)
 
 	return hook.EvaluationInput{
 		WireBytes:      wireInput,
-		NormalizedJSON: normalizedJSON,
+		NormalizedJSON: normalized,
 		Classification: classification,
-	}, nil
+	}, wrapServerError("normalize hook payload", err)
 }
 
 func observeUserPrompt(
 	runtime *rules.ExecRuntime,
-	system string,
-	rawJSON []byte,
+	input hook.EvaluationInput,
 	order hotkv.ObservationOrder,
 ) {
-	payload, err := hook.ParseHookPayload(hook.SystemFromString(system), rawJSON)
+	system := input.Classification.ResolvedSystem()
+	payload, err := hook.ParseHookPayload(system, input.NormalizedJSON)
 	if err != nil {
 		return
 	}
@@ -590,26 +569,12 @@ func observeUserPrompt(
 		return
 	}
 
-	runtime.ObserveUserPromptOrdered(system, payload.Fields(), order, prompt)
-}
-
-func copilotEventHint(argv []string) string {
-	for index := range argv {
-		if argv[index] == "copilot-hook" {
-			if index+1 < len(argv) {
-				return argv[index+1]
-			}
-
-			return ""
-		}
-
-		if argv[index] == "managed-hook" &&
-			index+2 < len(argv) && argv[index+1] == "copilot" {
-			return argv[index+2]
-		}
-	}
-
-	return ""
+	runtime.ObserveUserPromptOrdered(
+		system.String(),
+		input.Classification.FieldsFor(payload),
+		order,
+		prompt,
+	)
 }
 
 func buildClassifiedIntakeRecord(
@@ -624,7 +589,7 @@ func buildClassifiedIntakeRecord(
 		return intake.Record{}, wrapServerError("parse intake hook payload", err)
 	}
 
-	fields := payload.Fields()
+	fields := classification.FieldsFor(payload)
 	var record intake.Record
 	record.System = system.String()
 	record.SessionID = payload.SessionID()
@@ -636,7 +601,7 @@ func buildClassifiedIntakeRecord(
 	record.NormalizedJSON = cloneBytes(normalizedJSON)
 	record.ClassificationJSON = hook.MarshalClassification(classification)
 	record.EnvFingerprint = cloneStringMap(envFingerprint)
-	record.Operation.CWD = firstNonEmpty(fields.CWD, payload.CWD())
+	record.Operation.CWD = fields.CWD
 	effectiveCwd := fields.String(config.FieldEffectiveCWD)
 	if effectiveCwd == shelldecomp.Unresolvable {
 		// Store the unknown directory as empty; the marker's NUL byte must
@@ -686,16 +651,6 @@ func buildInvalidIntakeRecord(
 		DeferredReplays:    0,
 		Sequence:           0,
 	}
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-
-	return ""
 }
 
 func cloneStringMap(values map[string]string) map[string]string {
@@ -849,38 +804,6 @@ func clampExitCode(exitCode int) int32 {
 	}
 
 	return int32(exitCode)
-}
-
-func injectCWD(rawJSON []byte, cwd string, system hook.System) []byte {
-	if cwd == "" || len(rawJSON) == 0 {
-		return rawJSON
-	}
-
-	var payload map[string]json.RawMessage
-	if err := json.Unmarshal(rawJSON, &payload); err != nil {
-		return rawJSON
-	}
-
-	// Codex can run a command in a different worktree from the hook process.
-	if supplied, ok := payload["cwd"]; system == hook.SystemCodex && ok {
-		var directory string
-		if err := json.Unmarshal(supplied, &directory); err != nil || directory != "" {
-			return rawJSON
-		}
-	}
-
-	encodedCWD, err := json.Marshal(cwd)
-	if err != nil {
-		return rawJSON
-	}
-
-	payload["cwd"] = encodedCWD
-	normalized, err := json.Marshal(payload)
-	if err != nil {
-		return rawJSON
-	}
-
-	return normalized
 }
 
 // Status implements the AgentGateD Status RPC and returns a snapshot of

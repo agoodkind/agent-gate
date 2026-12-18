@@ -633,6 +633,45 @@ func TestEvaluateHookCodexGitAddWorkingDirectory(t *testing.T) {
 	}
 }
 
+func TestHookDirectoryPrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		event, tool, want string
+	}{
+		{"", "", "/process"},
+		{"/event", "", "/event"},
+		{"/event", "/tool", "/tool"},
+	} {
+		raw, err := json.Marshal(map[string]any{
+			"hook_event_name": "PreToolUse",
+			"session_id":      "directory-test",
+			"tool_name":       "Bash",
+			"cwd":             tc.event,
+			"tool_input":      map[string]string{"workdir": tc.tool, "command": "cd child && pwd"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		input, err := prepareHookEvaluationInput(&daemonpb.EvaluateHookRequest{
+			RawJson:      raw,
+			Cwd:          "/process",
+			ProviderHint: "claude",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		record, err := prepareHookIntakeRecord(input, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := record.Operation.EffectiveCWD; got != tc.want+"/child" {
+			t.Fatalf("effective directory = %q, want %s/child", got, tc.want)
+		}
+	}
+}
+
 func TestEvaluateHookPreservesWireInput(t *testing.T) {
 	setDaemonTestDirs(t)
 	srv, err := newReadyTestServer(newDiscardLogger(), daemonTestConfig(t))
@@ -676,11 +715,19 @@ func TestEvaluateHookPreservesWireInput(t *testing.T) {
 		t.Fatalf("decode normalized cwd: %v", err)
 	}
 
-	if normalizedCWD != requestCWD {
-		t.Fatalf("normalized cwd = %q, want %q", normalizedCWD, requestCWD)
+	if normalizedCWD != "/payload" || record.Operation.CWD != "/payload" {
+		t.Fatalf(
+			"event directory changed: payload %q, intake %q",
+			normalizedCWD,
+			record.Operation.CWD,
+		)
 	}
 
 	classification := decodeClassification(t, record.ClassificationJSON)
+	if got := classification.Input.Invocation.WorkingDirectory.Value; got != requestCWD {
+		t.Fatalf("process directory = %q, want %q", got, requestCWD)
+	}
+
 	if classification.ResolvedSystem() != hook.SystemCursor {
 		t.Fatalf("resolved system = %q, want cursor", classification.ResolvedSystem())
 	}

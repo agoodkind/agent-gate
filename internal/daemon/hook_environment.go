@@ -28,16 +28,9 @@ func referencedHookEnvironment(request *daemonpb.ResolveHookEnvironmentRequest) 
 		environment,
 		invocationContextFromProto(request.GetInvocationContext()),
 	)
-	normalizedJSON := wireInput
-	if classification.ResolvedSystem() == hook.SystemCopilot {
-		var normalizeErr error
-		normalizedJSON, normalizeErr = hook.NormalizeCopilotPayload(
-			normalizedJSON,
-			copilotEventHint(request.GetArgv()),
-		)
-		if normalizeErr != nil {
-			return nil
-		}
+	normalizedJSON, err := classification.NormalizePayload(wireInput)
+	if err != nil {
+		return nil
 	}
 
 	payload, err := hook.ParseHookPayload(classification.ResolvedSystem(), normalizedJSON)

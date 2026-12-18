@@ -4,55 +4,125 @@ package testutil
 import (
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
+
+	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
 )
 
 // GitCheckouts creates a temporary Git repository with two checkouts.
 //
 // It returns the primary checkout on main and a linked worktree on feature.
 //
-//	primary, linked := testutil.GitCheckouts(t)
-//	fmt.Println(filepath.Base(primary), filepath.Base(linked))
-//	// Output: primary feature
+//   - A rule protects the primary checkout. It blocks staging on main.
+//   - The same rule allows staging in the linked checkout on feature.
 func GitCheckouts(t *testing.T) (string, string) {
 	t.Helper()
-	directory := t.TempDir()
-	primary := filepath.Join(directory, "primary")
-	worktree := filepath.Join(directory, "feature")
-	if err := os.Mkdir(primary, 0o700); err != nil {
-		t.Fatal(err)
+	repo := NewGitRepository(t, "main")
+
+	return repo.Primary, repo.AddWorktree(t, "feature", "feature")
+}
+
+// GitRepository provides a primary checkout and its initial commit.
+type GitRepository struct {
+	Primary string
+	Hash    plumbing.Hash
+	repo    *git.Repository
+}
+
+// NewGitRepository initializes a checkout on the requested branch.
+//
+// Tests can use its initial commit to create additional branch references.
+//
+//   - A test starts on release. Git reports release as the current branch.
+//   - The test can create a second branch at the same initial commit.
+func NewGitRepository(t *testing.T, branch string) *GitRepository {
+	t.Helper()
+	primary := filepath.Join(t.TempDir(), "primary")
+	var options git.PlainInitOptions
+	options.DefaultBranch = plumbing.NewBranchReferenceName(branch)
+	repo, err := git.PlainInitWithOptions(primary, &options)
+	if err != nil {
+		t.Fatalf("PlainInitWithOptions: %v", err)
 	}
 
-	runGit := func(arguments ...string) {
-		t.Helper()
-		command := exec.CommandContext(t.Context(), "git", arguments...)
-		command.Dir = primary
-		command.Env = append(
-			os.Environ(),
-			"GIT_CONFIG_GLOBAL="+os.DevNull,
-			"GIT_CONFIG_SYSTEM="+os.DevNull,
-		)
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", arguments, err, output)
-		}
+	tree, err := repo.Worktree()
+	if err != nil {
+		t.Fatalf("Worktree: %v", err)
 	}
-	runGit("init", "--initial-branch=main")
-	runGit(
-		"-c",
-		"user.name=Test",
-		"-c",
-		"user.email=test@example.com",
-		"-c",
-		"commit.gpgsign=false",
-		"commit",
-		"--allow-empty",
-		"-m",
+
+	hash, err := tree.Commit(
 		"Initialize checkout",
+		&git.CommitOptions{
+			AllowEmptyCommits: true,
+			Author: &object.Signature{
+				Name:  "Test",
+				Email: "test@example.com",
+				When:  time.Unix(1, 0).UTC(),
+			},
+		},
 	)
-	runGit("worktree", "add", "-b", "feature", worktree)
-	slog.Debug("Created Git test checkouts", "primary", primary, "linked", worktree)
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
 
-	return primary, worktree
+	slog.Debug("Created Git test repository", "branch", branch, "directory", primary)
+
+	return &GitRepository{Primary: primary, Hash: hash, repo: repo}
+}
+
+// SetReference writes a Git reference to the repository.
+//
+// Tests can detach HEAD at the initial commit.
+//
+//   - A test points the remote default branch at release.
+//   - It then detaches HEAD. Git reports a commit instead of a branch.
+func (r *GitRepository) SetReference(t *testing.T, reference *plumbing.Reference) {
+	t.Helper()
+	if err := r.repo.Storer.SetReference(reference); err != nil {
+		t.Fatalf("SetReference(%s): %v", reference.Name(), err)
+	}
+}
+
+// AddWorktree creates a linked checkout on a new branch.
+//
+// Its administrative files point back to the primary repository.
+//
+//   - A test starts with feature in the primary checkout.
+//   - It adds main in a second directory. Agent Gate recognizes that
+//     directory as both a linked worktree and the default branch checkout.
+func (r *GitRepository) AddWorktree(t *testing.T, directory, branch string) string {
+	t.Helper()
+	linked := filepath.Join(filepath.Dir(r.Primary), directory)
+	admin := filepath.Join(r.Primary, ".git", "worktrees", directory)
+	ref := plumbing.NewBranchReferenceName(branch)
+	r.SetReference(t, plumbing.NewHashReference(ref, r.Hash))
+
+	WriteGitFile(t, filepath.Join(linked, ".git"), "gitdir: "+admin+"\n")
+	WriteGitFile(t, filepath.Join(admin, "gitdir"), filepath.Join(linked, ".git")+"\n")
+	WriteGitFile(t, filepath.Join(admin, "commondir"), "../..\n")
+	WriteGitFile(t, filepath.Join(admin, "HEAD"), "ref: "+ref.String()+"\n")
+
+	return linked
+}
+
+// WriteGitFile creates parent directories and writes Git metadata.
+//
+// Tests can simulate stale worktree records without deleting a checkout.
+//
+//   - A test writes a worktree record for a directory that no longer exists.
+//   - Agent Gate skips that record when it lists active worktrees.
+func WriteGitFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll %s: %v", path, err)
+	}
+
+	slog.Debug("Writing Git test metadata", "path", path)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile %s: %v", path, err)
+	}
 }
