@@ -24,9 +24,19 @@ func (r *ExecRuntime) runNativeTargets(
 	fields FieldSet,
 	rule *config.Rule,
 	condition *config.Condition,
-) validatorRunResult {
+) execconcern.Verdict {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(condition.TimeoutMs)*time.Millisecond)
 	defer cancel()
+
+	if condition.Native == config.NativeScriptPattern {
+		return r.runNativePredicate(
+			ctx,
+			rule.Name,
+			condition,
+			fields.BaseCWD(),
+			fields.CommandValue(),
+		)
+	}
 
 	items := r.forEachItems(fields, condition)
 
@@ -35,10 +45,7 @@ func (r *ExecRuntime) runNativeTargets(
 		targets[i] = items[i : i+1]
 	}
 
-	return validatorRunResult{
-		verdict:    r.runExpandedCommands(ctx, rule.Name, condition, targets, nil, nil),
-		background: nil,
-	}
+	return r.runExpandedCommands(ctx, rule.Name, condition, targets, nil, nil)
 }
 
 func (r *ExecRuntime) runNativePredicate(
@@ -46,11 +53,12 @@ func (r *ExecRuntime) runNativePredicate(
 	ruleName string,
 	condition *config.Condition,
 	path string,
+	source string,
 ) execconcern.Verdict {
 	var verdict execconcern.Verdict
 
 	for range condition.RetryCount + 1 {
-		block, err := matchNativePath(ctx, condition, path)
+		block, err := matchNativePath(ctx, condition, path, source)
 		if err == nil {
 			verdict.Block = block
 
@@ -80,7 +88,12 @@ func (r *ExecRuntime) runNativePredicate(
 	return verdict
 }
 
-func matchNativePath(ctx context.Context, condition *config.Condition, path string) (bool, error) {
+func matchNativePath(
+	ctx context.Context,
+	condition *config.Condition,
+	path string,
+	source string,
+) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		slog.WarnContext(ctx, "native predicate canceled", "err", err)
 
@@ -88,6 +101,10 @@ func matchNativePath(ctx context.Context, condition *config.Condition, path stri
 	}
 
 	switch condition.Native {
+	case config.NativeProjectFile:
+		return projectFileMatch(condition, path)
+	case config.NativeScriptPattern:
+		return scriptPatternMatch(ctx, condition, path, source)
 	case config.NativeGitHubPullRequest:
 		return githubPullRequest(ctx, condition, path)
 	case config.NativeSearchable:

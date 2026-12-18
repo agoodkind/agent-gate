@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -82,6 +83,12 @@ func (c *Client) ResolveHookEnvironment(
 	env map[string]string,
 	invocationContext hook.InvocationContext,
 ) ([]string, error) {
+	// JSON can spell a dollar sign literally or as a Unicode escape.
+	// Only the daemon interprets the command and selects variable names.
+	if !bytes.Contains(rawJSON, []byte("$")) && !bytes.Contains(rawJSON, []byte(`\u`)) {
+		return nil, nil
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), evaluateHookTimeout())
 	defer cancel()
 	response, err := c.rpc.ResolveHookEnvironment(

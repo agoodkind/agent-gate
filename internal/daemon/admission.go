@@ -35,8 +35,8 @@ func prepareHookIntakeRecord(
 	input hook.EvaluationInput,
 	environment map[string]string,
 	normalizationErr error,
-) (intake.Record, error) {
-	record, intakeErr := buildClassifiedIntakeRecord(
+) (intake.Record, hook.Payload, error) {
+	record, payload, intakeErr := buildClassifiedIntakeRecord(
 		input.WireBytes,
 		input.NormalizedJSON,
 		input.Classification,
@@ -50,5 +50,5 @@ func prepareHookIntakeRecord(
 		record = buildInvalidIntakeRecord(input.WireBytes, input.Classification, environment)
 	}
 
-	return record, intakeErr
+	return record, payload, intakeErr
 }

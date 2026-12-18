@@ -21,10 +21,12 @@ func readProcess(pid int) (processTableEntry, error) {
 	if err != nil {
 		return processTableEntry{}, processLookupError{cause: err}
 	}
+
 	parent, err := statParent(string(stat))
 	if err != nil {
 		return processTableEntry{}, processLookupError{cause: err}
 	}
+
 	path, err := os.Readlink(base + "/exe")
 	if err != nil {
 		return processTableEntry{}, processLookupError{cause: err}
@@ -40,6 +42,7 @@ func statParent(stat string) (int, error) {
 	if end < 0 || len(fields) <= 1 {
 		return 0, errInvalidProcessStat
 	}
+
 	parent, err := strconv.Atoi(fields[1])
 	if err != nil {
 		return 0, processLookupError{cause: err}

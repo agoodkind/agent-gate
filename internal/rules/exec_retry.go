@@ -24,7 +24,7 @@ func (r *ExecRuntime) runExpandedCommandWithRetry(
 	env []string,
 ) execconcern.Verdict {
 	if c.Native != "" {
-		return r.runNativePredicate(ctx, ruleName, c, command[0])
+		return r.runNativePredicate(ctx, ruleName, c, command[0], "")
 	}
 
 	attempts := c.RetryCount + 1

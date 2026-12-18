@@ -55,10 +55,9 @@ type lookupEntry[T string | bool] struct {
 // Each client caches branch names and protection rules independently.
 // A zero lifetime shares only requests that overlap.
 //
-// Example:
-//
-//	client := NewProtectionClient(token, 16, time.Minute, time.Second)
-//	return client.RequiresPullRequest(ctx, path, false, true, "")
+//   - A check reads the default branch and its rules at 12:00:00.
+//   - With a 60-second branch lifetime and a 10-second rule lifetime,
+//     a check at 12:00:15 refreshes only the rules.
 func NewProtectionClient(
 	token string,
 	maxEntries int,
@@ -151,13 +150,10 @@ func (cache *lookupCache[T]) get(
 // The client checks local exemptions before it queries GitHub.
 // The caller supplies a deadline for both network requests.
 //
-// Example:
-//
-//	protected, err := client.RequiresPullRequest(ctx, path, false, true, "")
-//	if err != nil {
-//		return err
-//	}
-//	fmt.Println(protected)
+//   - A repository requires pull requests on main. The check returns true
+//     for a tracked file in that repository.
+//   - When the rule excludes ignored files, the check returns false for
+//     an untracked build artifact that Git ignores.
 func (client *ProtectionClient) RequiresPullRequest(
 	ctx context.Context,
 	path string,
@@ -165,7 +161,7 @@ func (client *ProtectionClient) RequiresPullRequest(
 	respectIgnore bool,
 	directWorkKey string,
 ) (bool, error) {
-	repo, err := protectionRepository(path, directoryOnly, respectIgnore, directWorkKey)
+	repo, err := protectionRepository(ctx, path, directoryOnly, respectIgnore, directWorkKey)
 	if err != nil || repo == "" {
 		return false, err
 	}

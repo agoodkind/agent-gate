@@ -89,6 +89,7 @@ func evaluateAll(
 
 	memo := newExecEventMemo(system, eventName)
 	evalCtx := withExecEventMemo(ctx, memo)
+	evalCtx = withGitEventMemo(evalCtx)
 	evalCtx = withInferEventMemo(evalCtx)
 	// Judge every fanout=batch rule in one inference call per model before the rule
 	// conditions run, so the eval matrix reads each rule's decision from the memo

@@ -18,6 +18,13 @@ func WithGitStateReader(ctx context.Context, reader GitStateReader) context.Cont
 	return context.WithValue(ctx, gitStateReaderContextKey{}, reader)
 }
 
+func withGitEventMemo(ctx context.Context) context.Context {
+	reader, _ := ctx.Value(gitStateReaderContextKey{}).(GitStateReader)
+	ctx, cached := gitbranch.WithEventCache(ctx, reader)
+
+	return WithGitStateReader(ctx, cached)
+}
+
 func gitStateReaderFromContext(ctx context.Context) GitStateReader {
 	if ctx != nil {
 		if reader, ok := ctx.Value(gitStateReaderContextKey{}).(GitStateReader); ok &&

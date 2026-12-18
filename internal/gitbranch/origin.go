@@ -2,6 +2,7 @@ package gitbranch
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -9,10 +10,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
-	"github.com/go-git/go-git/v5/storage"
 )
 
 var (
@@ -23,6 +24,7 @@ var (
 var repositoryName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
 
 func protectionRepository(
+	ctx context.Context,
 	path string,
 	directoryOnly bool,
 	respectIgnore bool,
@@ -43,43 +45,50 @@ func protectionRepository(
 		return "", err
 	}
 
-	common, err := resolveCommonDir(gitDir)
+	facts, err := eventRepository(ctx, gitDir)
 	if err != nil {
 		return "", err
 	}
 
-	storer := openStorer(gitDir, common)
-	local, err := storer.Config()
-	if err != nil {
-		slog.Warn("read local repository configuration failed", "err", err)
-
-		return "", fmt.Errorf("read local repository configuration: %w", err)
-	}
-
-	origin := local.Remotes["origin"]
+	origin := facts.local.Remotes["origin"]
 	if origin == nil || len(origin.URLs) == 0 {
 		return "", nil
 	}
 
-	global, err := config.LoadConfig(config.GlobalScope)
-	if err != nil {
-		slog.Warn("read global Git configuration failed", "err", err)
-
-		return "", fmt.Errorf("read global Git configuration: %w", err)
-	}
-
-	if directWorkApplies(common, directWorkKey, local, global) {
+	if directWorkApplies(facts.common, directWorkKey, facts.local) {
 		return "", nil
 	}
 
 	if respectIgnore {
-		ignored, ignoreErr := ignoredPath(storer, root, common, target, local, global)
+		ignored, ignoreErr := facts.ignoredPath(root, target)
 		if ignoreErr != nil || ignored {
 			return "", ignoreErr
 		}
 	}
 
 	return githubRepository(origin.URLs[0])
+}
+
+func loadRepository(gitDir string) (*repositoryFacts, error) {
+	common, err := resolveCommonDir(gitDir)
+	if err != nil {
+		return nil, err
+	}
+
+	storer := openStorer(gitDir, common)
+	local, err := repositorySettings(gitDir, common, headBranch(storer))
+	if err != nil {
+		return nil, err
+	}
+
+	// Section creates missing sections. Initialize them before concurrent reads.
+	local.Raw.Section("core")
+
+	return &repositoryFacts{
+		common: common,
+		local:  local,
+		index:  sync.OnceValues(storer.Index),
+	}, nil
 }
 
 func githubRepository(remote string) (string, error) {
@@ -122,6 +131,10 @@ func directWorkApplies(common, key string, configs ...*config.Config) bool {
 	common = cleanStatePath(common)
 
 	for _, cfg := range configs {
+		if !cfg.Raw.HasSection(section) {
+			continue
+		}
+
 		for _, value := range cfg.Raw.Section(section).OptionAll(option) {
 			p := expandPath(value)
 			if !filepath.IsAbs(p) {
@@ -139,14 +152,7 @@ func directWorkApplies(common, key string, configs ...*config.Config) bool {
 	return false
 }
 
-func ignoredPath(
-	storer storage.Storer,
-	root string,
-	common string,
-	target string,
-	local *config.Config,
-	global *config.Config,
-) (bool, error) {
+func (facts *repositoryFacts) ignoredPath(root, target string) (bool, error) {
 	rel, err := filepath.Rel(root, target)
 	if err != nil {
 		slog.Warn("resolve repository target failed", "err", err)
@@ -158,7 +164,7 @@ func ignoredPath(
 		return false, nil
 	}
 
-	idx, err := storer.Index()
+	idx, err := facts.index()
 	if err != nil {
 		slog.Warn("read Git index failed", "err", err)
 
@@ -171,17 +177,14 @@ func ignoredPath(
 		}
 	}
 
-	return matchesIgnoreRules(rel, root, common, local, global)
+	return matchesIgnoreRules(rel, root, facts.common, facts.local)
 }
 
-func matchesIgnoreRules(rel, root, common string, local, global *config.Config) (bool, error) {
+func matchesIgnoreRules(rel, root, common string, local *config.Config) (bool, error) {
 	excludes := local.Raw.Section("core").Option("excludesfile")
-	if excludes == "" {
-		excludes = global.Raw.Section("core").Option("excludesfile")
-	}
 
 	if excludes == "" {
-		base := os.Getenv("XDG_CONFIG_HOME")
+		base := os.Getenv(configHomeEnv)
 		if base == "" {
 			home, err := os.UserHomeDir()
 			if err != nil {

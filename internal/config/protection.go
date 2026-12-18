@@ -40,12 +40,8 @@ type protectionClients map[GitHubPolicy]*gitbranch.ProtectionClient
 //
 // Rules can use different path selectors with the same cache settings.
 //
-// Example:
-//
-//	file := filePolicy.ProtectionClient()
-//	shell := shellPolicy.ProtectionClient()
-//	fmt.Println(file == shell)
-//	// Output: true
+//   - A file edit checks whether the default branch requires a pull request.
+//   - A shell write with the same settings reuses that lookup.
 func (policy *GitHubPolicy) ProtectionClient() *gitbranch.ProtectionClient {
 	return policy.client
 }

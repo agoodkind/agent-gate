@@ -20,11 +20,8 @@ type rulePlanKey struct{}
 // The first plan evaluates synchronous rules. The second evaluates deferred
 // audit rules. Each plan preserves configuration order within its phase.
 //
-// Example:
-//
-//	syncPlan, _ := PrepareRules(cfg)
-//	ctx, syncCfg := syncPlan.Evaluation(ctx)
-//	evaluate(ctx, syncCfg)
+//   - A blocking rule checks a shell command before the tool runs.
+//   - An audit rule records the same command during deferred processing.
 func PrepareRules(cfg *config.Config) (syncPlan, deferredPlan *RulePlan) {
 	syncRules, deferredRules := partitionRules(cfg)
 
@@ -48,10 +45,9 @@ func preparePhase(cfg *config.Config, rules []config.Rule) *RulePlan {
 // Pass both values to the hook evaluator. It uses the stages in the context
 // only when the configuration matches this plan.
 //
-// Example:
-//
-//	ctx, cfg := plan.Evaluation(ctx)
-//	result := EvaluateClassifiedHotWithEventID(ctx, input, cfg, getenv, eventID)
+//   - An evaluation starts with a rule that blocks a file edit.
+//   - A reload changes that rule to audit only. The active evaluation
+//     still uses the blocking rule. The next one uses the new setting.
 func (plan *RulePlan) Evaluation(ctx context.Context) (context.Context, *config.Config) {
 	return context.WithValue(ctx, rulePlanKey{}, plan), plan.cfg
 }

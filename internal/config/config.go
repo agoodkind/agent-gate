@@ -142,6 +142,7 @@ type Condition struct {
 	// default: read targets are empty without it, and a cmd_read_targets
 	// cache_key requires it.
 	Native           string   `toml:"native"`
+	InlineFlag       string   `toml:"inline_flag"`
 	Command          []string `toml:"command"`
 	TimeoutMs        int      `toml:"timeout_ms"`
 	RetryCount       int      `toml:"retry_count"`
@@ -546,12 +547,13 @@ type TelemetryConfig struct {
 
 // Config is the top-level configuration structure.
 type Config struct {
-	protectionClients protectionClients
-	Log               Log             `toml:"log"`
-	Audit             Audit           `toml:"audit"`
-	Performance       Performance     `toml:"performance"`
-	Telemetry         TelemetryConfig `toml:"telemetry"`
-	Update            Update          `toml:"update"`
+	NativeValidatorsOnly bool `toml:"native_validators_only"`
+	protectionClients    protectionClients
+	Log                  Log             `toml:"log"`
+	Audit                Audit           `toml:"audit"`
+	Performance          Performance     `toml:"performance"`
+	Telemetry            TelemetryConfig `toml:"telemetry"`
+	Update               Update          `toml:"update"`
 	// Messages holds optional customizations for the text agent-gate returns to the
 	// agent, such as a footer appended to every block.
 	Messages Messages `toml:"messages"`
@@ -748,6 +750,10 @@ func normalizeRuleDiagnosticFormat(r *Rule) error {
 // compiles the cache-key field selector. Non-exec conditions are left
 // untouched.
 func compileExecConfig(ruleName string, index int, c *Condition, cfg *Config) error {
+	if c.InlineFlag != "" && c.Native != NativeScriptPattern {
+		return errUnexpectedInlineFlag
+	}
+
 	if c.Native != "" {
 		if err := validateNativeCondition(c); err != nil {
 			slog.Warn(
@@ -766,6 +772,10 @@ func compileExecConfig(ruleName string, index int, c *Condition, cfg *Config) er
 
 	if ConditionKind(c.Kind) != ConditionKindExec {
 		return nil
+	}
+
+	if cfg != nil && cfg.NativeValidatorsOnly && c.Native == "" {
+		return fmt.Errorf("rule %q condition %d: %w", ruleName, index, errExternalValidator)
 	}
 
 	if c.Native == "" && (len(c.Command) == 0 || strings.TrimSpace(c.Command[0]) == "") {

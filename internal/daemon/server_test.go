@@ -542,7 +542,7 @@ func TestBuildIntakeRecordMapsUnresolvableCwdToEmpty(t *testing.T) {
 	)
 
 	classification := hook.Classify(raw, hook.SystemClaude, nil, nil)
-	record, err := buildClassifiedIntakeRecord(raw, raw, classification, nil)
+	record, _, err := buildClassifiedIntakeRecord(raw, raw, classification, nil)
 	if err != nil {
 		t.Fatalf("buildIntakeRecord: %v", err)
 	}
@@ -661,7 +661,7 @@ func TestHookDirectoryPrecedence(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		record, err := prepareHookIntakeRecord(input, nil, nil)
+		record, _, err := prepareHookIntakeRecord(input, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

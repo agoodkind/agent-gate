@@ -193,6 +193,15 @@ func execConditionGateMatch(
 		runtime = defaultExecRuntime()
 	}
 
+	if c.Native != "" {
+		verdict := runtime.runNativeTargets(ctx, fields, rule, c)
+		if memo != nil {
+			memo.record(c, rule.Name, verdict)
+		}
+
+		return verdict.Block
+	}
+
 	cwd := fields.BaseCWD()
 	keyValue := execCacheKeyValue(fields, c)
 	keyView := canonicalizeCacheKeyField(runtime.canon, cwd, keyValue)
@@ -597,10 +606,6 @@ func (r *ExecRuntime) runValidator(
 	keyView execconcern.PathView,
 	memo *execEventMemo,
 ) validatorRunResult {
-	if c.Native != "" {
-		return r.runNativeTargets(ctx, fields, rule, c)
-	}
-
 	in := r.buildInput(ctx, fields, rule, c, keyView, memo)
 	stdin, env, err := execconcern.BuildRequest(in)
 	if err != nil {

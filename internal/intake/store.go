@@ -172,8 +172,13 @@ func (s *Store) Append(ctx context.Context, record Record) (AppendResult, error)
 
 	record.ClassificationJSON = classificationJSON
 	record = normalizeRecord(record)
+	environment, err := marshalEnvFingerprint(record.EnvFingerprint)
+	if err != nil {
+		return AppendResult{}, wrapLoggedError(ctx, s.log, "encode intake environment", err)
+	}
+
 	if record.EventID == "" {
-		record.EventID = stableEventID(record)
+		record.EventID = stableEventID(record, environment)
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -205,7 +210,7 @@ func (s *Store) Append(ctx context.Context, record Record) (AppendResult, error)
 		record.RawPayload,
 		[]byte(record.NormalizedJSON),
 		[]byte(record.ClassificationJSON),
-		[]byte(mustMarshalEnvFingerprint(record.EnvFingerprint)),
+		environment,
 		s.recordedInputMask(),
 	)
 	if err != nil {
@@ -219,7 +224,7 @@ func (s *Store) Append(ctx context.Context, record Record) (AppendResult, error)
 
 	receivedAt := intakeNow().UTC()
 	if rowsAffected == 0 {
-		if err := s.restoreInput(ctx, tx, record); err != nil {
+		if err := s.restoreInput(ctx, tx, record, environment); err != nil {
 			return AppendResult{}, err
 		}
 	}
@@ -271,14 +276,19 @@ func (s *Store) recordedInputMask() auditstorage.DetailMask {
 	return mask
 }
 
-func (s *Store) restoreInput(ctx context.Context, transaction *sql.Tx, record Record) error {
+func (s *Store) restoreInput(
+	ctx context.Context,
+	transaction *sql.Tx,
+	record Record,
+	environment []byte,
+) error {
 	result, err := transaction.ExecContext(
 		ctx,
 		restoreInputSQL,
 		record.RawPayload,
 		[]byte(record.NormalizedJSON),
 		[]byte(record.ClassificationJSON),
-		[]byte(mustMarshalEnvFingerprint(record.EnvFingerprint)),
+		environment,
 		s.recordedInputMask(),
 		record.EventID,
 		record.RawPayloadHash,
@@ -632,10 +642,11 @@ func normalizeRecord(record Record) Record {
 	record.Operation.EffectiveCWD = strings.TrimSpace(record.Operation.EffectiveCWD)
 	record.Operation.Command = strings.TrimSpace(record.Operation.Command)
 	record.Operation.FilePath = strings.TrimSpace(record.Operation.FilePath)
-	rawPayload := make([]byte, len(record.RawPayload))
-	copy(rawPayload, record.RawPayload)
-	record.RawPayload = rawPayload
-	record.EnvFingerprint = cloneEnvFingerprint(record.EnvFingerprint)
+	// SQLite distinguishes an empty blob from NULL.
+	if record.RawPayload == nil {
+		record.RawPayload = []byte{}
+	}
+
 	if record.RawPayloadHash == "" {
 		record.RawPayloadHash = payloadHash(record.RawPayload)
 	}
@@ -656,7 +667,7 @@ func normalizeJSON(raw json.RawMessage) (json.RawMessage, error) {
 	return json.RawMessage(normalized.Bytes()), nil
 }
 
-func stableEventID(record Record) string {
+func stableEventID(record Record, environment []byte) string {
 	hash := sha256.New()
 	writeHashPart(hash, record.System)
 	writeHashPart(hash, record.SessionID)
@@ -668,16 +679,20 @@ func stableEventID(record Record) string {
 	writeHashPart(hash, record.Operation.EffectiveCWD)
 	writeHashPart(hash, record.Operation.Command)
 	writeHashPart(hash, record.Operation.FilePath)
-	writeHashPart(hash, string(record.NormalizedJSON))
-	writeHashPart(hash, string(record.ClassificationJSON))
-	writeHashPart(hash, mustMarshalEnvFingerprint(record.EnvFingerprint))
+	writeHashBytes(hash, record.NormalizedJSON)
+	writeHashBytes(hash, record.ClassificationJSON)
+	writeHashBytes(hash, environment)
 	_, _ = hash.Write(record.RawPayload)
 
 	return "intake_" + hex.EncodeToString(hash.Sum(nil))
 }
 
 func writeHashPart(hash hash.Hash, value string) {
-	_, _ = hash.Write([]byte(value))
+	writeHashBytes(hash, []byte(value))
+}
+
+func writeHashBytes(hash hash.Hash, value []byte) {
+	_, _ = hash.Write(value)
 	_, _ = hash.Write([]byte{0})
 }
 
@@ -697,14 +712,17 @@ func cloneEnvFingerprint(envFingerprint map[string]string) map[string]string {
 	return cloned
 }
 
-func mustMarshalEnvFingerprint(envFingerprint map[string]string) string {
-	normalized := cloneEnvFingerprint(envFingerprint)
-	encoded, err := json.Marshal(normalized)
-	if err != nil {
-		return "{}"
+func marshalEnvFingerprint(envFingerprint map[string]string) ([]byte, error) {
+	if len(envFingerprint) == 0 {
+		return []byte("{}"), nil
 	}
 
-	return string(encoded)
+	encoded, err := json.Marshal(envFingerprint)
+	if err != nil {
+		return nil, wrapError("marshal environment fingerprint", err)
+	}
+
+	return encoded, nil
 }
 
 func unmarshalEnvFingerprint(raw string) (map[string]string, error) {
