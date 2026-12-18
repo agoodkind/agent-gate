@@ -1,4 +1,4 @@
-package gitbranch
+package github
 
 import (
 	"context"
@@ -13,6 +13,8 @@ import (
 	"time"
 
 	lru "github.com/hashicorp/golang-lru/v2"
+
+	"goodkind.io/agent-gate/internal/gitbranch"
 )
 
 var (
@@ -23,8 +25,8 @@ var (
 	errRepositoryLookup = errors.New("GitHub repository lookup failed")
 )
 
-// ProtectionClient shares GitHub lookups across evaluations.
-type ProtectionClient struct {
+// protectionClient shares GitHub lookups across evaluations.
+type protectionClient struct {
 	token      string
 	httpClient *http.Client
 	branches   *lookupCache[string]
@@ -50,7 +52,7 @@ type lookupEntry[T string | bool] struct {
 	expires time.Time
 }
 
-// NewProtectionClient isolates each credential and configuration.
+// newProtectionClient isolates each credential and configuration.
 //
 // Each client caches branch names and protection rules independently.
 // A zero lifetime shares only requests that overlap.
@@ -58,13 +60,13 @@ type lookupEntry[T string | bool] struct {
 //   - A check reads the default branch and its rules at 12:00:00.
 //   - With a 60-second branch lifetime and a 10-second rule lifetime,
 //     a check at 12:00:15 refreshes only the rules.
-func NewProtectionClient(
+func newProtectionClient(
 	token string,
 	maxEntries int,
 	branchTTL time.Duration,
 	rulesTTL time.Duration,
-) *ProtectionClient {
-	return &ProtectionClient{
+) *protectionClient {
+	return &protectionClient{
 		token: token,
 		httpClient: &http.Client{
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -145,7 +147,7 @@ func (cache *lookupCache[T]) get(
 	return pending.value, pending.err
 }
 
-// RequiresPullRequest checks active rules for the default branch.
+// requiresPullRequest checks active rules for the default branch.
 //
 // The client checks local exemptions before it queries GitHub.
 // The caller supplies a deadline for both network requests.
@@ -154,14 +156,31 @@ func (cache *lookupCache[T]) get(
 //     for a tracked file in that repository.
 //   - When the rule excludes ignored files, the check returns false for
 //     an untracked build artifact that Git ignores.
-func (client *ProtectionClient) RequiresPullRequest(
+func (client *protectionClient) requiresPullRequest(
 	ctx context.Context,
 	path string,
 	directoryOnly bool,
 	respectIgnore bool,
 	directWorkKey string,
 ) (bool, error) {
-	repo, err := protectionRepository(ctx, path, directoryOnly, respectIgnore, directWorkKey)
+	origin, err := gitbranch.ProtectionOrigin(
+		ctx,
+		path,
+		directoryOnly,
+		respectIgnore,
+		directWorkKey,
+	)
+	if err != nil {
+		slog.WarnContext(ctx, "read protection origin failed", "err", err)
+
+		return false, fmt.Errorf("read protection origin: %w", err)
+	}
+
+	if origin == "" {
+		return false, nil
+	}
+
+	repo, err := githubRepository(origin)
 	if err != nil || repo == "" {
 		return false, err
 	}
@@ -201,7 +220,7 @@ func (client *ProtectionClient) RequiresPullRequest(
 	)
 }
 
-func (client *ProtectionClient) requirement(ctx context.Context, route string) (bool, error) {
+func (client *protectionClient) requirement(ctx context.Context, route string) (bool, error) {
 	for page := 1; ; page++ {
 		var rules []branchRule
 		more, err := readGitHub(
@@ -240,7 +259,7 @@ type branchRule struct {
 
 func readGitHub[T repositoryMetadata | []branchRule](
 	ctx context.Context,
-	client *ProtectionClient,
+	client *protectionClient,
 	route string,
 	target *T,
 ) (bool, error) {

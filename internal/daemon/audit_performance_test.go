@@ -3,7 +3,6 @@ package daemon
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -23,22 +22,6 @@ var auditTraceInputSizes = [...]int{1024, 16384, 262144}
 type auditTraceCategory struct {
 	marker string
 	count  int
-}
-
-func benchmarkRequest(sequence uint64, payload string) *daemonpb.EvaluateHookRequest {
-	return &daemonpb.EvaluateHookRequest{
-		RawJson: []byte(
-			fmt.Sprintf(
-				`{"session_id":"performance","tool_use_id":"%d","hook_event_name":"PreToolUse","tool_name":"Shell","tool_input":{"command":%q}}`,
-				sequence,
-				payload,
-			),
-		),
-		ProviderHint: "codex",
-		EnvFingerprint: map[string]string{
-			"CODEX_THREAD_ID": "performance",
-		},
-	}
 }
 
 func auditPerformanceTrace() []*daemonpb.EvaluateHookRequest {
@@ -70,13 +53,13 @@ func auditTraceRequest(
 	marker string,
 	targetSize int,
 ) *daemonpb.EvaluateHookRequest {
-	request := benchmarkRequest(sequence, marker)
+	request := commandFixture.Trace(sequence, marker)
 	paddingSize := targetSize - len(request.RawJson)
 	if paddingSize < 0 {
 		panic("audit trace target is smaller than request envelope")
 	}
 
-	return benchmarkRequest(sequence, marker+strings.Repeat("x", paddingSize))
+	return commandFixture.Trace(sequence, marker+strings.Repeat("x", paddingSize))
 }
 
 func auditPerformanceTraceDigest(requests []*daemonpb.EvaluateHookRequest) string {

@@ -1,4 +1,4 @@
-package gitbranch
+package github
 
 import (
 	"io"
@@ -54,14 +54,42 @@ func TestProtectionLookupSharesRepositoryFacts(t *testing.T) {
 		filepath.Join(root, ".git", "config"),
 		"[remote \"origin\"]\nurl = git@github.com:demo/repo.git\n",
 	)
-	client := NewProtectionClient("fixture", 4, time.Minute, time.Minute)
+	const lifetime = 60_000
+	options := Options{
+		TokenEnv:    "TEST_BRANCH_CREDENTIAL",
+		MaxEntries:  4,
+		BranchTTLMS: lifetime,
+		RulesTTLMS:  lifetime,
+	}
+	t.Setenv(options.TokenEnv, "fixture")
+
+	var factory Factory
+	check, err := factory.New(&options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	options.DirectoryOnly = true
+	other, err := factory.New(&options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(factory.clients) != 1 {
+		t.Fatalf("matching cache settings created %d clients", len(factory.clients))
+	}
+
 	transport := &branchTransport{}
-	client.httpClient.Transport = transport
+
+	for _, client := range factory.clients {
+		client.httpClient.Transport = transport
+	}
+
 	var group sync.WaitGroup
 
 	for _, path := range []string{root, linked, root, linked} {
 		group.Go(func() {
-			protected, err := client.RequiresPullRequest(t.Context(), path, false, false, "")
+			protected, err := check(t.Context(), path)
 			if err != nil || !protected {
 				t.Errorf("check %s: protected=%t err=%v", path, protected, err)
 			}
@@ -77,8 +105,11 @@ func TestProtectionLookupSharesRepositoryFacts(t *testing.T) {
 		)
 	}
 
-	client.rules.values.Purge()
-	protected, err := client.RequiresPullRequest(t.Context(), root, false, false, "")
+	for _, client := range factory.clients {
+		client.rules.values.Purge()
+	}
+
+	protected, err := other(t.Context(), root)
 	if err != nil || !protected || transport.branchCalls.Load() != 1 ||
 		transport.ruleCalls.Load() != 4 {
 		t.Fatalf(
@@ -99,7 +130,7 @@ func TestProtectionLookupLocalExemptions(t *testing.T) {
 		"[remote \"origin\"]\nurl = https://github.com/demo/repo.git\n[example]\npath = "+root+"\n",
 	)
 	testutil.WriteGitFile(t, filepath.Join(root, ".gitignore"), "*.out\n")
-	client := NewProtectionClient("", 4, time.Minute, time.Minute)
+	client := newProtectionClient("", 4, time.Minute, time.Minute)
 	target := filepath.Join(root, "nested", "new.out")
 
 	for _, test := range []struct {
@@ -110,7 +141,7 @@ func TestProtectionLookupLocalExemptions(t *testing.T) {
 		{false, true, ""},
 		{false, false, "example.path"},
 	} {
-		protected, err := client.RequiresPullRequest(
+		protected, err := client.requiresPullRequest(
 			t.Context(),
 			target,
 			test.directoryOnly,
@@ -122,7 +153,7 @@ func TestProtectionLookupLocalExemptions(t *testing.T) {
 		}
 	}
 
-	if _, err := client.RequiresPullRequest(t.Context(), target, false, false, ""); err == nil {
+	if _, err := client.requiresPullRequest(t.Context(), target, false, false, ""); err == nil {
 		t.Fatal("expected credential failure for an unexempted path")
 	}
 }

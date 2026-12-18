@@ -9,15 +9,9 @@ import (
 
 	"goodkind.io/agent-gate/internal/config"
 	execconcern "goodkind.io/agent-gate/internal/rules/concerns/exec"
-	"goodkind.io/lm-semantic-search/client"
-	semantic "goodkind.io/lm-semantic-search/gen/go/lmsemanticsearch/v1"
 )
 
-var (
-	errNativePredicate = errors.New("unknown native predicate")
-	errSemanticSocket  = errors.New("cannot resolve semantic search daemon socket")
-	errSemanticStatus  = errors.New("semantic search daemon omitted searchable status")
-)
+var errNativePredicate = errors.New("unknown native predicate")
 
 func (r *ExecRuntime) runNativeTargets(
 	ctx context.Context,
@@ -105,41 +99,20 @@ func matchNativePath(
 		return projectFileMatch(condition, path)
 	case config.NativeScriptPattern:
 		return scriptPatternMatch(ctx, condition, path, source)
-	case config.NativeGitHubPullRequest:
-		return githubPullRequest(ctx, condition, path)
-	case config.NativeSearchable:
-		return searchablePath(ctx, path)
 	case config.NativePathPattern:
 		return condition.CompiledPattern().MatchString(path), nil
 	default:
-		return false, errNativePredicate
+		if condition.ProviderCheck == nil {
+			return false, errNativePredicate
+		}
+
+		match, err := condition.ProviderCheck(ctx, path)
+		if err != nil {
+			slog.WarnContext(ctx, "provider check failed", "err", err)
+
+			return false, fmt.Errorf("evaluate %s: %w", condition.Native, err)
+		}
+
+		return match, nil
 	}
-}
-
-func searchablePath(ctx context.Context, path string) (bool, error) {
-	socket := client.ResolveSocketPath()
-	if socket == "" {
-		return false, errSemanticSocket
-	}
-
-	conn, daemon, err := client.DialDaemon(ctx, socket)
-	if err != nil {
-		slog.WarnContext(ctx, "semantic connection failed", "err", err)
-
-		return false, fmt.Errorf("connect to semantic daemon: %w", err)
-	}
-	defer conn.Close()
-
-	result, err := daemon.GetIndex(ctx, &semantic.GetIndexRequest{Path: path, Client: nil})
-	if err != nil {
-		slog.WarnContext(ctx, "semantic index query failed", "err", err)
-
-		return false, fmt.Errorf("query semantic index: %w", err)
-	}
-
-	if result.Searchable == nil {
-		return false, errSemanticStatus
-	}
-
-	return result.GetSearchable(), nil
 }

@@ -53,6 +53,7 @@ func TestClientEvaluateHookUsesTwelveSecondDeadline(t *testing.T) {
 
 type environmentProbe struct {
 	daemonpb.AgentGateDClient
+	payload string
 }
 
 func (probe *environmentProbe) ResolveHookEnvironment(
@@ -60,38 +61,47 @@ func (probe *environmentProbe) ResolveHookEnvironment(
 	request *daemonpb.ResolveHookEnvironmentRequest,
 	_ ...grpc.CallOption,
 ) (*daemonpb.ResolveHookEnvironmentResponse, error) {
+	probe.payload = string(request.GetRawJson())
+
 	return &daemonpb.ResolveHookEnvironmentResponse{
-		ReferencedNames: referencedHookEnvironment(request),
+		ReferencedNames: []string{"PROJECT"},
 	}, nil
 }
 
 func TestResolveHookEnvironmentSkipsOnlyUnreferencedInputs(t *testing.T) {
 	t.Parallel()
 
-	local := &Client{}
-	plain := []byte(
-		`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git status"}}`,
-	)
-	names, err := local.ResolveHookEnvironment(plain, "codex", nil, nil, hook.InvocationContext{})
-	if err != nil || len(names) != 0 {
-		t.Fatalf("plain command: names=%v error=%v", names, err)
-	}
+	probe := &environmentProbe{}
+	client := &Client{rpc: probe}
 
-	client := &Client{rpc: &environmentProbe{}}
-
-	for _, reference := range []string{"$PROJECT", `\u0024PROJECT`} {
-		payload := []byte(
-			`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"cd \"` + reference + `\""}}`,
-		)
-		names, err = client.ResolveHookEnvironment(
-			payload,
-			"codex",
+	for _, payload := range []string{"plain", "$PROJECT", `\u0024PROJECT`} {
+		probe.payload = ""
+		names, err := client.ResolveHookEnvironment(
+			[]byte(payload),
+			"test",
 			nil,
 			nil,
 			hook.InvocationContext{},
 		)
-		if err != nil || len(names) != 1 || names[0] != "PROJECT" {
-			t.Fatalf("reference=%q names=%v error=%v", reference, names, err)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if payload == "plain" {
+			if len(names) != 0 || probe.payload != "" {
+				t.Fatalf(
+					"unexpected lookup for %q: names=%v payload=%q",
+					payload,
+					names,
+					probe.payload,
+				)
+			}
+
+			continue
+		}
+
+		if probe.payload != payload || len(names) != 1 || names[0] != "PROJECT" {
+			t.Fatalf("lookup for %q: names=%v payload=%q", payload, names, probe.payload)
 		}
 	}
 }

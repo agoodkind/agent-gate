@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 
@@ -16,14 +15,15 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 )
 
-var (
-	errPathRequired  = errors.New("specify a repository path")
-	errInvalidOrigin = errors.New("invalid GitHub repository name in origin")
-)
+var errPathRequired = errors.New("specify a repository path")
 
-var repositoryName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
-
-func protectionRepository(
+// ProtectionOrigin returns the remote URL for a local protection check.
+//
+// Local directory, direct work and ignore settings select eligible paths.
+//
+//   - A tracked file in an eligible repository returns the origin URL.
+//   - An exempt path returns an empty string.
+func ProtectionOrigin(
 	ctx context.Context,
 	path string,
 	directoryOnly bool,
@@ -66,7 +66,7 @@ func protectionRepository(
 		}
 	}
 
-	return githubRepository(origin.URLs[0])
+	return origin.URLs[0], nil
 }
 
 func loadRepository(gitDir string) (*repositoryFacts, error) {
@@ -89,27 +89,6 @@ func loadRepository(gitDir string) (*repositoryFacts, error) {
 		local:  local,
 		index:  sync.OnceValues(storer.Index),
 	}, nil
-}
-
-func githubRepository(remote string) (string, error) {
-	for _, prefix := range []string{
-		"https://github.com/",
-		"http://github.com/",
-		"git@github.com:",
-		"ssh://git@github.com/",
-	} {
-		if name, found := strings.CutPrefix(remote, prefix); found {
-			name = strings.TrimSuffix(strings.TrimSuffix(name, "/"), ".git")
-			if !repositoryName.MatchString(name) || filepath.Clean(name) != name ||
-				strings.HasPrefix(name, "../") {
-				return "", errInvalidOrigin
-			}
-
-			return name, nil
-		}
-	}
-
-	return "", nil
 }
 
 func expandPath(path string) string {

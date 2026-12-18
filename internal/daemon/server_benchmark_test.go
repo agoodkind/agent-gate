@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"net"
@@ -59,7 +58,7 @@ func assertAuditTraceResponse(
 		b.Fatalf("request %d exit_code = %d, want 0", index, response.GetExitCode())
 	}
 
-	denied := bytes.Contains(response.GetStdoutData(), []byte(`"permissionDecision":"deny"`))
+	denied := commandFixture.Denied(response.GetStdoutData())
 	wantDenied := index >= auditTraceAllowRequests &&
 		index < auditTraceAllowRequests+auditTraceBlockRequests
 	if denied != wantDenied {
@@ -141,27 +140,27 @@ path = "` + filepath.Join(directory, "audit.db") + `"
 
 [[rules]]
 name = "performance-block"
-events = ["PreToolUse"]
-field_paths = ["tool_input.command"]
+events = ["` + commandFixture.Event + `"]
+field_paths = ["` + commandFixture.Selector + `"]
 pattern = "performance-block"
 action = "block"
 violation_message = "blocked"
 
 [[rules]]
 name = "performance-deferred"
-events = ["PreToolUse"]
+events = ["` + commandFixture.Event + `"]
 action = "audit"
 violation_message = "deferred"
 [[rules.conditions]]
 kind = "regex"
-field_paths = ["tool_input.command"]
+field_paths = ["` + commandFixture.Selector + `"]
 pattern = "performance-deferred"
 [[rules.conditions]]
 kind = "infer"
 endpoint = "` + endpoint + `"
 layer_name = "performance-inference"
 prompt = "Classify"
-input_field = "tool_input.command"
+input_field = "` + commandFixture.Selector + `"
 output_schema = '{"type":"object"}'
 response_json_field = "decision"
 response_json_equals = "block"
@@ -219,17 +218,7 @@ func BenchmarkEvaluateHookManyRules(b *testing.B) {
 func benchmarkAllowedCommand(b *testing.B, cfg *config.Config) {
 	b.Helper()
 	srv := newBenchmarkServer(b, cfg)
-	cwd := b.TempDir()
-	req := &daemonpb.EvaluateHookRequest{
-		RawJson: []byte(
-			`{"session_id":"bench","hook_event_name":"PreToolUse","tool_name":"Shell","tool_input":{"command":"echo ok"}}`,
-		),
-		ProviderHint: "codex",
-		Cwd:          cwd,
-		EnvFingerprint: map[string]string{
-			"CODEX_THREAD_ID": "bench-thread",
-		},
-	}
+	req := commandFixture.Parallel(b.TempDir(), "echo ok")
 
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
@@ -248,17 +237,7 @@ func benchmarkAllowedCommand(b *testing.B, cfg *config.Config) {
 
 func BenchmarkEvaluateHookBlockParallel(b *testing.B) {
 	srv := newBenchmarkServer(b, daemonTestConfig(b))
-	cwd := b.TempDir()
-	req := &daemonpb.EvaluateHookRequest{
-		RawJson: []byte(
-			`{"session_id":"bench","hook_event_name":"PreToolUse","tool_name":"Shell","tool_input":{"command":"go test ./..."}}`,
-		),
-		ProviderHint: "codex",
-		Cwd:          cwd,
-		EnvFingerprint: map[string]string{
-			"CODEX_THREAD_ID": "bench-thread",
-		},
-	}
+	req := commandFixture.Parallel(b.TempDir(), "go test ./...")
 
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
@@ -291,17 +270,7 @@ func BenchmarkEvaluateHookAuditEnabledParallel(b *testing.B) {
 		},
 	}
 	srv := newBenchmarkServer(b, cfg)
-	cwd := b.TempDir()
-	req := &daemonpb.EvaluateHookRequest{
-		RawJson: []byte(
-			`{"session_id":"bench","hook_event_name":"PreToolUse","tool_name":"Shell","tool_input":{"command":"echo ok"}}`,
-		),
-		ProviderHint: "codex",
-		Cwd:          cwd,
-		EnvFingerprint: map[string]string{
-			"CODEX_THREAD_ID": "bench-thread",
-		},
-	}
+	req := commandFixture.Parallel(b.TempDir(), "echo ok")
 
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
@@ -322,17 +291,7 @@ func BenchmarkEvaluateHookFullDeferredQueueParallel(b *testing.B) {
 	srv := newBenchmarkServer(b, daemonTestConfig(b))
 	replaceDeferredProcessorForTest(b, srv, 1, 0)
 	fillDeferredProcessorQueue(b, srv)
-	cwd := b.TempDir()
-	req := &daemonpb.EvaluateHookRequest{
-		RawJson: []byte(
-			`{"session_id":"bench","hook_event_name":"PreToolUse","tool_name":"Shell","tool_input":{"command":"echo ok"}}`,
-		),
-		ProviderHint: "codex",
-		Cwd:          cwd,
-		EnvFingerprint: map[string]string{
-			"CODEX_THREAD_ID": "bench-thread",
-		},
-	}
+	req := commandFixture.Parallel(b.TempDir(), "echo ok")
 
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {

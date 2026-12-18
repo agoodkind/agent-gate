@@ -29,7 +29,7 @@ func TestProtectionRepositoryIncludesAndWorktreeOverrides(t *testing.T) {
 	testutil.WriteGitFile(
 		t,
 		filepath.Join(common, "origin.conf"),
-		"[remote \"origin\"]\nurl = git@github.com:demo/test.git\n",
+		"[remote \"origin\"]\nurl = git@example.org:demo/test.git\n",
 	)
 	testutil.WriteGitFile(
 		t,
@@ -39,12 +39,12 @@ func TestProtectionRepositoryIncludesAndWorktreeOverrides(t *testing.T) {
 	ctx, _ := WithEventCache(t.Context(), nil)
 
 	for _, key := range []string{"example.path", "example.other"} {
-		primary, err := protectionRepository(ctx, root, false, false, key)
-		if err != nil || primary != "demo/test" {
+		primary, err := ProtectionOrigin(ctx, root, false, false, key)
+		if err != nil || primary != "git@example.org:demo/test.git" {
 			t.Fatalf("primary repository=%q err=%v for key %q", primary, err, key)
 		}
 
-		feature, err := protectionRepository(ctx, linked, false, false, key)
+		feature, err := ProtectionOrigin(ctx, linked, false, false, key)
 		if err != nil || feature != "" {
 			t.Fatalf("linked repository=%q err=%v for key %q", feature, err, key)
 		}

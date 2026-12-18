@@ -237,19 +237,19 @@ func buildCopilotSchema() map[string]EventSchema {
 	toolEvent := combinePaths(envelope, toolInputPaths, []string{schemaToolName, schemaToolUseID})
 
 	return map[string]EventSchema{
-		"sessionStart":          makeSchema(envelope),
-		"subagentStart":         makeSchema(envelope),
-		"preToolUse":            makeSchema(toolEvent),
-		"postToolUse":           makeSchema(toolEvent, "tool_output", "tool_response"),
-		"postToolUseFailure":    makeSchema(toolEvent, "error"),
-		"notification":          makeSchema(envelope, "message", "text"),
-		"userPromptTransformed": makeSchema(envelope, schemaPrompt),
-		"SessionStart":          makeSchema(envelope),
-		"SubagentStart":         makeSchema(envelope),
-		"PreToolUse":            makeSchema(toolEvent),
-		"PostToolUse":           makeSchema(toolEvent, "tool_output", "tool_response"),
-		"PostToolUseFailure":    makeSchema(toolEvent, "error"),
-		"Notification":          makeSchema(envelope, "message", "text"),
+		"sessionStart":             makeSchema(envelope),
+		"subagentStart":            makeSchema(envelope),
+		"preToolUse":               makeSchema(toolEvent),
+		"postToolUse":              makeSchema(toolEvent, "tool_output", "tool_response"),
+		"postToolUseFailure":       makeSchema(toolEvent, "error"),
+		"notification":             makeSchema(envelope, "message", "text"),
+		transformedPromptKey.event: makeSchema(envelope, schemaPrompt),
+		"SessionStart":             makeSchema(envelope),
+		"SubagentStart":            makeSchema(envelope),
+		"PreToolUse":               makeSchema(toolEvent),
+		"PostToolUse":              makeSchema(toolEvent, "tool_output", "tool_response"),
+		"PostToolUseFailure":       makeSchema(toolEvent, "error"),
+		"Notification":             makeSchema(envelope, "message", "text"),
 	}
 }
 

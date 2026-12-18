@@ -189,7 +189,7 @@ func compileConditionFields(
 		return err
 	}
 
-	if err := cfg.compileGitHub(condition); err != nil {
+	if err := cfg.compileProviderCheck(condition); err != nil {
 		return fmt.Errorf("rule %q condition %d: %w", ruleName, index, err)
 	}
 

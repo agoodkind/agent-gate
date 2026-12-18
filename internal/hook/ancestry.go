@@ -35,8 +35,8 @@ type processTableEntry struct {
 // A process can exit before the hook reads its parent.
 // For example, a missing grandparent does not erase the observed parent.
 //
-//   - A shell starts the hook for Codex. The hook reports the shell as
-//     its parent and Codex as an ancestor.
+//   - An editor starts a shell that runs the hook. The hook reports
+//     the shell as its parent and the editor as an ancestor.
 //   - If the shell exits first, the hook reports a parent lookup error.
 func CollectProcessEvidence() (ProcessEvidence, []ProcessEvidence, error) {
 	return processChain(os.Getppid(), readProcess)

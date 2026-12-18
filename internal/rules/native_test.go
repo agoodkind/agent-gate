@@ -7,12 +7,13 @@ import (
 	"testing"
 
 	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/rules"
 )
 
 const nativeReadRule = `
 [[rules]]
 name = "native-read"
-events = ["PreToolUse"]
+events = ["AnyEvent"]
 action = "block"
 violation_message = "protected target"
 
@@ -26,6 +27,7 @@ search_tools = ["grep"]
 
 func TestNativeReadTargets(t *testing.T) {
 	runner := &recordingCommandRunner{}
+	ctx := rules.WithExecRuntime(t.Context(), rules.NewExecRuntime(runner, nil))
 	rule := loadExecRule(t, nativeReadRule)
 	cwd := t.TempDir()
 
@@ -37,13 +39,13 @@ func TestNativeReadTargets(t *testing.T) {
 		{command: "grep needle public", block: false},
 		{command: "echo protected", block: false},
 	} {
-		violations := evalRule(
-			runner,
-			rule,
-			map[string]any{
-				"cwd":        cwd,
-				"tool_input": map[string]any{"command": test.command},
-			},
+		violations := rules.EvaluateAll(
+			ctx,
+			"test",
+			"AnyEvent",
+			rules.FieldSet{CWD: cwd, Command: test.command},
+			[]config.Rule{rule},
+			nil,
 		)
 		if (len(violations) > 0) != test.block {
 			t.Errorf("%q: violations %v, want block %t", test.command, violations, test.block)
@@ -73,7 +75,7 @@ func TestNativeFileInspection(t *testing.T) {
 	const prefix = `
 [[rules]]
 name="inspect"
-events=["PreToolUse"]
+events=["AnyEvent"]
 action="block"
 violation_message="forbidden"
 [[rules.conditions]]
@@ -100,6 +102,7 @@ pattern='^tool forbidden$'
 `,
 	)
 	runner := &recordingCommandRunner{}
+	ctx := rules.WithExecRuntime(t.Context(), rules.NewExecRuntime(runner, nil))
 
 	for _, test := range []struct {
 		rule    config.Rule
@@ -112,13 +115,13 @@ pattern='^tool forbidden$'
 		{rule: script, command: "sh safe", block: false},
 		{rule: script, command: "tool forbidden", block: false},
 	} {
-		got := evalRule(
-			runner,
-			test.rule,
-			map[string]any{
-				"cwd":        root,
-				"tool_input": map[string]any{"command": test.command},
-			},
+		got := rules.EvaluateAll(
+			ctx,
+			"test",
+			"AnyEvent",
+			rules.FieldSet{CWD: root, Command: test.command},
+			[]config.Rule{test.rule},
+			nil,
 		)
 		if (len(got) > 0) != test.block {
 			t.Errorf("%q: got %v, want block %t", test.command, got, test.block)

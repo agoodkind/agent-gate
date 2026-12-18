@@ -469,13 +469,13 @@ func (s *Server) EvaluateHook(
 	}
 
 	evalStart := hotEvalNow()
-	intakeRecord, payload, intakeErr := prepareHookIntakeRecord(
+	prepared, intakeErr := prepareHookIntakeRecord(
 		evaluationInput,
 		envFingerprint,
 		normalizationErr,
 	)
 
-	appendResult, err := snapshot.intakeStore.Append(ctx, intakeRecord)
+	appendResult, err := snapshot.intakeStore.Append(ctx, prepared.Record)
 	if err != nil {
 		requestLog.WarnContext(ctx, "append hook intake failed; failing open", "err", err)
 		return s.unevaluated(ctx, req, hook.FailOpenReasonIntakeWriteFailed, err.Error()), nil
@@ -487,7 +487,7 @@ func (s *Server) EvaluateHook(
 	}
 	s.hotKV.RegisterObservation(order)
 	if intakeErr == nil {
-		observeUserPrompt(snapshot.execRuntime, evaluationInput, payload, order)
+		observeUserPrompt(snapshot.execRuntime, evaluationInput, prepared.payload, order)
 	}
 
 	var result hook.HotEvaluation
@@ -504,7 +504,7 @@ func (s *Server) EvaluateHook(
 		hotEvaluationCommitInput{
 			Log:              requestLog,
 			Snapshot:         snapshot,
-			Intake:           intakeRecord,
+			Intake:           prepared.Record,
 			AppendResult:     appendResult,
 			ObservationOrder: order,
 			StartedAt:        evalStart,
@@ -601,11 +601,11 @@ func buildClassifiedIntakeRecord(
 	normalizedJSON []byte,
 	classification hook.Classification,
 	envFingerprint map[string]string,
-) (intake.Record, hook.Payload, error) {
+) (preparedIntake, error) {
 	system := classification.ResolvedSystem()
 	payload, err := hook.ParseHookPayload(system, normalizedJSON)
 	if err != nil {
-		return intake.Record{}, payload, wrapServerError("parse intake hook payload", err)
+		return preparedIntake{}, wrapServerError("parse intake hook payload", err)
 	}
 
 	fields := classification.FieldsFor(payload)
@@ -632,7 +632,7 @@ func buildClassifiedIntakeRecord(
 	record.Operation.Command = fields.CommandValue()
 	record.Operation.FilePath = fields.FilePathValue()
 
-	return record, payload, nil
+	return preparedIntake{Record: record, payload: payload}, nil
 }
 
 func buildInvalidIntakeRecord(

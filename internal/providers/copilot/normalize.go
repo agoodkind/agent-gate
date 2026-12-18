@@ -17,7 +17,9 @@ var Hooks = newHooks()
 
 func newHooks() adapter.Hooks {
 	var hooks adapter.Hooks
+	hooks.Decode = adapter.JSONDecoder(complete)
 	hooks.Normalize = normalize
+	hooks.UserPrompt = userPrompt
 	hooks.ValidMutation = map[string]func(json.RawMessage) bool{
 		"tool_output": validToolOutputMutation,
 	}

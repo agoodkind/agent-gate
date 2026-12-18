@@ -34,11 +34,9 @@ var (
 
 // Native predicates evaluate one resolved path without invoking a program.
 const (
-	NativePathPattern       = "path_pattern"
-	NativeProjectFile       = "project_file"
-	NativeScriptPattern     = "script_pattern"
-	NativeGitHubPullRequest = "github_pull_request"
-	NativeSearchable        = "searchable"
+	NativePathPattern   = "path_pattern"
+	NativeProjectFile   = "project_file"
+	NativeScriptPattern = "script_pattern"
 )
 
 func validateNativeCondition(condition *Condition) error {
@@ -70,12 +68,14 @@ func validateNativeCondition(condition *Condition) error {
 		if condition.CompiledPattern() == nil {
 			return errNativePattern
 		}
-	case NativeGitHubPullRequest, NativeSearchable:
+	default:
+		if condition.ProviderCheck == nil {
+			return errNativeKind
+		}
+
 		if condition.Pattern != "" {
 			return errUnexpectedNativePattern
 		}
-	default:
-		return errNativeKind
 	}
 
 	return nil

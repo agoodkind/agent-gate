@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"goodkind.io/agent-gate/internal/checks"
 	"goodkind.io/agent-gate/internal/regex"
 )
 
@@ -74,7 +75,9 @@ type HookCachePerformance struct {
 // Condition is one clause in a multi-condition rule.
 // All conditions in a rule must match for the rule to fire (AND semantics).
 type Condition struct {
-	GitHub *GitHubPolicy `toml:"github"`
+	ProviderSettings
+
+	ProviderCheck checks.Check `toml:"-" json:"-"`
 	// Kind selects the condition evaluator. Empty means "regex" for backward
 	// compatibility with existing configs.
 	Kind string `toml:"kind"`
@@ -548,7 +551,7 @@ type TelemetryConfig struct {
 // Config is the top-level configuration structure.
 type Config struct {
 	NativeValidatorsOnly bool `toml:"native_validators_only"`
-	protectionClients    protectionClients
+	providers            *providerFactories
 	Log                  Log             `toml:"log"`
 	Audit                Audit           `toml:"audit"`
 	Performance          Performance     `toml:"performance"`

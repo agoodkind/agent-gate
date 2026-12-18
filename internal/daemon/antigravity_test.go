@@ -33,7 +33,7 @@ func TestAntigravityToolIntake(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	record, _, err := buildClassifiedIntakeRecord(
+	record, err := buildClassifiedIntakeRecord(
 		input.WireBytes,
 		input.NormalizedJSON,
 		input.Classification,

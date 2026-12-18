@@ -4,6 +4,8 @@ package antigravity
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 
 	"goodkind.io/agent-gate/internal/hook/adapter"
 )
@@ -14,6 +16,7 @@ var Hooks = newHooks()
 func newHooks() adapter.Hooks {
 	var hooks adapter.Hooks
 	hooks.Normalize = normalize
+	hooks.UserPrompt = userPrompt
 	hooks.CanBlock = canBlock
 	hooks.Footer = footer
 	hooks.ValidMutation = map[string]func(json.RawMessage) bool{
@@ -23,6 +26,53 @@ func newHooks() adapter.Hooks {
 	return hooks
 }
 
+func userPrompt(event adapter.PromptEvent) string {
+	if event.EventName() != "PreInvocation" {
+		return ""
+	}
+
+	fields := event.Fields()
+	if fields.InvocationNum != "0" {
+		return ""
+	}
+
+	return fields.Prompt
+}
+
 func validToolInput(value json.RawMessage) bool {
 	return bytes.HasPrefix(bytes.TrimSpace(value), []byte("{"))
+}
+
+// WithDecoders binds event names to their payload decoders.
+//
+// Each invocation supplies its event name in the request body.
+//
+//   - A tool request uses the tool decoder.
+//   - An unknown event returns the caller's unsupported event error.
+func WithDecoders[K ~string](
+	decoders map[K]func([]byte) (adapter.Event, error),
+	unknown error,
+) adapter.Hooks {
+	hooks := Hooks
+	hooks.Decode = func(raw []byte) (adapter.Event, error) {
+		var envelope struct {
+			Name string `json:"hookEventName"`
+		}
+		if err := json.Unmarshal(raw, &envelope); err != nil {
+			slog.Warn("decode event name failed", "err", err)
+
+			return nil, fmt.Errorf("decode event name: %w", err)
+		}
+
+		decode := decoders[K(envelope.Name)]
+		if decode == nil {
+			slog.Warn("decode Antigravity hook failed", "event", envelope.Name)
+
+			return nil, fmt.Errorf("%w %q", unknown, envelope.Name)
+		}
+
+		return decode(raw)
+	}
+
+	return hooks
 }
