@@ -74,6 +74,7 @@ type HookCachePerformance struct {
 // Condition is one clause in a multi-condition rule.
 // All conditions in a rule must match for the rule to fire (AND semantics).
 type Condition struct {
+	GitHub *GitHubPolicy `toml:"github"`
 	// Kind selects the condition evaluator. Empty means "regex" for backward
 	// compatibility with existing configs.
 	Kind string `toml:"kind"`
@@ -140,6 +141,7 @@ type Condition struct {
 	// "git grep", "sed"). The tool set is rule policy with no built-in
 	// default: read targets are empty without it, and a cmd_read_targets
 	// cache_key requires it.
+	Native           string   `toml:"native"`
 	Command          []string `toml:"command"`
 	TimeoutMs        int      `toml:"timeout_ms"`
 	RetryCount       int      `toml:"retry_count"`
@@ -544,11 +546,12 @@ type TelemetryConfig struct {
 
 // Config is the top-level configuration structure.
 type Config struct {
-	Log         Log             `toml:"log"`
-	Audit       Audit           `toml:"audit"`
-	Performance Performance     `toml:"performance"`
-	Telemetry   TelemetryConfig `toml:"telemetry"`
-	Update      Update          `toml:"update"`
+	protectionClients protectionClients
+	Log               Log             `toml:"log"`
+	Audit             Audit           `toml:"audit"`
+	Performance       Performance     `toml:"performance"`
+	Telemetry         TelemetryConfig `toml:"telemetry"`
+	Update            Update          `toml:"update"`
 	// Messages holds optional customizations for the text agent-gate returns to the
 	// agent, such as a footer appended to every block.
 	Messages Messages `toml:"messages"`
@@ -745,11 +748,27 @@ func normalizeRuleDiagnosticFormat(r *Rule) error {
 // compiles the cache-key field selector. Non-exec conditions are left
 // untouched.
 func compileExecConfig(ruleName string, index int, c *Condition, cfg *Config) error {
+	if c.Native != "" {
+		if err := validateNativeCondition(c); err != nil {
+			slog.Warn(
+				"invalid native predicate",
+				"rule",
+				ruleName,
+				"condition_index",
+				index,
+				"err",
+				err,
+			)
+
+			return fmt.Errorf("rule %q condition %d: %w", ruleName, index, err)
+		}
+	}
+
 	if ConditionKind(c.Kind) != ConditionKindExec {
 		return nil
 	}
 
-	if len(c.Command) == 0 || strings.TrimSpace(c.Command[0]) == "" {
+	if c.Native == "" && (len(c.Command) == 0 || strings.TrimSpace(c.Command[0]) == "") {
 		return fmt.Errorf(
 			"rule %q condition %d: exec requires a non-empty command",
 			ruleName,
@@ -856,6 +875,10 @@ func compileExecSelectors(ruleName string, index int, condition *Condition) erro
 
 	if err := compileExecForEach(ruleName, index, condition); err != nil {
 		return err
+	}
+
+	if condition.Native != "" {
+		return nil
 	}
 
 	if err := compileExecStdoutJSON(ruleName, index, condition); err != nil {

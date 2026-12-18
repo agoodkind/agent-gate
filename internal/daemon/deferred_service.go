@@ -455,6 +455,7 @@ func prepareDeferredJob(
 		evaluationRecorder: recorder,
 		sink:               audit.NewNormalizer(cfg),
 		cfg:                cfg,
+		deferredPlan:       snapshot.deferredPlan,
 		inferRuntime:       inference.runtime,
 		log:                s.log,
 		claimOwner:         s.deferredProcessor.claimOwner,

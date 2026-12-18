@@ -44,6 +44,8 @@ type runtimeSnapshot struct {
 	bucket               auditstorage.Bucket
 	bucketHandle         *auditstorage.BucketHandle
 	cfg                  *config.Config
+	syncPlan             *hook.RulePlan
+	deferredPlan         *hook.RulePlan
 	eventLogger          *audit.EventLogger
 	intakeStore          intakeStore
 	evaluationRecorder   evaluationRecorder
@@ -493,7 +495,7 @@ func (s *Server) EvaluateHook(
 	if intakeErr != nil {
 		result, systemError, errorMessage = intakeFailure(intakeErr, evaluationInput, req.GetCwd())
 	} else {
-		syncCfg := hook.SyncConfig(snapshot.cfg)
+		ctx, syncCfg := snapshot.syncPlan.Evaluation(ctx)
 		result = snapshot.hotEvaluate(ctx, evaluationInput, syncCfg, getenv, appendResult.EventID)
 	}
 

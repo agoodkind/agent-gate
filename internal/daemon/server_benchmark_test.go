@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -199,7 +200,25 @@ func auditTraceStoredBytes(b *testing.B, cfg *config.Config) int64 {
 }
 
 func BenchmarkEvaluateHookAllowParallel(b *testing.B) {
-	srv := newBenchmarkServer(b, daemonTestConfig(b))
+	benchmarkAllowedCommand(b, daemonTestConfig(b))
+}
+
+func BenchmarkEvaluateHookManyRules(b *testing.B) {
+	cfg := daemonTestConfig(b)
+
+	for index := 1; index < 100; index++ {
+		rule := cfg.Rules[0]
+		rule.Name = fmt.Sprintf("rule-%d", index)
+		rule.AuditOnly = index%2 == 0
+		cfg.Rules = append(cfg.Rules, rule)
+	}
+
+	benchmarkAllowedCommand(b, cfg)
+}
+
+func benchmarkAllowedCommand(b *testing.B, cfg *config.Config) {
+	b.Helper()
+	srv := newBenchmarkServer(b, cfg)
 	cwd := b.TempDir()
 	req := &daemonpb.EvaluateHookRequest{
 		RawJson: []byte(

@@ -1,0 +1,44 @@
+# Match any process environment or argument file among the command's read targets.
+[[rules]]
+name = "protect-process-data"
+events = ["PreToolUse"]
+action = "block"
+violation_message = "Do not read another process's environment or arguments."
+
+[[rules.conditions]]
+kind = "exec"
+native = "path_pattern"
+pattern = '(^|=)/proc/(self|thread-self|[0-9]+)/(environ|cmdline)$'
+for_each = "cmd_read_targets"
+match_mode = "any"
+on_error = "closed"
+
+[[rules.conditions.read_specs]]
+name = "readers"
+argv0 = ["cat", "head", "tail", "dd"]
+path_arg_start = 1
+
+# Match every nonempty target, replacing a validator that always exits successfully.
+[[rules]]
+name = "audit-search-targets"
+events = ["PreToolUse"]
+action = "audit"
+[[rules.conditions]]
+kind = "exec"
+native = "path_pattern"
+pattern = '.+'
+for_each = "cmd_read_targets"
+search_tools = ["grep", "rg"]
+
+# Query the local semantic search daemon for each target.
+[[rules]]
+name = "audit-searchable-reads"
+events = ["PreToolUse"]
+action = "audit"
+[[rules.conditions]]
+kind = "exec"
+native = "searchable"
+for_each = "cmd_read_targets"
+search_tools = ["cat", "head"]
+timeout_ms = 4000
+on_error = "open"

@@ -22,6 +22,7 @@ require (
 	goodkind.io/gklog v0.5.1
 	goodkind.io/gksyntax v0.1.1-0.20261028154122-2b63552ac7fe
 	goodkind.io/go-makefile v0.1.1
+	goodkind.io/lm-semantic-search v0.0.0-20261210092845-bd3059c2a308
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 )

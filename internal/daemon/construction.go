@@ -89,6 +89,7 @@ func newServerWithStorageWait(
 	)
 	server.deferredProcessor.service.mu.Lock()
 	server.deferredProcessor.cfg = nil
+	server.deferredProcessor.deferredPlan = nil
 	server.deferredProcessor.service.server = server
 	server.deferredProcessor.notify = server.wakeAuditScheduler
 	server.deferredProcessor.now = server.now
@@ -185,6 +186,7 @@ func newRuntimeSnapshotForBucket(
 	execRuntime := rules.NewExecRuntimeWithCache(nil, log, hotStore)
 	execRuntime.SetBackgroundTimeout(cfg.ExecBackgroundTimeout())
 
+	syncPlan, deferredPlan := hook.PrepareRules(cfg)
 	snapshot := &runtimeSnapshot{
 		assignmentGeneration: 0,
 		owner:                owner,
@@ -192,6 +194,8 @@ func newRuntimeSnapshotForBucket(
 		bucket:               handle.Bucket,
 		bucketHandle:         handle,
 		cfg:                  cfg,
+		syncPlan:             syncPlan,
+		deferredPlan:         deferredPlan,
 		eventLogger:          eventLogger,
 		intakeStore:          intakeStore,
 		evaluationRecorder:   intakeStore.Evaluations(),

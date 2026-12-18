@@ -1,0 +1,30 @@
+# The daemon reads GITHUB_TOKEN from its environment at configuration load.
+[[rules]]
+name = "protected-primary-edit"
+events = ["PreToolUse"]
+action = "block"
+violation_message = "Edit files in a linked worktree."
+
+[[rules.conditions]]
+kind = "regex"
+field_paths = ["tool_name"]
+pattern = "^(Edit|Write)$"
+
+[[rules.conditions]]
+kind = "git_primary_checkout"
+field_paths = ["tool_input.file_path"]
+
+[[rules.conditions]]
+kind = "exec"
+native = "github_pull_request"
+for_each = "tool_input.file_path"
+on_error = "open"
+timeout_ms = 2000
+
+[rules.conditions.github]
+token_env = "GITHUB_TOKEN"
+max_entries = 128
+branch_ttl_ms = 60000
+rules_ttl_ms = 10000
+respect_ignore = true
+direct_work_key = "goodkind.directWorkPath"

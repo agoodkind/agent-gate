@@ -597,6 +597,10 @@ func (r *ExecRuntime) runValidator(
 	keyView execconcern.PathView,
 	memo *execEventMemo,
 ) validatorRunResult {
+	if c.Native != "" {
+		return r.runNativeTargets(ctx, fields, rule, c)
+	}
+
 	in := r.buildInput(ctx, fields, rule, c, keyView, memo)
 	stdin, env, err := execconcern.BuildRequest(in)
 	if err != nil {

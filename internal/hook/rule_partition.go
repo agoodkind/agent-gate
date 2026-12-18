@@ -1,9 +1,74 @@
 package hook
 
-import "goodkind.io/agent-gate/internal/config"
+import (
+	"context"
 
-// PartitionRules splits rules into the hot-path sync set and the deferred set.
-func PartitionRules(cfg *config.Config) ([]config.Rule, []config.Rule) {
+	"goodkind.io/agent-gate/internal/config"
+)
+
+// RulePlan groups the rules for one phase of an immutable daemon configuration.
+type RulePlan struct {
+	cfg           *config.Config
+	deterministic []config.Rule
+	inference     []config.Rule
+}
+
+type rulePlanKey struct{}
+
+// PrepareRules partitions the configuration once per daemon snapshot.
+//
+// The first plan evaluates synchronous rules. The second evaluates deferred
+// audit rules. Each plan preserves configuration order within its phase.
+//
+// Example:
+//
+//	syncPlan, _ := PrepareRules(cfg)
+//	ctx, syncCfg := syncPlan.Evaluation(ctx)
+//	evaluate(ctx, syncCfg)
+func PrepareRules(cfg *config.Config) (syncPlan, deferredPlan *RulePlan) {
+	syncRules, deferredRules := partitionRules(cfg)
+
+	return preparePhase(cfg, syncRules), preparePhase(cfg, deferredRules)
+}
+
+func preparePhase(cfg *config.Config, rules []config.Rule) *RulePlan {
+	var phase config.Config
+	if cfg != nil {
+		phase = *cfg
+	}
+
+	phase.Rules = rules
+	deterministic, inference := partitionInferenceRules(rules)
+
+	return &RulePlan{cfg: &phase, deterministic: deterministic, inference: inference}
+}
+
+// Evaluation returns the context and configuration for a single phase.
+//
+// Pass both values to the hook evaluator. It uses the stages in the context
+// only when the configuration matches this plan.
+//
+// Example:
+//
+//	ctx, cfg := plan.Evaluation(ctx)
+//	result := EvaluateClassifiedHotWithEventID(ctx, input, cfg, getenv, eventID)
+func (plan *RulePlan) Evaluation(ctx context.Context) (context.Context, *config.Config) {
+	return context.WithValue(ctx, rulePlanKey{}, plan), plan.cfg
+}
+
+func evaluationStages(
+	ctx context.Context,
+	cfg *config.Config,
+	rules []config.Rule,
+) ([]config.Rule, []config.Rule) {
+	if plan, ok := ctx.Value(rulePlanKey{}).(*RulePlan); ok && plan.cfg == cfg {
+		return plan.deterministic, plan.inference
+	}
+
+	return partitionInferenceRules(rules)
+}
+
+func partitionRules(cfg *config.Config) ([]config.Rule, []config.Rule) {
 	if cfg == nil || len(cfg.Rules) == 0 {
 		return nil, nil
 	}
@@ -30,30 +95,6 @@ func isAuditRule(rule config.Rule) bool {
 	return rule.AuditOnly
 }
 
-func cloneConfigWithRules(cfg *config.Config, rules []config.Rule) *config.Config {
-	if cfg == nil {
-		if len(rules) == 0 {
-			return nil
-		}
-
-		var cloned config.Config
-		cloned.Rules = append([]config.Rule(nil), rules...)
-
-		return &cloned
-	}
-
-	cloned := *cfg
-	cloned.Rules = append([]config.Rule(nil), rules...)
-
-	return &cloned
-}
-
-// SyncConfig returns a shallow config copy that keeps only hot-path rules.
-func SyncConfig(cfg *config.Config) *config.Config {
-	syncRules, _ := PartitionRules(cfg)
-	return cloneConfigWithRules(cfg, syncRules)
-}
-
 func ruleHasInference(rule config.Rule) bool {
 	for _, condition := range rule.Conditions {
 		if config.ConditionKind(condition.Kind) == config.ConditionKindInfer {
@@ -78,10 +119,4 @@ func partitionInferenceRules(ruleSet []config.Rule) ([]config.Rule, []config.Rul
 	}
 
 	return deterministicRules, inferenceRules
-}
-
-// DeferredConfig returns a shallow config copy that keeps only deferred rules.
-func DeferredConfig(cfg *config.Config) *config.Config {
-	_, deferredRules := PartitionRules(cfg)
-	return cloneConfigWithRules(cfg, deferredRules)
 }
