@@ -1,4 +1,5 @@
-package hook
+// Package codex recovers command working directories from Codex transcripts.
+package codex
 
 import (
 	"bytes"
@@ -9,13 +10,22 @@ import (
 	"slices"
 	"strings"
 
+	"goodkind.io/agent-gate/internal/hook/adapter"
 	"goodkind.io/agent-gate/internal/rules"
 )
 
 const codexTranscriptTailBytes int64 = 2 * 1024 * 1024
 
-func recoverCodexExecWorkdir(system System, fields rules.FieldSet) rules.FieldSet {
-	if system != SystemCodex || fields.ToolInputWorkdir != "" {
+// Hooks adds the working directory when Codex omits it.
+var Hooks = func() adapter.Hooks {
+	var hooks adapter.Hooks
+	hooks.Enrich = recoverExecWorkdir
+
+	return hooks
+}()
+
+func recoverExecWorkdir(fields rules.FieldSet) rules.FieldSet {
+	if fields.ToolInputWorkdir != "" {
 		return fields
 	}
 
@@ -110,6 +120,7 @@ func codexExecWorkdirFromLine(line string, turnID string, command string) (strin
 	}
 	if err := json.Unmarshal([]byte(line), &entry); err != nil {
 		slog.Warn("decode Codex exec transcript line failed", "err", err)
+
 		return "", false, fmt.Errorf("decode Codex exec transcript line: %w", err)
 	}
 

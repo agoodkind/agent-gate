@@ -8,6 +8,17 @@
 - Store shipped policy defaults as explicit configuration data under the same schema as user rules. After the required primitives exist, add and change rules only through configuration.
 - Fix false positives in the responsible primitive or configuration rule. Preserve independent facts and checks, and reject invalid or unsupported configuration with a clear error instead of guessing policy.
 
+## Provider boundaries
+
+Treat these rules as mandatory for every harness and provider.
+
+- Define each shared operation as a generic Go primitive or a small typed contract. Keep the contract independent of its callers and provider implementations.
+- Keep each provider’s wire formats, field mappings, argument parsing, transcript rules, response behavior, and examples in its own package under [internal/providers](internal/providers).
+- Declare each provider’s supported operations in one place. Register the implementation once at startup. Only the registration code may import provider packages from shared code.
+- Select behavior by a registered key or capability. Never branch on provider identity in shared code. Do not add provider names, wire types, field lists, or special cases to generic primitives, the daemon, or the rule engine.
+- Test shared behavior through the contract. Test provider-specific behavior in the provider package. When a provider needs a new capability, extend the generic contract and implement the capability in that provider.
+- Treat existing violations as technical debt. When changing an affected operation, move its provider-specific behavior into the provider package in the same change. If the migration exceeds the task’s scope, document the exact remaining work.
+
 ## Development
 
 - Use `make test`, `make lint`, and `make check` instead of direct broad Go commands.

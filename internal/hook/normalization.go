@@ -1,8 +1,6 @@
 package hook
 
 import (
-	"log/slog"
-
 	"goodkind.io/agent-gate/internal/rules"
 )
 
@@ -10,26 +8,21 @@ import (
 //
 // Providers that use the standard event format keep their original JSON.
 //
-//   - Copilot sends a tool name but omits the event name.
-//   - Agent Gate uses the event from the hook registration and keeps the
-//     tool name for rule evaluation.
+//   - A hook sends the event name and command. Both remain available.
+//   - If only the registration specifies the event, the adapter can add
+//     that name before the rule engine reads the command.
 func (c Classification) NormalizePayload(raw []byte) ([]byte, error) {
-	if c.ResolvedSystem() == SystemAntigravity {
-		if c.Input.Payload.EventName == string(antigravityEventStop) {
-			return NormalizeAntigravityStop(raw), nil
-		}
-	} else if c.ResolvedSystem() == SystemCopilot {
-		normalized, err := NormalizeCopilotPayload(raw, copilotEventHint(c.Input.Argv))
-		if err != nil {
-			slog.Warn("Cannot normalize Copilot payload", "err", err)
-
-			return raw, err
-		}
-
-		return normalized, nil
+	normalize := providerHooks[c.ResolvedSystem()].Normalize
+	if normalize == nil {
+		return raw, nil
 	}
 
-	return raw, nil
+	normalized, err := normalize(raw, c.Input.Payload.EventName, c.Input.Argv)
+	if err != nil {
+		return raw, err
+	}
+
+	return normalized, nil
 }
 
 // FieldsFor resolves the event directory before rules inspect the command.
@@ -44,22 +37,17 @@ func (c Classification) FieldsFor(payload Payload) rules.FieldSet {
 	fields := payload.Fields()
 	fields.CWD = firstNonEmpty(fields.CWD, payload.CWD(), c.Input.Invocation.WorkingDirectory.Value)
 
-	return recoverCodexExecWorkdir(payload.System, fields)
+	if enrich := providerHooks[payload.System].Enrich; enrich != nil {
+		return enrich(fields)
+	}
+
+	return fields
 }
 
-func copilotEventHint(argv []string) string {
-	for index := range argv {
-		if argv[index] == "copilot-hook" {
-			if index+1 < len(argv) {
-				return argv[index+1]
-			}
-
-			return ""
-		}
-
-		if argv[index] == "managed-hook" &&
-			index+2 < len(argv) && argv[index+1] == SystemCopilot.String() {
-			return argv[index+2]
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
 		}
 	}
 

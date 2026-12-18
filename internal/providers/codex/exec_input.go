@@ -1,4 +1,4 @@
-package hook
+package codex
 
 import (
 	"encoding/json"
@@ -29,10 +29,15 @@ const (
 	codexObjectPair      codexObjectEntryKind = "pair"
 )
 
+var (
+	errMissingGrammar = errors.New("JavaScript grammar is unavailable")
+	errMissingTree    = errors.New("JavaScript parser returned an empty tree")
+)
+
 func codexExecWorkdirFromInput(input, command string) (string, bool, error) {
 	language, found := grammars.GrammarForLanguage("javascript")
 	if !found {
-		err := errors.New("JavaScript grammar is unavailable")
+		err := errMissingGrammar
 		slog.Error("load Codex exec JavaScript grammar failed", "err", err)
 
 		return "", true, err
@@ -42,13 +47,14 @@ func codexExecWorkdirFromInput(input, command string) (string, bool, error) {
 	defer parser.Close()
 	if err := parser.SetLanguage(language); err != nil {
 		slog.Error("set Codex exec JavaScript parser language failed", "err", err)
+
 		return "", true, fmt.Errorf("set JavaScript parser language: %w", err)
 	}
 
 	source := []byte(input)
 	tree := parser.Parse(source, nil)
 	if tree == nil {
-		err := errors.New("JavaScript parser returned no tree")
+		err := errMissingTree
 		slog.Error("parse Codex exec JavaScript input returned no tree", "err", err)
 
 		return "", true, err
@@ -102,6 +108,7 @@ func (scan *codexExecInput) inspectCall(node *treesitter.Node) {
 	arguments := node.ChildByFieldName("arguments")
 	if arguments == nil || arguments.NamedChildCount() != 1 {
 		scan.unknown = true
+
 		return
 	}
 
@@ -110,6 +117,7 @@ func (scan *codexExecInput) inspectCall(node *treesitter.Node) {
 	command, resolved := scan.stringValue(commandNode)
 	if !unambiguous {
 		scan.unknown = true
+
 		return
 	}
 

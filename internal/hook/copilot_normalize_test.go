@@ -14,9 +14,11 @@ func TestNormalizeCopilotPayloadComposesTransformedPrompt(t *testing.T) {
 	rawJSON := []byte(
 		`{"sessionId":"s1","prompt":"original prompt","transformedPrompt":"transformed prompt"}`,
 	)
-	normalized, err := hook.NormalizeCopilotPayload(rawJSON, "userPromptTransformed")
+	argv := []string{"copilot-hook", "userPromptTransformed"}
+	classification := hook.Classify(rawJSON, hook.SystemCopilot, argv, nil)
+	normalized, err := classification.NormalizePayload(rawJSON)
 	if err != nil {
-		t.Fatalf("NormalizeCopilotPayload() error: %v", err)
+		t.Fatalf("NormalizePayload() error: %v", err)
 	}
 
 	payload, err := hook.ParseHookPayload(hook.SystemCopilot, normalized)
@@ -67,9 +69,11 @@ func TestNormalizeCopilotPayloadNormalizesToolResult(t *testing.T) {
 	rawJSON := []byte(
 		`{"sessionId":"s1","toolName":"shell","toolResult":{"resultType":"success","textResultForLlm":"done"}}`,
 	)
-	normalized, err := hook.NormalizeCopilotPayload(rawJSON, "postToolUse")
+	argv := []string{"managed-hook", "copilot", "postToolUse"}
+	classification := hook.Classify(rawJSON, hook.SystemCopilot, argv, nil)
+	normalized, err := classification.NormalizePayload(rawJSON)
 	if err != nil {
-		t.Fatalf("NormalizeCopilotPayload() error: %v", err)
+		t.Fatalf("NormalizePayload() error: %v", err)
 	}
 
 	var normalizedPayload map[string]json.RawMessage

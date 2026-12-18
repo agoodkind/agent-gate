@@ -1,4 +1,4 @@
-package hook
+package antigravity
 
 import (
 	"bytes"
@@ -14,10 +14,12 @@ import (
 )
 
 const (
-	antigravityNormalStop = "NO_TOOL_CALL"
-	replyTailBytes        = 8 * 1024
-	maxReplyTailBytes     = 2 * 1024 * 1024
-	rewriteReply          = "Rewrite the complete previous reply to correct these violations. " +
+	stopEvent            = "Stop"
+	normalStop           = "NO_TOOL_CALL"
+	lastAssistantMessage = "last_assistant_message"
+	replyTailBytes       = 8 * 1024
+	maxReplyTailBytes    = 2 * 1024 * 1024
+	rewriteReply         = "Rewrite the complete previous reply to correct these violations. " +
 		"Return only the corrected reply. Do not mention the violation or repeat any tool calls."
 )
 
@@ -27,38 +29,43 @@ var (
 	errReplyTooLarge   = errors.New("the last transcript entry exceeds the read limit")
 )
 
-// NormalizeAntigravityStop saves the final reply for rule evaluation.
-//
-// The daemon reads the transcript once. Audit replay uses the saved text
-// even after the agent adds more steps to the conversation.
-//
-//	normalized := NormalizeAntigravityStop(wireInput)
-//	payload, err := ParseHookPayload(SystemAntigravity, normalized)
-func NormalizeAntigravityStop(raw []byte) []byte {
-	var stop antigravityStop
+type stopPayload struct {
+	ConversationID    string `json:"conversationId"`
+	TranscriptPath    string `json:"transcriptPath"`
+	TerminationReason string `json:"terminationReason"`
+	Error             string `json:"error"`
+}
+
+// Audit replay uses the saved reply even after the transcript changes.
+func normalize(raw []byte, event string, _ []string) ([]byte, error) {
+	if event != stopEvent {
+		return raw, nil
+	}
+
+	var stop stopPayload
 	if err := json.Unmarshal(raw, &stop); err != nil {
 		slog.Warn("cannot decode Antigravity Stop", "err", err)
 
-		return raw
+		return raw, nil
 	}
 
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 		slog.Warn("expected an Antigravity Stop object", "err", err)
 
-		return raw
+		return raw, nil
 	}
 
 	// Only the daemon supplies the transcript text.
 	for key := range fields {
-		if strings.EqualFold(key, schemaLastAssistantMessage) {
+		if strings.EqualFold(key, lastAssistantMessage) {
 			delete(fields, key)
 		}
 	}
 
-	if stop.TerminationReason == antigravityNormalStop && stop.Error == "" {
+	if stop.TerminationReason == normalStop && stop.Error == "" {
 		if reply := stop.readReply(); reply != nil {
-			fields[schemaLastAssistantMessage] = reply
+			fields[lastAssistantMessage] = reply
 		}
 	}
 
@@ -66,19 +73,19 @@ func NormalizeAntigravityStop(raw []byte) []byte {
 	if err != nil {
 		slog.Warn("cannot encode Antigravity Stop", "err", err)
 
-		return raw
+		return raw, nil
 	}
 
-	return normalized
+	return normalized, nil
 }
 
-func (stop antigravityStop) unavailableReply(err error) json.RawMessage {
+func (stop stopPayload) unavailableReply(err error) json.RawMessage {
 	slog.Warn("cannot check Antigravity reply", "conversation_id", stop.ConversationID, "err", err)
 
 	return nil
 }
 
-func (stop antigravityStop) readReply() json.RawMessage {
+func (stop stopPayload) readReply() json.RawMessage {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return stop.unavailableReply(err)
@@ -148,7 +155,7 @@ func conversationTranscript(path, conversationID string) bool {
 
 // Never search earlier steps for a reply. A trailing tool call, user
 // message or incomplete step can follow a previous turn's final answer.
-func (stop antigravityStop) finalReply(line []byte) json.RawMessage {
+func (stop stopPayload) finalReply(line []byte) json.RawMessage {
 	var step struct {
 		Type      string            `json:"type"`
 		Source    string            `json:"source"`
@@ -175,9 +182,21 @@ func (stop antigravityStop) finalReply(line []byte) json.RawMessage {
 	return reply
 }
 
-func antigravityStopFeedback(footer string, violations []rules.Violation) string {
+func canBlock(event string, fields rules.FieldSet, allowed bool) bool {
+	if event != stopEvent {
+		return allowed
+	}
+
+	return fields.StopHookActive != "true" && fields.Reason == normalStop && fields.Error == ""
+}
+
+func footer(event string, footer string, violations []rules.Violation) string {
+	if event != stopEvent {
+		return footer
+	}
+
 	for _, violation := range violations {
-		if violation.FieldPath == schemaLastAssistantMessage {
+		if violation.FieldPath == lastAssistantMessage {
 			return rewriteReply
 		}
 	}

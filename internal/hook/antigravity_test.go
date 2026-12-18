@@ -10,6 +10,7 @@ import (
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hook"
+	"goodkind.io/agent-gate/internal/providers/antigravity"
 )
 
 func evaluateAntigravity(t *testing.T, raw string, rules ...config.Rule) hook.HotEvaluation {
@@ -54,7 +55,11 @@ func TestAntigravityFinalReply(t *testing.T) {
 	read := func(session, reason string) string {
 		t.Helper()
 		raw := []byte(fmt.Sprintf(input, session, reason, path))
-		normalized := hook.NormalizeAntigravityStop(raw)
+		normalized, err := antigravity.Hooks.Normalize(raw, "Stop", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
 		payload, err := hook.ParseHookPayload(hook.SystemAntigravity, normalized)
 		if err != nil {
 			t.Fatal(err)

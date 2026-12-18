@@ -73,16 +73,6 @@ func copilotAssistantMessageFromLine(line []byte) string {
 	return ""
 }
 
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-
-	return ""
-}
-
 type copilotResponse struct {
 	AdditionalContext         string          `json:"additionalContext,omitempty"`
 	ModifiedArgs              json.RawMessage `json:"modifiedArgs,omitempty"`
@@ -107,7 +97,7 @@ func renderCopilotResponse(request ResponseRequest) Response {
 		ModifiedTransformedPrompt: "",
 	}
 	if capability.Supports(ResponseCapabilityPromptMutation) {
-		response.ModifiedTransformedPrompt = copilotPromptResponseOutput(
+		response.ModifiedTransformedPrompt = promptResponseOutput(
 			capability,
 			request.ContextText,
 			request.MutationText,
@@ -130,27 +120,6 @@ func renderCopilotResponse(request ResponseRequest) Response {
 	}
 
 	return Response{Stdout: append(encoded, '\n'), Stderr: nil, ExitCode: 0}
-}
-
-func copilotPromptResponseOutput(
-	capability ResponseCapability,
-	contextText string,
-	mutationText string,
-	promptText string,
-) string {
-	if !capability.Supports(ResponseCapabilityPromptMutation) {
-		return ""
-	}
-
-	if mutationText != "" {
-		return prependContext(contextText, mutationText)
-	}
-
-	if contextText == "" || !capability.Supports(ResponseCapabilityInject) {
-		return ""
-	}
-
-	return prependContext(contextText, promptText)
 }
 
 func applyCopilotInjection(
@@ -197,42 +166,8 @@ func applyCopilotMutation(
 	}
 
 	if capability.Supports(ResponseCapabilityToolOutputMutation) {
-		toolResult, valid := validCopilotToolOutputMutation(mutationText)
-		if valid {
-			response.ModifiedResult = toolResult
+		if acceptsMutation(SystemCopilot, toolOutputTarget, mutation) {
+			response.ModifiedResult = mutation
 		}
 	}
-}
-
-func validCopilotToolOutputMutation(value string) (json.RawMessage, bool) {
-	mutation, ok := validStructuredMutation(value)
-	if !ok {
-		return nil, false
-	}
-
-	var result struct {
-		ResultType       string  `json:"resultType"`
-		TextResultForLLM *string `json:"textResultForLlm"`
-	}
-	if err := json.Unmarshal(mutation, &result); err != nil {
-		return nil, false
-	}
-
-	if result.ResultType != "success" || result.TextResultForLLM == nil {
-		return nil, false
-	}
-
-	return mutation, true
-}
-
-func prependContext(contextText string, prompt string) string {
-	if contextText == "" {
-		return prompt
-	}
-
-	if prompt == "" {
-		return contextText
-	}
-
-	return contextText + "\n\n" + prompt
 }
