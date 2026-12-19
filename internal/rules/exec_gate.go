@@ -193,7 +193,7 @@ func execConditionGateMatch(
 		runtime = defaultExecRuntime()
 	}
 
-	if c.Native != "" {
+	if c.Native != "" || c.GitRemote != nil {
 		verdict := runtime.runNativeTargets(ctx, fields, rule, c)
 		if memo != nil {
 			memo.record(c, rule.Name, verdict)

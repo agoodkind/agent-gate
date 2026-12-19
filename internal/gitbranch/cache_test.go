@@ -9,7 +9,7 @@ import (
 
 func TestEventCacheSeparatesWorktreesAndRefreshesBranches(t *testing.T) {
 	root, linked := testutil.GitCheckouts(t)
-	read := NewEventReader(nil)
+	_, read := WithEventCache(t.Context(), nil)
 	first, err := read(filepath.Join(root, "first.go"))
 	if err != nil || first.CurrentBranch != "main" {
 		t.Fatalf("first branch=%s, err=%v", first.CurrentBranch, err)
@@ -26,7 +26,7 @@ func TestEventCacheSeparatesWorktreesAndRefreshesBranches(t *testing.T) {
 		t.Fatalf("linked branch=%s, err=%v", other.CurrentBranch, err)
 	}
 
-	readNext := NewEventReader(nil)
+	_, readNext := WithEventCache(t.Context(), nil)
 	updated, err := readNext(root)
 	if err != nil || updated.CurrentBranch != "updated" {
 		t.Fatalf("new event branch=%s, err=%v", updated.CurrentBranch, err)

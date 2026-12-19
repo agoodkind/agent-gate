@@ -189,6 +189,12 @@ func compileConditionFields(
 		return err
 	}
 
+	if condition.GitRemote != nil {
+		if err := condition.GitRemote.compile(condition); err != nil {
+			return fmt.Errorf("rule %q condition %d: %w", ruleName, index, err)
+		}
+	}
+
 	condition.ProviderCheck = providerChecks[condition.Native]
 	if err := compileExecConfig(ruleName, index, condition, cfg); err != nil {
 		return err

@@ -75,6 +75,8 @@ type HookCachePerformance struct {
 // Condition is one clause in a multi-condition rule.
 // All conditions in a rule must match for the rule to fire (AND semantics).
 type Condition struct {
+	GitRemote *RemoteLookup `toml:"git_remote"`
+
 	ProviderCheck    checks.Check `toml:"-" json:"-"`
 	EventGuard       bool         `toml:"-"`
 	AuditOnGuardMiss bool         `toml:"-"`
