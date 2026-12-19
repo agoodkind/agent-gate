@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,6 +25,7 @@ import (
 	"goodkind.io/agent-gate/internal/evaluation"
 	"goodkind.io/agent-gate/internal/hook"
 	"goodkind.io/agent-gate/internal/intake"
+	"goodkind.io/agent-gate/internal/kvcli"
 	"goodkind.io/agent-gate/internal/telemetry"
 	"goodkind.io/agent-gate/internal/updateopts"
 	"goodkind.io/agent-gate/internal/version"
@@ -938,61 +938,7 @@ func runKVTTL(client *daemon.Client, args []string, jsonOut bool, precise bool) 
 }
 
 func runKVList(client *daemon.Client, args []string, jsonOut bool) int {
-	if len(args) < 1 || len(args) > 4 {
-		fmt.Fprintln(
-			os.Stderr,
-			"usage: agent-gate kv list namespace [prefix] [limit] [with-values]",
-		)
-		return 2
-	}
-	prefix := ""
-	limit := 0
-	includeValues := false
-	if len(args) >= 2 {
-		prefix = args[1]
-	}
-	if len(args) >= 3 {
-		parsed, err := strconv.ParseInt(args[2], 10, 32)
-		if err != nil || parsed < 0 || parsed > math.MaxInt32 {
-			fmt.Fprintf(
-				os.Stderr,
-				"agent-gate kv list: limit must be an integer between 0 and %d\n",
-				math.MaxInt32,
-			)
-			return 2
-		}
-		limit = int(parsed)
-	}
-	if len(args) == 4 {
-		includeValues = args[3] == "with-values"
-		if !includeValues {
-			fmt.Fprintln(os.Stderr, "agent-gate kv list: fourth argument must be with-values")
-			return 2
-		}
-	}
-	resp, err := client.KVList(args[0], prefix, limit, includeValues)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "agent-gate kv list: %v\n", err)
-		return 1
-	}
-	if jsonOut {
-		entries := make([]kvJSONEntry, 0, len(resp.GetEntries()))
-		for _, entry := range resp.GetEntries() {
-			entries = append(entries, *jsonEntry(entry, includeValues))
-		}
-		return writeKVJSON(kvJSONResult{
-			Command: "list",
-			Entries: entries,
-		})
-	}
-	for _, entry := range resp.GetEntries() {
-		if includeValues {
-			_, _ = fmt.Fprintf(os.Stdout, "%s\t%s\n", entry.GetKey(), string(entry.GetValue()))
-			continue
-		}
-		writeUserLine(os.Stdout, entry.GetKey())
-	}
-	return 0
+	return kvcli.RunList(client, args, jsonOut, os.Stdout, os.Stderr)
 }
 
 func writeKVBoolInteger(command string, value bool, jsonOut bool, field kvBoolField) int {
