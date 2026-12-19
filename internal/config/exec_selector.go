@@ -16,6 +16,10 @@ func containsTemporalExecSelector(selectors []FieldSelectorSpec) bool {
 }
 
 func compileExecCacheKey(ruleName string, index int, condition *Condition) error {
+	if condition.CacheKey == CacheKeyItem {
+		return nil
+	}
+
 	specs := CompileFieldSelectorSpecs([]string{condition.CacheKey})
 	if len(specs) == 0 || specs[0].Selector == FieldSelectorInvalid {
 		return fmt.Errorf(

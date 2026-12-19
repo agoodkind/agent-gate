@@ -21,6 +21,7 @@ import (
 	"goodkind.io/agent-gate/internal/auditstorage"
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/daemon"
+	"goodkind.io/agent-gate/internal/entry"
 	"goodkind.io/agent-gate/internal/evaluation"
 	"goodkind.io/agent-gate/internal/hook"
 	"goodkind.io/agent-gate/internal/intake"
@@ -137,19 +138,8 @@ func printVersion(writer io.Writer) {
 }
 
 func main() {
-	slog.New(slog.NewJSONHandler(io.Discard, nil)).Info(
-		"agent-gate invocation",
-		"argc",
-		len(os.Args),
-	)
-	// Hook panics are recovered in runHook so availability failures do not block.
-	defer func() {
-		if r := recover(); r != nil {
-			fmt.Fprintf(os.Stderr, "agent-gate: panic: %v\n", r)
-			os.Exit(2)
-		}
-	}()
-	os.Exit(runCLIWithHook(os.Args[1:], os.Stdout, os.Stderr, runHook))
+	slog.Debug("agent-gate invocation", "commit", gkversion.Commit)
+	os.Exit(entry.Run(runCLIWithHook, runHook, recoveryTokenAvailable))
 }
 
 func runCLIWithHook(
@@ -1772,7 +1762,7 @@ func runHook(route hookRoute) int {
 }
 
 func defaultHookConnector(ctx context.Context) (hookClient, error) {
-	return connectDaemon(ctx)
+	return daemon.ConnectHook(ctx, connectDaemon)
 }
 
 func runHookWithRuntime(systemHint hook.System, runtime hookRuntime) (exitCode int) {

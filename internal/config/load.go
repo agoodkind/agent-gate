@@ -106,15 +106,7 @@ func loadSource(path string, sourceBytes []byte, strict bool) (*Config, error) {
 				Reason: err.Error(),
 			},
 		)
-		log.Error(
-			"config part dropped; enforcement continues without it",
-			"kind",
-			kind,
-			"scope",
-			scope,
-			"err",
-			err,
-		)
+		log.Error("configuration validation failed", "kind", kind, "scope", scope, "err", err)
 		if fallback != nil {
 			fallback()
 		}

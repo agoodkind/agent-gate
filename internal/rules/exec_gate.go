@@ -193,8 +193,8 @@ func execConditionGateMatch(
 		runtime = defaultExecRuntime()
 	}
 
-	if c.Native != "" {
-		verdict := runtime.runNativeTargets(ctx, fields, rule, c)
+	if c.Native != "" || c.CacheKey == config.CacheKeyItem {
+		verdict := runtime.runItemTargets(ctx, fields, rule, c)
 		if memo != nil {
 			memo.record(c, rule.Name, verdict)
 		}

@@ -17,18 +17,18 @@ import (
 
 var errPathRequired = errors.New("specify a repository path")
 
-// ProtectionOrigin returns the remote URL for a local protection check.
+// RemotePath returns the configured remote URL for a path.
 //
-// Local directory, direct work and ignore settings select eligible paths.
+// Each event reads the local settings before applying exclusions.
 //
-//   - A tracked file in an eligible repository returns the origin URL.
-//   - An exempt path returns an empty string.
-func ProtectionOrigin(
+//   - An exempt checkout returns an empty URL.
+//   - An ignored path returns an empty URL when respectIgnore is true.
+func RemotePath(
 	ctx context.Context,
 	path string,
-	directoryOnly bool,
+	remote string,
+	exemptKey string,
 	respectIgnore bool,
-	directWorkKey string,
 ) (string, error) {
 	if path == "" {
 		return "", errPathRequired
@@ -36,9 +36,6 @@ func ProtectionOrigin(
 
 	target := cleanStatePath(path)
 	start := nearestExistingDir(target)
-	if directoryOnly && start != target {
-		return "", nil
-	}
 
 	root, gitDir, err := findWorktreeRoot(start)
 	if err != nil {
@@ -50,12 +47,12 @@ func ProtectionOrigin(
 		return "", err
 	}
 
-	origin := facts.local.Remotes["origin"]
-	if origin == nil || len(origin.URLs) == 0 {
+	selected := facts.local.Remotes[remote]
+	if selected == nil || len(selected.URLs) == 0 {
 		return "", nil
 	}
 
-	if directWorkApplies(facts.common, directWorkKey, facts.local) {
+	if exemptPathApplies(facts.common, exemptKey, facts.local) {
 		return "", nil
 	}
 
@@ -66,7 +63,7 @@ func ProtectionOrigin(
 		}
 	}
 
-	return origin.URLs[0], nil
+	return selected.URLs[0], nil
 }
 
 func loadRepository(gitDir string) (*repositoryFacts, error) {
@@ -101,7 +98,7 @@ func expandPath(path string) string {
 	return path
 }
 
-func directWorkApplies(common, key string, configs ...*config.Config) bool {
+func exemptPathApplies(common, key string, configs ...*config.Config) bool {
 	section, option, ok := strings.Cut(key, ".")
 	if !ok {
 		return false

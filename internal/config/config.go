@@ -75,7 +75,7 @@ type HookCachePerformance struct {
 // Condition is one clause in a multi-condition rule.
 // All conditions in a rule must match for the rule to fire (AND semantics).
 type Condition struct {
-	ProviderSettings
+	GitRemote *RemoteLookup `toml:"git_remote"`
 
 	ProviderCheck    checks.Check `toml:"-" json:"-"`
 	EventGuard       bool         `toml:"-"`
@@ -149,6 +149,7 @@ type Condition struct {
 	Native           string   `toml:"native"`
 	InlineFlag       string   `toml:"inline_flag"`
 	Command          []string `toml:"command"`
+	Prepare          []string `toml:"prepare"`
 	TimeoutMs        int      `toml:"timeout_ms"`
 	RetryCount       int      `toml:"retry_count"`
 	CacheKey         string   `toml:"cache_key"`
@@ -561,8 +562,7 @@ type TelemetryConfig struct {
 
 // Config is the top-level configuration structure.
 type Config struct {
-	NativeValidatorsOnly bool `toml:"native_validators_only"`
-	providers            *providerFactories
+	NativeValidatorsOnly bool            `toml:"native_validators_only"`
 	Log                  Log             `toml:"log"`
 	Audit                Audit           `toml:"audit"`
 	Performance          Performance     `toml:"performance"`

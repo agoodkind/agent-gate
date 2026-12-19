@@ -86,6 +86,7 @@ type Store struct {
 	mu                sync.Mutex
 	now               func() time.Time
 	entries           map[entryKey]*entry
+	pending           map[entryKey]*computation
 	options           Options
 	closed            bool
 	usedBytes         int
@@ -118,6 +119,7 @@ func New(options Options) *Store {
 		mu:                sync.Mutex{},
 		now:               time.Now,
 		entries:           make(map[entryKey]*entry),
+		pending:           make(map[entryKey]*computation),
 		options:           options,
 		closed:            false,
 		usedBytes:         0,

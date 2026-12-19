@@ -53,7 +53,8 @@ func validateNativeCondition(condition *Condition) error {
 		return errNativeOutput
 	}
 
-	if condition.CacheTTLMs != 0 || condition.CacheKey != "" {
+	if condition.CacheKey != CacheKeyItem &&
+		(condition.CacheTTLMs != 0 || condition.CacheKey != "") {
 		return errNativeCache
 	}
 

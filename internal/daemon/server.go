@@ -906,11 +906,8 @@ func (s *Server) unevaluated(
 }
 
 func (s *Server) loadReloadCandidate(ctx context.Context) (*config.Config, error) {
-	// Reload degraded, for the same reason the daemon starts degraded: a rule
-	// that will not compile costs that rule, not the whole rule set. A reload
-	// that refuses the file leaves the previous snapshot in place, which is
-	// safe, but an edit that drops one rule should still deliver the other
-	// seventy-two rather than silently keeping a stale set.
+	// Collect every failure before rejecting the entire replacement.
+	// The active snapshot can still enforce the previous configuration.
 	candidate, err := config.LoadDegradedPath(s.configPath)
 	if err != nil {
 		s.log.WarnContext(ctx, "config load or compile failed", "path", s.configPath, "err", err)
@@ -918,14 +915,10 @@ func (s *Server) loadReloadCandidate(ctx context.Context) (*config.Config, error
 		return nil, fmt.Errorf("config load or compile failed: %w", err)
 	}
 
-	if candidate.Unusable() {
-		return nil, &reloadDecodeError{reason: candidate.Failures()[0].Reason}
-	}
-
 	for _, failure := range candidate.Failures() {
 		s.log.ErrorContext(
 			ctx,
-			"config degraded on reload",
+			"invalid configuration on reload",
 			"path",
 			s.configPath,
 			"kind",
@@ -935,10 +928,10 @@ func (s *Server) loadReloadCandidate(ctx context.Context) (*config.Config, error
 			"err",
 			failure.Reason,
 		)
-		// Reload cannot replace a valid storage plan with a degraded fallback.
-		if failure.Kind == config.LoadFailureSection && failure.Scope == "audit.storage" {
-			return nil, &reloadAuditStorageError{reason: failure.Reason}
-		}
+	}
+
+	if candidate.Degraded() {
+		return nil, &reloadConfigError{reason: candidate.Failures()[0].String()}
 	}
 
 	if errs := hook.ValidateConfig(candidate); len(errs) > 0 {

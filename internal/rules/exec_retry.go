@@ -23,6 +23,10 @@ func (r *ExecRuntime) runExpandedCommandWithRetry(
 	stdin []byte,
 	env []string,
 ) execconcern.Verdict {
+	if c.CacheKey == config.CacheKeyItem {
+		return r.itemVerdict(ctx, ruleName, c, command[0], "")
+	}
+
 	if c.Native != "" {
 		return r.runNativePredicate(ctx, ruleName, c, command[0], "")
 	}
