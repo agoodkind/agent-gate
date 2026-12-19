@@ -21,6 +21,7 @@ import (
 	"goodkind.io/agent-gate/internal/auditstorage"
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/daemon"
+	"goodkind.io/agent-gate/internal/deployment"
 	"goodkind.io/agent-gate/internal/evaluation"
 	"goodkind.io/agent-gate/internal/hook"
 	"goodkind.io/agent-gate/internal/intake"
@@ -53,6 +54,7 @@ const (
 	commandCopilotHook  commandName = "copilot-hook"
 	commandCodexHook    commandName = "codex-hook"
 	commandDaemon       commandName = "daemon"
+	commandDeploy       commandName = "deploy"
 	commandExport       commandName = "export"
 	commandGeminiHook   commandName = "gemini-hook"
 	commandInstall      commandName = "install"
@@ -166,6 +168,8 @@ func runCLIWithHook(
 	case "--help", "-h", "help":
 		writeUsage(stdout)
 		return 0
+	case commandDeploy:
+		return deployment.Run(args[1:], stderr, recoveryTokenAvailable(os.Getenv))
 	case commandDaemon:
 		if len(args) > 1 {
 			switch daemonCommandName(args[1]) {
@@ -1772,7 +1776,7 @@ func runHook(route hookRoute) int {
 }
 
 func defaultHookConnector(ctx context.Context) (hookClient, error) {
-	return connectDaemon(ctx)
+	return daemon.ConnectHook(ctx, connectDaemon)
 }
 
 func runHookWithRuntime(systemHint hook.System, runtime hookRuntime) (exitCode int) {

@@ -80,10 +80,13 @@ smoke-build:
 	fi; \
 	echo "smoke-built: $$out"
 
+# Stage the signed build outside the live installation. INSTALL_BIN retains
+# the original destination while go-mk installs into the staging directory.
+export LAUNCHD_LABEL LAUNCHD_PLIST LAUNCHD_DOMAIN SYSTEMD_UNIT
+deploy: override INSTALL_DIR := $(abspath $(DIST_DIR)/deployment)
 deploy:
-	$(MAKE) deploy-service
-	$(MAKE) daemon-wait
-	$(MAKE) daemon-status
+	"$(INSTALL_DIR)/$(BINARY)" deploy "$(INSTALL_BIN)" "$(DEPLOY_CONFIG)"
+	$(MAKE) daemon-status INSTALL_DIR="$(dir $(INSTALL_BIN))"
 
 # deploy-service restarts the supervised daemon. On macOS it fully unloads the
 # service (bootout), waits for the process to exit, then loads it again
