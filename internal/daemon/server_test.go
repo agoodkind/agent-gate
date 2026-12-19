@@ -2224,7 +2224,7 @@ violation_message = "beta blocked"
 	assertCommandDecision(t, srv, "beta", 0, "block-beta")
 }
 
-func TestReloadConfigInvalidKeepsPreviousConfig(t *testing.T) {
+func TestReloadConfigPartialFailureKeepsPreviousConfig(t *testing.T) {
 	setDaemonTestDirs(t)
 	configPath := config.Path()
 	writeConfig(
@@ -2263,16 +2263,28 @@ violation_message = "alpha blocked"
 enabled = false
 
 [[rules]]
-name = "invalid-regex"
+name = "block-beta"
 codex_events = ["PreToolUse"]
 field_paths = ["tool_input.command"]
-pattern = "["
+pattern = "beta"
 action = "block"
-violation_message = "invalid"
+violation_message = "beta blocked"
+
+[[rules]]
+name = "block-alpha"
+codex_events = ["PreToolUse"]
+action = "block"
+violation_message = "alpha blocked"
+
+[[rules.conditions]]
+kind = "exec"
+native = "unsupported"
+for_each = "base_cwd"
 `,
 	)
-	if err := srv.reloadConfig(context.Background()); err == nil {
-		t.Fatal("reloadConfig succeeded, want error")
+	reloadErr := srv.reloadConfig(t.Context())
+	if reloadErr == nil || !strings.Contains(reloadErr.Error(), "block-alpha") {
+		t.Errorf("reloadConfig error = %v, want a failure for block-alpha", reloadErr)
 	}
 
 	assertCommandDecision(t, srv, "alpha", 0, "block-alpha")

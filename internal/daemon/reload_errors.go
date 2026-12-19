@@ -1,17 +1,9 @@
 package daemon
 
-type reloadDecodeError struct {
+type reloadConfigError struct {
 	reason string
 }
 
-func (failure *reloadDecodeError) Error() string {
-	return "config did not decode; keeping previous config: " + failure.reason
-}
-
-type reloadAuditStorageError struct {
-	reason string
-}
-
-func (failure *reloadAuditStorageError) Error() string {
-	return "audit storage config invalid: " + failure.reason
+func (failure *reloadConfigError) Error() string {
+	return "keeping previous configuration after validation failed: " + failure.reason
 }
