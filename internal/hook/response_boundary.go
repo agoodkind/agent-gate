@@ -11,7 +11,8 @@ const (
 	// ResponseDecisionAllow lets the provider continue the hook event.
 	ResponseDecisionAllow ResponseDecision = "allow"
 	// ResponseDecisionBlock asks the provider to block the hook event.
-	ResponseDecisionBlock ResponseDecision = "block"
+	ResponseDecisionBlock    ResponseDecision = "block"
+	ResponseDecisionContinue ResponseDecision = "continue"
 )
 
 // FailOpenReason identifies why agent-gate emitted an allow response without
@@ -90,6 +91,19 @@ func RenderResponse(request ResponseRequest) Response {
 		request.DiagnosticText = diagnosticWithEventID(request.DiagnosticText, request.EventID)
 		if request.Footer != "" {
 			request.DiagnosticText = request.DiagnosticText + "\n" + request.Footer
+		}
+	}
+
+	operations := providerHooks[request.System]
+	if request.Decision == ResponseDecisionContinue {
+		if render := operations.Reply[request.EventName].Render; render != nil {
+			return Response{Stdout: render(request.DiagnosticText), Stderr: nil, ExitCode: 0}
+		}
+	}
+
+	if request.Decision == ResponseDecisionBlock {
+		if render := operations.Deny[request.EventName]; render != nil {
+			return Response{Stdout: render(request.DiagnosticText), Stderr: nil, ExitCode: 0}
 		}
 	}
 

@@ -551,9 +551,11 @@ func hotFinalDisposition(result hook.HotEvaluation, systemError string) finalDis
 	}
 
 	if len(result.Deferred.BlockingViolations) > 0 &&
-		result.Deferred.Decision == hook.ResponseDecisionBlock {
+		result.Deferred.Decision != hook.ResponseDecisionAllow {
 		enforcementAction := "deny"
-		if hook.LookupCapability(
+		if result.Deferred.Decision == hook.ResponseDecisionContinue {
+			enforcementAction = string(hook.ResponseDecisionContinue)
+		} else if hook.LookupCapability(
 			result.Deferred.System,
 			result.Deferred.EventName,
 		) == hook.CapabilitySubstitute {
@@ -564,8 +566,9 @@ func hotFinalDisposition(result hook.HotEvaluation, systemError string) finalDis
 			verdict:           "block",
 			source:            source,
 			enforcementAction: enforcementAction,
-			enforced:          hook.CanBlock(result.Deferred.System, result.Deferred.EventName),
-			status:            "complete",
+			enforced: result.Deferred.Decision == hook.ResponseDecisionContinue ||
+				hook.CanBlock(result.Deferred.System, result.Deferred.EventName),
+			status: "complete",
 		}
 	}
 

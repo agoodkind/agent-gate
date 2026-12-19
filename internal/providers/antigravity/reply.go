@@ -19,8 +19,6 @@ const (
 	lastAssistantMessage = "last_assistant_message"
 	replyTailBytes       = 8 * 1024
 	maxReplyTailBytes    = 2 * 1024 * 1024
-	rewriteReply         = "Rewrite the complete previous reply to correct these violations. " +
-		"Return only the corrected reply. Do not mention the violation or repeat any tool calls."
 )
 
 var (
@@ -188,18 +186,4 @@ func canBlock(event string, fields rules.FieldSet, allowed bool) bool {
 	}
 
 	return fields.StopHookActive != "true" && fields.Reason == normalStop && fields.Error == ""
-}
-
-func footer(event string, footer string, violations []rules.Violation) string {
-	if event != stopEvent {
-		return footer
-	}
-
-	for _, violation := range violations {
-		if violation.FieldPath == lastAssistantMessage {
-			return rewriteReply
-		}
-	}
-
-	return footer
 }

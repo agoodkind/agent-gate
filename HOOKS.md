@@ -32,7 +32,7 @@ when a blocking rule targets an observe-only event.
 | Cursor `postToolUse` | substitute supported tool output |
 | Cursor post and agent-output events | observe |
 | Antigravity `PreToolUse`, `PreInvocation`, `PostInvocation` | block |
-| Antigravity `Stop` | request one continuation |
+| Antigravity `Stop` | request a continuation |
 | Antigravity `SessionStart`, `PostToolUse` | observe |
 | Gemini `BeforeTool` | block |
 | Gemini `AfterTool` and lifecycle events | observe |
@@ -41,6 +41,55 @@ Block events fire before the protected action and can stop it. Substitute
 events run after the action but can replace the result the agent sees. Observe
 events can record or add context, but cannot undo the action or hide its result.
 Pairs absent from the capability table default to observe.
+
+## Reply corrections
+
+Agent Gate can ask the agent to continue after it produces a reply.
+The original reply may remain visible. Agent Gate sends the configured
+message and violation advice. It does not execute tools or resend commands.
+
+| Provider | Completion events | Reply source |
+| --- | --- | --- |
+| Claude Code and Codex | `Stop`, `SubagentStop` | Last assistant message |
+| Gemini CLI | `AfterAgent` | Final response |
+| Copilot | `agentStop`, `subagentStop` | Current session transcript or subagent response |
+| Antigravity | `Stop` | Final transcript entry after normal completion |
+| Cursor | `stop` | Latest `afterAgentResponse` for the same conversation and generation |
+
+Each `[[rules.on]]` entry adds events with their own action. It inherits
+the parent pattern, violation message and exclusions. A simple parent can
+use different fields for each entry. Additional conditions must also match.
+Agent Gate rejects overlapping event assignments within a rule.
+
+For example, a rule can block a file edit and request a correction on a
+completed reply. The following entry belongs under the existing rule.
+
+```toml
+[[rules.on]]
+claude_events = ["Stop", "SubagentStop"]
+codex_events = ["Stop", "SubagentStop"]
+gemini_events = ["AfterAgent"]
+copilot_events = ["agentStop", "subagentStop"]
+antigravity_events = ["Stop"]
+cursor_events = ["stop"]
+field_paths = ["reply_text"]
+action = "continue"
+otherwise = "audit"
+message = "Revise the previous reply without repeating tool calls."
+
+[[rules.on.conditions]]
+field_paths = ["stop_hook_active"]
+pattern = "^false$"
+```
+
+For simple patterns, `otherwise = "audit"` records a violation when the
+pattern matches but the additional conditions fail. Omitting it skips
+that match.
+
+This condition excludes retries. It also excludes events that omit retry
+state, including Copilot subagent replies without a retry flag. Cursor
+supplies a numeric `loop_count` for more specific conditions. An event
+without a completed reply cannot trigger a correction.
 
 ## Model-facing response actions
 
@@ -167,6 +216,8 @@ the command tag to normalize camelCase fields before rule evaluation.
 | `sessionStart` | none |
 | `subagentStart` | none |
 | `userPromptTransformed` | none |
+| `agentStop` | none |
+| `subagentStop` | none |
 | `preToolUse` | `.*` |
 | `postToolUse` | `.*` |
 | `postToolUseFailure` | `.*` |

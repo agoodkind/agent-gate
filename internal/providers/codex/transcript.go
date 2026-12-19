@@ -19,6 +19,16 @@ const codexTranscriptTailBytes int64 = 2 * 1024 * 1024
 // Hooks adds the working directory when Codex omits it.
 var Hooks = func() adapter.Hooks {
 	var hooks adapter.Hooks
+	reply := adapter.DecisionReply(
+		"block",
+		func(fields rules.FieldSet) string {
+			return fields.LastAssistantMessage
+		},
+	)
+	hooks.Reply = map[string]adapter.Reply{
+		"Stop":         reply,
+		"SubagentStop": reply,
+	}
 	hooks.Enrich = recoverExecWorkdir
 	hooks.UserPrompt = adapter.PromptOn("UserPromptSubmit")
 

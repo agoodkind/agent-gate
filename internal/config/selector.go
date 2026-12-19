@@ -231,6 +231,8 @@ const (
 	FieldResponseOutput
 	// FieldInvocationNum selects the zero-based model call index within a turn.
 	FieldInvocationNum
+	// FieldReplyText selects the provider's completed assistant reply.
+	FieldReplyText
 )
 
 // FieldSelectorSpec preserves the user-facing path for diagnostics while using
@@ -335,6 +337,7 @@ var fieldSelectorByPath = map[string]FieldSelector{
 	"teammate_name":                FieldTeammateName,
 	"team_name":                    FieldTeamName,
 	"stop_hook_active":             FieldStopHookActive,
+	"reply_text":                   FieldReplyText,
 	"agent_transcript_path":        FieldAgentTranscriptPath,
 	"original_request_name":        FieldOriginalRequestName,
 	"mcp_context":                  FieldMCPContext,

@@ -50,6 +50,22 @@
       "failClosed": false
     }
   ],
+  "agentStop": [
+    {
+      "hooks": [
+        {"type": "command", "command": "__AGENT_GATE_BIN__ managed-hook copilot agentStop"}
+      ],
+      "failClosed": false
+    }
+  ],
+  "subagentStop": [
+    {
+      "hooks": [
+        {"type": "command", "command": "__AGENT_GATE_BIN__ managed-hook copilot subagentStop"}
+      ],
+      "failClosed": false
+    }
+  ],
   "notification": [
     {
       "hooks": [

@@ -1,6 +1,8 @@
 package copilot
 
 import (
+	"strconv"
+
 	"goodkind.io/agent-gate/internal/providers/vscode"
 	"goodkind.io/agent-gate/internal/rules"
 )
@@ -11,6 +13,8 @@ type Payload struct {
 	vscode.Payload
 	PromptFields
 
+	StopHookActive   *bool  `json:"stop_hook_active"`
+	StopReason       string `json:"stop_reason"`
 	AssistantMessage string `json:"assistant_message"`
 }
 
@@ -28,6 +32,10 @@ func (p Payload) Fields() rules.FieldSet {
 	}
 
 	fields.Prompt = p.RulePrompt()
+	fields.Reason = p.StopReason
+	if p.StopHookActive != nil {
+		fields.StopHookActive = strconv.FormatBool(*p.StopHookActive)
+	}
 
 	return fields
 }

@@ -136,6 +136,7 @@ func evaluatePayloadHot(
 	getenv func(string) string,
 	eventID string,
 ) HotEvaluation {
+	fields = replyFields(ctx, payload, fields)
 	systemStr := payload.System.String()
 	eventName := payload.EventName()
 	ruleSet := rulesForConfig(cfg)
@@ -155,25 +156,18 @@ func evaluatePayloadHot(
 		getenv,
 		compactTraceJSON(normalizedJSON),
 	)
-	violations := staged.violations
-	blockingViolations := blockingMatches(violations)
-	auditOnlyViolations := auditOnlyMatches(violations)
-	canBlock := CanBlock(payload.System, eventName)
-	operations := providerHooks[payload.System]
-	if operations.CanBlock != nil {
-		canBlock = operations.CanBlock(eventName, fields, canBlock)
-	}
-
-	if len(blockingViolations) > 0 && !canBlock {
-		auditOnlyViolations = append(auditOnlyViolations, blockingViolations...)
-		blockingViolations = nil
-	}
+	blockingViolations, auditOnlyViolations, instruction := selectDecision(
+		payload,
+		fields,
+		staged.violations,
+		ruleSet,
+	)
 
 	contextText, mutationText, responseEffects := composeResponseEffects(
 		payload.System,
 		eventName,
 		staged.effects,
-		len(blockingViolations) > 0 && canBlock,
+		len(blockingViolations) > 0,
 	)
 	promptText := fields.Prompt
 
@@ -189,7 +183,11 @@ func evaluatePayloadHot(
 		MutationText:   mutationText,
 		PromptText:     promptText,
 	}
-	if len(blockingViolations) > 0 && canBlock {
+	if instruction != "" {
+		request.Decision = ResponseDecisionContinue
+		request.DiagnosticText = instruction
+	} else if len(blockingViolations) > 0 {
+		operations := providerHooks[payload.System]
 		request.Decision = ResponseDecisionBlock
 		request.DiagnosticText = rules.FormatViolations(blockingViolations)
 		request.Footer = cfg.BlockFooter()
@@ -227,7 +225,7 @@ func evaluatePayloadHot(
 }
 
 func temporalOutputsForResponse(request ResponseRequest) []TemporalResponseOutput {
-	if request.Decision == ResponseDecisionBlock {
+	if request.Decision != ResponseDecisionAllow {
 		return nil
 	}
 
@@ -503,7 +501,7 @@ func WriteDeferredFindings(ctx context.Context, event DeferredAuditEvent, sink a
 }
 
 func shouldWriteReceivedAudit(event DeferredAuditEvent) bool {
-	return event.Decision == ResponseDecisionBlock
+	return event.Decision != ResponseDecisionAllow
 }
 
 func auditReceivedFields(ctx context.Context, event DeferredAuditEvent, sink audit.Sink) {
@@ -546,24 +544,21 @@ func decisionAuditAttrs(event DeferredAuditEvent) []slog.Attr {
 
 func writeDecisionAudit(ctx context.Context, event DeferredAuditEvent, sink audit.Sink) {
 	base := decisionAuditAttrs(event)
-	if event.Decision == ResponseDecisionBlock {
+	if event.Decision != ResponseDecisionAllow {
+		message := "hook.blocked"
+		if event.Decision == ResponseDecisionContinue {
+			message = "hook.continue_requested"
+		}
+
 		attrs := audit.AttrsFromSlog(
 			append(
 				base,
-				slog.String("decision", "block"),
+				slog.String("decision", string(event.Decision)),
 				slog.Any("blocking_rules", matchRuleNames(event.BlockingViolations)),
 				slog.String("violation_message", event.DiagnosticText),
 			),
 		)
-		sink.Log(
-			ctx,
-			event.SystemString,
-			event.SessionID,
-			event.EventName,
-			"info",
-			"hook.blocked",
-			attrs,
-		)
+		sink.Log(ctx, event.SystemString, event.SessionID, event.EventName, "info", message, attrs)
 		writeResponseEffectAudit(ctx, event, sink)
 
 		return

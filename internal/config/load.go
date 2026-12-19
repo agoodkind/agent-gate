@@ -170,6 +170,12 @@ func (cfg *Config) compileRules(
 	strict bool,
 	record sectionRecorder,
 ) error {
+	expanded, err := expandRules(cfg.Rules, record)
+	if err != nil {
+		return err
+	}
+
+	cfg.Rules = expanded
 	declaredRules := len(cfg.Rules)
 	kept := cfg.Rules[:0]
 	// Use the first rule error rather than an earlier settings error when every

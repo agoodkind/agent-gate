@@ -7,6 +7,8 @@ import (
 	"os"
 )
 
+const assistantMessage = "assistant.message"
+
 func lastCopilotAssistantMessage(transcriptPath string) string {
 	file, err := os.Open(transcriptPath)
 	if err != nil {
@@ -54,7 +56,7 @@ func copilotAssistantMessageFromLine(line []byte) string {
 		return ""
 	}
 
-	if entry.Type == "assistant.message" {
+	if entry.Type == assistantMessage {
 		return cmp.Or(
 			entry.Data.Content,
 			entry.Data.Message,
@@ -67,7 +69,7 @@ func copilotAssistantMessageFromLine(line []byte) string {
 		return cmp.Or(entry.Content, entry.Message, entry.Text)
 	}
 
-	if entry.Payload.Role == "assistant" || entry.Payload.Type == "assistant.message" ||
+	if entry.Payload.Role == "assistant" || entry.Payload.Type == assistantMessage ||
 		entry.Payload.Type == "message" {
 		return cmp.Or(entry.Payload.Content, entry.Payload.Message, entry.Payload.Text)
 	}
