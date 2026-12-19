@@ -609,6 +609,16 @@ func TestJSONEntryUsesBase64ForBinaryValue(t *testing.T) {
 	}
 }
 
+func TestRunKVListRejectsOutOfRangeLimit(t *testing.T) {
+	t.Parallel()
+
+	for _, invalid := range []string{"-1", "2147483648", "9223372036854775807", "not-a-number"} {
+		if code := runKVList(nil, []string{"ns", "", invalid}, false); code != 2 {
+			t.Fatalf("runKVList limit=%q exit code = %d, want 2", invalid, code)
+		}
+	}
+}
+
 func TestRunQuerySeenAcceptsSharedAndIntakeFilters(t *testing.T) {
 	setupQueryEnvironment(t)
 
