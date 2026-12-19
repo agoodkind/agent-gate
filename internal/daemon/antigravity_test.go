@@ -11,7 +11,6 @@ import (
 	"goodkind.io/agent-gate/api/daemonpb"
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hook"
-	"goodkind.io/agent-gate/internal/regex"
 )
 
 func TestAntigravityToolIntake(t *testing.T) {
@@ -92,20 +91,33 @@ func TestAntigravityReplyCorrection(t *testing.T) {
 		return input
 	}
 
-	const pattern = `^Correct\.`
 	const advice = "Remove the acknowledgment."
-	rule := config.NewSimpleRule(
-		"no-empty-acknowledgment",
-		pattern,
-		regex.MustCompile(pattern),
-		nil,
-		[]string{"last_assistant_message"},
-		config.ActionBlock,
-		advice,
-	)
-	rule.AntigravityEvents = []string{"Stop"}
-	cfg := &config.Config{Rules: []config.Rule{rule}}
-	cfg.Messages.BlockFooter = "Report false positives to the user."
+	const policy = `
+[messages]
+block_footer = "Report false positives to the user."
+[[rules]]
+name = "no-empty-acknowledgment"
+antigravity_events = ["Stop"]
+action = "continue"
+message = "Rewrite the previous answer."
+violation_message = "Remove the acknowledgment."
+[[rules.conditions]]
+field_paths = ["reply_text"]
+pattern = '^Correct\.'
+[[rules.conditions]]
+field_paths = ["stop_hook_active"]
+pattern = '^false$'
+`
+	policyPath := filepath.Join(home, "config.toml")
+	if err := os.WriteFile(policyPath, []byte(policy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.LoadExisting(policyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	if errs := hook.ValidateConfig(cfg); len(errs) != 0 {
 		t.Fatal(errs)
 	}
@@ -141,8 +153,7 @@ func TestAntigravityReplyCorrection(t *testing.T) {
 		t.Fatalf("rewrite included conflicting block instructions: %q", reason)
 	}
 
-	if !strings.Contains(reason, rule.Name) || !strings.Contains(reason, advice) ||
-		!strings.Contains(strings.ToLower(reason), "rewrite") {
+	if reason != "Rewrite the previous answer.\n"+advice {
 		t.Fatalf("missing correction details in %q", reason)
 	}
 

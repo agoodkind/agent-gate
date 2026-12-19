@@ -457,6 +457,7 @@ func (s *Server) EvaluateHook(
 	defer s.releaseEvaluateSlot(snapshot)
 
 	ctx = hookEvaluationContext(ctx, snapshot)
+	ctx = hook.WithObservationStore(ctx, s.hotKV)
 	envFingerprint := req.GetEnvFingerprint()
 	evaluationInput, normalizationErr := prepareHookEvaluationInput(req)
 

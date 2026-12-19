@@ -77,7 +77,9 @@ type HookCachePerformance struct {
 type Condition struct {
 	ProviderSettings
 
-	ProviderCheck checks.Check `toml:"-" json:"-"`
+	ProviderCheck    checks.Check `toml:"-" json:"-"`
+	EventGuard       bool         `toml:"-"`
+	AuditOnGuardMiss bool         `toml:"-"`
 	// Kind selects the condition evaluator. Empty means "regex" for backward
 	// compatibility with existing configs.
 	Kind string `toml:"kind"`
@@ -378,6 +380,14 @@ func validateDiagnosticGroup(context string, group int, re *regex.Regexp) error 
 //     a) Conditions is non-empty and ALL conditions match, OR
 //     b) Conditions is empty and the single FieldPaths/Pattern matches.
 type Rule struct {
+	// On assigns additional events their own action and matching conditions.
+	On                  []EventAction `toml:"on,omitempty"`
+	ContinuationMessage string        `toml:"message,omitempty"`
+
+	// Linked actions share field validation with their parent at load time.
+	InheritsFieldsFrom string `toml:"-" json:"-"`
+	EventParent        string `toml:"-" json:"-"`
+
 	Name              string      `toml:"name"`
 	Description       string      `toml:"description"`
 	Events            []string    `toml:"events"`
@@ -414,13 +424,8 @@ type Rule struct {
 	FieldPaths []string `toml:"field_paths"`
 	Pattern    string   `toml:"pattern"`
 	NotPattern string   `toml:"not_pattern"`
-	// Action selects the rule's effect when it matches. Valid values are
-	// "block" (default) and "audit". The legacy "class" field is no longer
-	// accepted; its old "sync" maps to action="block" and "deferred" maps to
-	// action="audit". A rule with action="audit" never blocks; it logs to the
-	// audit layer. Note that the daemon may still emit a config-load WARN if
-	// a rule with action="block" subscribes to a (provider, event) pair that
-	// the protocol cannot block at; see internal/hook/capability.go.
+	// Action selects block, audit, inject, mutate or continue for the parent
+	// events. A rules.on entry supplies its own action for additional events.
 	Action string `toml:"action"`
 	// Output supplies the static content for inject and mutate actions. A
 	// matching exec condition may replace it with its complete stdout.
@@ -460,6 +465,8 @@ const (
 	// hooks that cannot block, the daemon emits a config-load WARN and
 	// effectively treats the rule as if it were action="audit".
 	ActionBlock = "block"
+	// ActionContinue asks the provider to continue with the configured message.
+	ActionContinue = "continue"
 	// ActionAudit logs the violation to the audit layer without blocking.
 	ActionAudit = "audit"
 	// ActionInject adds model-facing context through a provider's documented
@@ -506,38 +513,42 @@ func NewSimpleRule(
 	violationMessage string,
 ) Rule {
 	return Rule{
-		Name:              name,
-		Description:       "",
-		Pattern:           pattern,
-		NotPattern:        "",
-		Events:            events,
-		ClaudeEvents:      nil,
-		CursorEvents:      nil,
-		CodexEvents:       nil,
-		CopilotEvents:     nil,
-		AntigravityEvents: nil,
-		GeminiEvents:      nil,
-		DisableProviders:  nil,
-		AllEvents:         false,
-		Conditions:        nil,
-		Eval:              nil,
-		Intent:            "",
-		JudgeContext:      nil,
-		EvalInference:     nil,
-		FieldPaths:        fieldPaths,
-		Action:            action,
-		Output:            "",
-		OutputFile:        "",
-		ViolationMessage:  violationMessage,
-		DiagnosticGroup:   0,
-		DiagnosticFormat:  DiagnosticFormatDetailed,
-		RedactDiagnostics: false,
-		AuditOnly:         false,
-		DisableIfEnv:      nil,
-		compiled:          compiled,
-		compiledNot:       nil,
-		selectors:         CompileFieldSelectorSpecs(fieldPaths),
-		output:            "",
+		On:                  nil,
+		ContinuationMessage: "",
+		InheritsFieldsFrom:  "",
+		EventParent:         "",
+		Name:                name,
+		Description:         "",
+		Pattern:             pattern,
+		NotPattern:          "",
+		Events:              events,
+		ClaudeEvents:        nil,
+		CursorEvents:        nil,
+		CodexEvents:         nil,
+		CopilotEvents:       nil,
+		AntigravityEvents:   nil,
+		GeminiEvents:        nil,
+		DisableProviders:    nil,
+		AllEvents:           false,
+		Conditions:          nil,
+		Eval:                nil,
+		Intent:              "",
+		JudgeContext:        nil,
+		EvalInference:       nil,
+		FieldPaths:          fieldPaths,
+		Action:              action,
+		Output:              "",
+		OutputFile:          "",
+		ViolationMessage:    violationMessage,
+		DiagnosticGroup:     0,
+		DiagnosticFormat:    DiagnosticFormatDetailed,
+		RedactDiagnostics:   false,
+		AuditOnly:           false,
+		DisableIfEnv:        nil,
+		compiled:            compiled,
+		compiledNot:         nil,
+		selectors:           CompileFieldSelectorSpecs(fieldPaths),
+		output:              "",
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 
 	"goodkind.io/agent-gate/internal/hook/adapter"
+	"goodkind.io/agent-gate/internal/rules"
 )
 
 // Hooks adapts Antigravity events for rule evaluation.
@@ -15,10 +16,22 @@ var Hooks = newHooks()
 
 func newHooks() adapter.Hooks {
 	var hooks adapter.Hooks
+	reply := adapter.DecisionReply(
+		"continue",
+		func(fields rules.FieldSet) string {
+			if fields.Reason != normalStop || fields.Error != "" {
+				return ""
+			}
+
+			return fields.LastAssistantMessage
+		},
+	)
+	hooks.Reply = map[string]adapter.Reply{
+		"Stop": reply,
+	}
 	hooks.Normalize = normalize
 	hooks.UserPrompt = userPrompt
 	hooks.CanBlock = canBlock
-	hooks.Footer = footer
 	hooks.ValidMutation = map[string]func(json.RawMessage) bool{
 		"tool_input": validToolInput,
 	}

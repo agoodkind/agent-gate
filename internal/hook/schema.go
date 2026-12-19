@@ -134,6 +134,7 @@ func init() {
 	copilotSchema = buildCopilotSchema()
 	antigravitySchema = buildAntigravitySchema()
 	geminiSchema = buildGeminiSchema()
+	registerReplyFields()
 	responseSchema = map[string]EventSchema{
 		ResponseEvent: makeSchema([]string{
 			schemaHookEventName,
@@ -237,7 +238,8 @@ func buildCopilotSchema() map[string]EventSchema {
 	toolEvent := combinePaths(envelope, toolInputPaths, []string{schemaToolName, schemaToolUseID})
 
 	return map[string]EventSchema{
-		"sessionStart":             makeSchema(envelope),
+		"sessionStart": makeSchema(envelope),
+
 		"subagentStart":            makeSchema(envelope),
 		"preToolUse":               makeSchema(toolEvent),
 		"postToolUse":              makeSchema(toolEvent, "tool_output", "tool_response"),
@@ -554,6 +556,17 @@ func buildGeminiSchema() map[GeminiEvent]EventSchema {
 // ValidPaths returns the EventSchema for the given system ("claude"/"cursor")
 // and event name. Returns nil if the system or event is unknown.
 func ValidPaths(system, eventName string) EventSchema {
+	if fields := replySchemas[capabilityKey{
+		system: SystemFromString(system),
+		event:  eventName,
+	}]; fields != nil {
+		return fields
+	}
+
+	return eventSchema(system, eventName)
+}
+
+func eventSchema(system, eventName string) EventSchema {
 	switch schemaSystem(system) {
 	case schemaSystemCursor:
 		return cursorSchema[CursorEvent(eventName)]
@@ -579,6 +592,8 @@ func ValidPaths(system, eventName string) EventSchema {
 func ValidateConfig(cfg *config.Config) []error {
 	var errs []error
 
+	shared := inheritedEvents(cfg.Rules)
+
 	seenRuleNames := make(map[string]bool, len(cfg.Rules))
 	for i := range cfg.Rules {
 		ruleName := cfg.Rules[i].Name
@@ -588,13 +603,14 @@ func ValidateConfig(cfg *config.Config) []error {
 			seenRuleNames[ruleName] = true
 		}
 
-		errs = append(errs, validateRuleConfig(&cfg.Rules[i])...)
+		errs = append(errs, validateRuleConfig(&cfg.Rules[i], shared)...)
+		errs = append(errs, validateContinuation(&cfg.Rules[i])...)
 	}
 
 	return errs
 }
 
-func validateRuleConfig(r *config.Rule) []error {
+func validateRuleConfig(r *config.Rule, shared map[string][]schemaEventPair) []error {
 	errs := validateConditionKinds(r)
 	for _, event := range r.AntigravityEvents {
 		if antigravitySchema[event] == nil {
@@ -613,6 +629,17 @@ func validateRuleConfig(r *config.Rule) []error {
 	}
 
 	applicable := applicableEventPairs(r)
+	if inherited := shared[r.Name]; len(inherited) > 0 {
+		for i := range r.Conditions {
+			if r.Conditions[i].EventGuard {
+				for _, path := range r.Conditions[i].FieldPaths {
+					errs = append(errs, validateFieldPathForRule(r, path, applicable)...)
+				}
+			}
+		}
+
+		applicable = inherited
+	}
 
 	for _, fieldPath := range allPaths {
 		errs = append(errs, validateFieldPathForRule(r, fieldPath, applicable)...)

@@ -4,6 +4,7 @@ package adapter
 import (
 	"encoding/json"
 
+	"goodkind.io/agent-gate/internal/hotkv"
 	"goodkind.io/agent-gate/internal/rules"
 )
 
@@ -14,9 +15,18 @@ type Event interface {
 	CWD() string
 }
 
+// Reply extracts the final answer and encodes a continuation request.
+type Reply struct {
+	Text   func(rules.FieldSet) string
+	Render func(string) []byte
+}
+
 // Hooks defines how a provider adapts events and responses.
 // An omitted operation preserves the shared behavior.
 type Hooks struct {
+	Reply         map[string]Reply
+	Deny          map[string]func(string) []byte
+	Observe       func(*hotkv.Store, rules.FieldSet) rules.FieldSet
 	Decode        func([]byte) (Event, error)
 	UserPrompt    func(PromptEvent) string
 	Normalize     func(raw []byte, event string, argv []string) ([]byte, error)

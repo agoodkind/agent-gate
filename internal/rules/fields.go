@@ -11,6 +11,7 @@ import (
 
 // FieldSet is the closed collection of values rule selectors can inspect.
 type FieldSet struct {
+	ReplyText            string
 	HookEventName        string
 	SessionID            string
 	ConversationID       string
@@ -223,6 +224,7 @@ var fieldStringAccessors = map[config.FieldSelector]func(FieldSet) string{
 	config.FieldTaskDescription:           func(f FieldSet) string { return f.TaskDescription },
 	config.FieldTeammateName:              func(f FieldSet) string { return f.TeammateName },
 	config.FieldTeamName:                  func(f FieldSet) string { return f.TeamName },
+	config.FieldReplyText:                 func(f FieldSet) string { return f.ReplyText },
 	config.FieldStopHookActive:            func(f FieldSet) string { return f.StopHookActive },
 	config.FieldAgentTranscriptPath:       func(f FieldSet) string { return f.AgentTranscriptPath },
 	config.FieldOriginalRequestName:       func(f FieldSet) string { return f.OriginalRequestName },

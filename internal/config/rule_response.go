@@ -24,26 +24,42 @@ func (r *Rule) OutputText() string {
 	return r.output
 }
 
+var errUnknownAction = errors.New("unknown action")
+
 // normalizeRuleAction validates the Action field and derives AuditOnly from
 // it. The action field replaces the legacy class field; the previous "sync"
 // maps to ActionBlock and "deferred" maps to ActionAudit. AuditOnly is no
 // longer a TOML-readable field; it is set here from Action.
-func normalizeRuleAction(r *Rule) error {
-	if r.Action == "" {
-		r.Action = ActionBlock
+func normalizeRuleAction(rule *Rule) error {
+	if rule.Action == "" {
+		rule.Action = ActionBlock
 	}
 
-	switch r.Action {
+	if rule.Action != ActionContinue && rule.ContinuationMessage != "" {
+		return errUnexpectedMessage
+	}
+
+	switch rule.Action {
+	case ActionContinue:
+		if strings.TrimSpace(rule.ContinuationMessage) == "" {
+			return errMissingMessage
+		}
+
+		rule.AuditOnly = false
 	case ActionBlock:
-		r.AuditOnly = false
+		rule.AuditOnly = false
 	case ActionAudit:
-		r.AuditOnly = true
+		rule.AuditOnly = true
 	case ActionInject, ActionMutate:
-		r.AuditOnly = false
+		rule.AuditOnly = false
 	default:
+		slog.Warn("unknown rule action", "rule", rule.Name, "action", rule.Action)
+
 		return fmt.Errorf(
-			"unknown action %q (expected %q, %q, %q, or %q)",
-			r.Action,
+			"%w %q (expected %q, %q, %q, %q, or %q)",
+			errUnknownAction,
+			rule.Action,
+			ActionContinue,
 			ActionBlock,
 			ActionAudit,
 			ActionInject,

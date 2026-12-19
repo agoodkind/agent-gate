@@ -76,6 +76,12 @@ func WarnCapabilityDowngrades(
 
 func unsupportedRuleEffect(rule *config.Rule, pair ruleSubscription) (string, string, bool) {
 	switch rule.Action {
+	case config.ActionContinue:
+		if supportsContinuation(pair.system, pair.event) {
+			return "", config.ActionContinue, false
+		}
+
+		return "audit", "unsupported", true
 	case config.ActionBlock:
 		capability := LookupCapability(pair.system, pair.event)
 		if capability == CapabilityBlock || capability == CapabilitySubstitute {

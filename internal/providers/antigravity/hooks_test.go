@@ -1,6 +1,7 @@
 package antigravity_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
@@ -32,16 +33,17 @@ func TestStopCorrection(t *testing.T) {
 		t.Fatal("Antigravity allowed a correction after an error")
 	}
 
-	var violation rules.Violation
-	violation.FieldPath = "last_assistant_message"
-	violations := []rules.Violation{violation}
-	const want = "Rewrite the complete previous reply to correct these violations. " +
-		"Return only the corrected reply. Do not mention the violation or repeat any tool calls."
-	if got := hooks.Footer("Stop", "default", violations); got != want {
-		t.Fatalf("Stop returned footer %q, want %q", got, want)
+	fields.Error = ""
+	fields.LastAssistantMessage = "Original text."
+	if text := hooks.Reply["Stop"].Text(fields); text != fields.LastAssistantMessage {
+		t.Fatalf("reply = %q", text)
 	}
 
-	if got := hooks.Footer("PreInvocation", "default", violations); got != "default" {
-		t.Fatalf("PreInvocation replaced the default footer with %q", got)
+	reason := "Use the configured feedback."
+	if got := string(hooks.Reply["Stop"].Render(reason)); !bytes.Contains(
+		[]byte(got),
+		[]byte(reason),
+	) {
+		t.Fatalf("response = %s", got)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"goodkind.io/agent-gate/internal/hook/adapter"
+	"goodkind.io/agent-gate/internal/rules"
 )
 
 // Hooks normalizes Copilot events and validates changes to tool output.
@@ -17,6 +18,22 @@ var Hooks = newHooks()
 
 func newHooks() adapter.Hooks {
 	var hooks adapter.Hooks
+	reply := adapter.DecisionReply(
+		"block",
+		func(fields rules.FieldSet) string {
+			if fields.Reason != "" && fields.Reason != "end_turn" {
+				return ""
+			}
+
+			return fields.LastAssistantMessage
+		},
+	)
+	hooks.Reply = map[string]adapter.Reply{
+		"Stop":         reply,
+		"agentStop":    reply,
+		"SubagentStop": reply,
+		"subagentStop": reply,
+	}
 	hooks.Decode = adapter.JSONDecoder(complete)
 	hooks.Normalize = normalize
 	hooks.UserPrompt = userPrompt
@@ -65,6 +82,7 @@ func normalize(raw []byte, _ string, argv []string) ([]byte, error) {
 
 	copyField(payload, "sessionId", "session_id")
 	copyField(payload, "transcriptPath", "transcript_path")
+	copyField(payload, "stopReason", "stop_reason")
 	copyField(payload, "toolName", "tool_name")
 	copyField(payload, "toolUseId", "tool_use_id")
 	copyField(payload, "toolInput", "tool_input")
@@ -74,6 +92,7 @@ func normalize(raw []byte, _ string, argv []string) ([]byte, error) {
 	copyField(payload, "toolResult", "tool_response")
 	copyField(payload, "assistantMessage", "assistant_message")
 	copyField(payload, "lastAssistantMessage", "last_assistant_message")
+	normalizeReply(payload)
 	normalized, err := json.Marshal(payload)
 	if err != nil {
 		slog.Warn("encode normalized Copilot payload failed", "err", err)

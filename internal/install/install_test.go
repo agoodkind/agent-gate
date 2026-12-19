@@ -624,6 +624,8 @@ func TestInstallCopilotHooksRegistersResponseEventsWithHints(t *testing.T) {
 	for _, eventName := range []string{
 		"sessionStart",
 		"subagentStart",
+		"agentStop",
+		"subagentStop",
 		"userPromptTransformed",
 		"preToolUse",
 		"postToolUse",
