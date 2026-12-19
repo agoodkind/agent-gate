@@ -138,6 +138,7 @@ func printVersion(writer io.Writer) {
 }
 
 func main() {
+	slog.Debug("agent-gate invocation", "commit", gkversion.Commit)
 	os.Exit(entry.Run(runCLIWithHook, runHook, recoveryTokenAvailable))
 }
 
