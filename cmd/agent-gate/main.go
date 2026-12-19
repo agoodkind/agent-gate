@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -951,9 +952,13 @@ func runKVList(client *daemon.Client, args []string, jsonOut bool) int {
 		prefix = args[1]
 	}
 	if len(args) >= 3 {
-		parsed, err := parseKVInt64(args[2], "limit")
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "agent-gate kv list: %v\n", err)
+		parsed, err := strconv.ParseInt(args[2], 10, 32)
+		if err != nil || parsed < 0 || parsed > math.MaxInt32 {
+			fmt.Fprintf(
+				os.Stderr,
+				"agent-gate kv list: limit must be an integer between 0 and %d\n",
+				math.MaxInt32,
+			)
 			return 2
 		}
 		limit = int(parsed)
