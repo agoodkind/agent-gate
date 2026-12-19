@@ -2,6 +2,7 @@ package rules_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"testing/synctest"
@@ -44,7 +45,8 @@ git_remote.name = "source"
 git_remote.pattern = '^https://example[.]org/([A-Za-z]+)$'
 git_remote.fold_case = true
 git_remote.exempt_key = "custom.exempt"
-git_remote.prepare = ["resolve","{{item}}"]
+prepare = ["resolve","{{item}}"]
+cache_key = "item"
 cache_ttl_ms = 3600000
 stdout_json_field = "restricted"
 stdout_json_equals = "true"
@@ -109,4 +111,72 @@ on_error = "open"
 	check(2, 8)
 	<-time.After(time.Millisecond)
 	check(2, 10)
+}
+
+const itemRule = `
+[[rules]]
+name = "first"
+events = ["PreToolUse"]
+action = "block"
+violation_message = "restricted"
+[[rules.conditions]]
+kind = "exec"
+for_each = "base_cwd"
+cache_key = "item"
+cache_ttl_ms = 3600000
+`
+
+func TestItemCacheSharesCommandsAcrossRules(t *testing.T) {
+	const query = itemRule + `command = ["query", "{{item}}"]
+block_on = "zero"`
+	first := loadExecRule(t, query)
+	second := loadExecRule(t, query)
+	second.Name = "second"
+	changed := loadExecRule(
+		t,
+		itemRule+`command = ["inspect", "{{item}}"]
+block_on = "zero"`,
+	)
+	runner := newCountingRunner(execconcern.RunResult{ExitCode: 0, Stdout: ""}, nil)
+	ctx := rules.WithExecRuntime(t.Context(), rules.NewExecRuntime(runner, nil))
+	fields := testFields(map[string]any{"cwd": t.TempDir()})
+
+	check := func(rule config.Rule, calls int) {
+		t.Helper()
+		got := rules.EvaluateAll(ctx, "claude", "PreToolUse", fields, []config.Rule{rule}, nil)
+		if len(got) != 1 || runner.Calls() != calls {
+			t.Fatalf("matches = %d, calls = %d, want 1 and %d", len(got), runner.Calls(), calls)
+		}
+	}
+	check(first, 1)
+	check(second, 1)
+	check(changed, 2)
+}
+
+func TestItemCacheReusesNativeFileResult(t *testing.T) {
+	rule := loadExecRule(
+		t,
+		itemRule+`
+native = "project_file"
+require_any = ["rules"]
+pattern = "^deploy:"
+max_bytes = 1024
+`,
+	)
+	root := t.TempDir()
+	fields := testFields(map[string]any{"cwd": root})
+	ctx := rules.WithExecRuntime(t.Context(), rules.NewExecRuntime(nil, nil))
+	check := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, "rules"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		got := rules.EvaluateAll(ctx, "claude", "PreToolUse", fields, []config.Rule{rule}, nil)
+		if len(got) != 1 {
+			t.Fatalf("expected the initial match for %q, got %d matches", content, len(got))
+		}
+	}
+	check("deploy: prepare")
+	check("build: prepare")
 }

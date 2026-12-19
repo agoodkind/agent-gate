@@ -149,6 +149,7 @@ type Condition struct {
 	Native           string   `toml:"native"`
 	InlineFlag       string   `toml:"inline_flag"`
 	Command          []string `toml:"command"`
+	Prepare          []string `toml:"prepare"`
 	TimeoutMs        int      `toml:"timeout_ms"`
 	RetryCount       int      `toml:"retry_count"`
 	CacheKey         string   `toml:"cache_key"`

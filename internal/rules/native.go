@@ -13,7 +13,7 @@ import (
 
 var errNativePredicate = errors.New("unknown native predicate")
 
-func (r *ExecRuntime) runNativeTargets(
+func (r *ExecRuntime) runItemTargets(
 	ctx context.Context,
 	fields FieldSet,
 	rule *config.Rule,
@@ -23,13 +23,12 @@ func (r *ExecRuntime) runNativeTargets(
 	defer cancel()
 
 	if condition.Native == config.NativeScriptPattern {
-		return r.runNativePredicate(
-			ctx,
-			rule.Name,
-			condition,
-			fields.BaseCWD(),
-			fields.CommandValue(),
-		)
+		run := r.runNativePredicate
+		if condition.CacheKey == config.CacheKeyItem {
+			run = r.itemVerdict
+		}
+
+		return run(ctx, rule.Name, condition, fields.BaseCWD(), fields.CommandValue())
 	}
 
 	items := r.forEachItems(fields, condition)

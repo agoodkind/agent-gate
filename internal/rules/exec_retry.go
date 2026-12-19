@@ -23,8 +23,8 @@ func (r *ExecRuntime) runExpandedCommandWithRetry(
 	stdin []byte,
 	env []string,
 ) execconcern.Verdict {
-	if c.GitRemote != nil {
-		return r.remoteVerdict(ctx, ruleName, c, command[0])
+	if c.CacheKey == config.CacheKeyItem {
+		return r.itemVerdict(ctx, ruleName, c, command[0], "")
 	}
 
 	if c.Native != "" {
