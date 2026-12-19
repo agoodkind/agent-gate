@@ -189,10 +189,7 @@ func compileConditionFields(
 		return err
 	}
 
-	if err := cfg.compileProviderCheck(condition); err != nil {
-		return fmt.Errorf("rule %q condition %d: %w", ruleName, index, err)
-	}
-
+	condition.ProviderCheck = providerChecks[condition.Native]
 	if err := compileExecConfig(ruleName, index, condition, cfg); err != nil {
 		return err
 	}

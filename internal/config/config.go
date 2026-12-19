@@ -75,8 +75,6 @@ type HookCachePerformance struct {
 // Condition is one clause in a multi-condition rule.
 // All conditions in a rule must match for the rule to fire (AND semantics).
 type Condition struct {
-	ProviderSettings
-
 	ProviderCheck    checks.Check `toml:"-" json:"-"`
 	EventGuard       bool         `toml:"-"`
 	AuditOnGuardMiss bool         `toml:"-"`
@@ -561,8 +559,7 @@ type TelemetryConfig struct {
 
 // Config is the top-level configuration structure.
 type Config struct {
-	NativeValidatorsOnly bool `toml:"native_validators_only"`
-	providers            *providerFactories
+	NativeValidatorsOnly bool            `toml:"native_validators_only"`
 	Log                  Log             `toml:"log"`
 	Audit                Audit           `toml:"audit"`
 	Performance          Performance     `toml:"performance"`
