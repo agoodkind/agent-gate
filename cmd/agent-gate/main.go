@@ -21,7 +21,7 @@ import (
 	"goodkind.io/agent-gate/internal/auditstorage"
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/daemon"
-	"goodkind.io/agent-gate/internal/deployment"
+	"goodkind.io/agent-gate/internal/entry"
 	"goodkind.io/agent-gate/internal/evaluation"
 	"goodkind.io/agent-gate/internal/hook"
 	"goodkind.io/agent-gate/internal/intake"
@@ -54,7 +54,6 @@ const (
 	commandCopilotHook  commandName = "copilot-hook"
 	commandCodexHook    commandName = "codex-hook"
 	commandDaemon       commandName = "daemon"
-	commandDeploy       commandName = "deploy"
 	commandExport       commandName = "export"
 	commandGeminiHook   commandName = "gemini-hook"
 	commandInstall      commandName = "install"
@@ -139,19 +138,7 @@ func printVersion(writer io.Writer) {
 }
 
 func main() {
-	slog.New(slog.NewJSONHandler(io.Discard, nil)).Info(
-		"agent-gate invocation",
-		"argc",
-		len(os.Args),
-	)
-	// Hook panics are recovered in runHook so availability failures do not block.
-	defer func() {
-		if r := recover(); r != nil {
-			fmt.Fprintf(os.Stderr, "agent-gate: panic: %v\n", r)
-			os.Exit(2)
-		}
-	}()
-	os.Exit(runCLIWithHook(os.Args[1:], os.Stdout, os.Stderr, runHook))
+	os.Exit(entry.Run(runCLIWithHook, runHook, recoveryTokenAvailable))
 }
 
 func runCLIWithHook(
@@ -168,8 +155,6 @@ func runCLIWithHook(
 	case "--help", "-h", "help":
 		writeUsage(stdout)
 		return 0
-	case commandDeploy:
-		return deployment.Run(args[1:], stderr, recoveryTokenAvailable(os.Getenv))
 	case commandDaemon:
 		if len(args) > 1 {
 			switch daemonCommandName(args[1]) {
