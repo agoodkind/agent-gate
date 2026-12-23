@@ -21,7 +21,7 @@ require (
 	golang.org/x/sys v0.51.0
 	goodkind.io/clyde v0.0.0-20261210054600-ca4a94aa50c9
 	goodkind.io/gklog v0.5.1
-	goodkind.io/gksyntax v0.1.1-0.20261223194153-8132cea9ca22
+	goodkind.io/gksyntax v0.1.1-0.20261223205946-fff391bf1642
 	goodkind.io/go-makefile v0.1.1
 	goodkind.io/lm-semantic-search v0.0.0-20261210092845-bd3059c2a308
 	google.golang.org/grpc v1.86.0
