@@ -21,7 +21,7 @@ require (
 	golang.org/x/sys v0.51.0
 	goodkind.io/clyde v0.0.0-20261210054600-ca4a94aa50c9
 	goodkind.io/gklog v0.5.1
-	goodkind.io/gksyntax v0.1.1-0.20261028154122-2b63552ac7fe
+	goodkind.io/gksyntax v0.1.1-0.20261223033233-235defb88eec
 	goodkind.io/go-makefile v0.1.1
 	goodkind.io/lm-semantic-search v0.0.0-20261210092845-bd3059c2a308
 	google.golang.org/grpc v1.86.0
@@ -99,7 +99,7 @@ require (
 	github.com/tree-sitter-grammars/tree-sitter-objc v1.2.1-0.20250131075517-181a81b8f23a // indirect
 	github.com/tree-sitter/tree-sitter-bash v0.25.1 // indirect
 	github.com/tree-sitter/tree-sitter-c v0.24.2 // indirect
-	github.com/tree-sitter/tree-sitter-c-sharp v0.24.0 // indirect
+	github.com/tree-sitter/tree-sitter-c-sharp v0.25.0 // indirect
 	github.com/tree-sitter/tree-sitter-cpp v0.23.4 // indirect
 	github.com/tree-sitter/tree-sitter-css v0.25.0 // indirect
 	github.com/tree-sitter/tree-sitter-go v0.25.0 // indirect
@@ -111,7 +111,7 @@ require (
 	github.com/tree-sitter/tree-sitter-python v0.25.0 // indirect
 	github.com/tree-sitter/tree-sitter-ruby v0.23.1 // indirect
 	github.com/tree-sitter/tree-sitter-rust v0.24.2 // indirect
-	github.com/tree-sitter/tree-sitter-scala v0.26.14 // indirect
+	github.com/tree-sitter/tree-sitter-scala v0.26.15 // indirect
 	github.com/tree-sitter/tree-sitter-typescript v0.23.2 // indirect
 	github.com/xanzy/ssh-agent v0.3.3 // indirect
 	github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78 // indirect

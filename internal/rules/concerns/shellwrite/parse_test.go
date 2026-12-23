@@ -94,6 +94,20 @@ func TestExtractWriteTargets_SedInPlaceWithSuffix(t *testing.T) {
 	}
 }
 
+func TestExtractWriteTargets_SedInPlaceWithEmptySuffix(t *testing.T) {
+	targets := shellwriteconcern.ExtractWriteTargets(
+		`sed -i '' "s/,RUST_MIN_STACK='8388608'//" /tmp/run.py`,
+		"/cwd",
+	)
+	if len(targets) != 1 {
+		t.Fatalf("expected 1 target, got %d: %#v", len(targets), targets)
+	}
+
+	if targets[0].Path != "/tmp/run.py" {
+		t.Errorf("Path = %q, want /tmp/run.py", targets[0].Path)
+	}
+}
+
 func TestExtractWriteTargets_SedNoInPlace(t *testing.T) {
 	targets := shellwriteconcern.ExtractWriteTargets("sed 's/a/b/' /tmp/file", "/cwd")
 	if len(targets) != 0 {
