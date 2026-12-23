@@ -166,6 +166,8 @@ func mergeJSONHooks(
 
 			if preserve {
 				preservedGroups = append(preservedGroups, preservedGroup)
+			} else if err := keepManagedGroupSettings(managedHooks[eventName], group); err != nil {
+				return nil, err
 			}
 		}
 
@@ -191,6 +193,103 @@ func mergeJSONHooks(
 	}
 
 	return json.RawMessage(output), nil
+}
+
+// keepManagedGroupSettings adds the settings of an installed Agent Gate group
+// to the template with the same matcher. The template replaces every setting
+// that it contains, and any other setting stays, such as a timeout.
+func keepManagedGroupSettings(templates []json.RawMessage, installed json.RawMessage) error {
+	matcher, err := hookGroupMatcher(installed)
+	if err != nil {
+		return err
+	}
+
+	for index, template := range templates {
+		templateMatcher, err := hookGroupMatcher(template)
+		if err != nil {
+			return err
+		}
+
+		if templateMatcher != matcher {
+			continue
+		}
+
+		templates[index], err = overlayJSON(installed, template)
+
+		return err
+	}
+
+	return nil
+}
+
+func hookGroupMatcher(group json.RawMessage) (string, error) {
+	var fields struct {
+		Matcher string `json:"matcher"`
+	}
+	if err := json.Unmarshal(group, &fields); err != nil {
+		return "", logInstallError(
+			"parse JSON hook matcher failed",
+			fmt.Errorf("parse hook matcher: %w", err),
+		)
+	}
+
+	return fields.Matcher, nil
+}
+
+// overlayJSON returns base with every value of overlay applied. Objects merge
+// by key, arrays of equal length merge by position, and any other value of
+// overlay replaces the value of base.
+func overlayJSON(base json.RawMessage, overlay json.RawMessage) (json.RawMessage, error) {
+	var baseObject, overlayObject map[string]json.RawMessage
+	if json.Unmarshal(base, &baseObject) == nil &&
+		json.Unmarshal(overlay, &overlayObject) == nil &&
+		baseObject != nil && overlayObject != nil {
+		for key, value := range overlayObject {
+			merged := value
+			if current, found := baseObject[key]; found {
+				var err error
+				if merged, err = overlayJSON(current, value); err != nil {
+					return nil, err
+				}
+			}
+
+			baseObject[key] = merged
+		}
+
+		return marshalOverlay(baseObject)
+	}
+
+	var baseArray, overlayArray []json.RawMessage
+	if json.Unmarshal(base, &baseArray) == nil &&
+		json.Unmarshal(overlay, &overlayArray) == nil &&
+		len(baseArray) == len(overlayArray) {
+		for index, value := range overlayArray {
+			merged, err := overlayJSON(baseArray[index], value)
+			if err != nil {
+				return nil, err
+			}
+
+			baseArray[index] = merged
+		}
+
+		return marshalOverlay(baseArray)
+	}
+
+	return overlay, nil
+}
+
+func marshalOverlay[Value map[string]json.RawMessage | []json.RawMessage](
+	value Value,
+) (json.RawMessage, error) {
+	output, err := json.Marshal(value)
+	if err != nil {
+		return nil, logInstallError(
+			"marshal updated JSON hook failed",
+			fmt.Errorf("marshal updated hook: %w", err),
+		)
+	}
+
+	return output, nil
 }
 
 func removeAgentGateCommands(group json.RawMessage) (json.RawMessage, bool, error) {
@@ -272,6 +371,10 @@ func isAgentGateCommandObject(commandObject map[string]json.RawMessage) bool {
 		return false
 	}
 
+	return isAgentGateCommand(command)
+}
+
+func isAgentGateCommand(command string) bool {
 	trimmedCommand := strings.TrimSpace(command)
 	if trimmedCommand == agentGateBinaryName {
 		return true

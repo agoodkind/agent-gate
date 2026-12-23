@@ -356,7 +356,12 @@ func prepareHookRemoval(provider Provider, targetPath string) ([]byte, bool, err
 			return nil, false, err
 		}
 
-		return []byte(removeCodexManagedBlock(string(content))), true, nil
+		cleaned, err := removeCodexHooks(string(content))
+		if err != nil {
+			return nil, false, fmt.Errorf("remove hooks from %s: %w", targetPath, err)
+		}
+
+		return []byte(cleaned), true, nil
 	}
 
 	var target map[string]json.RawMessage
@@ -463,8 +468,29 @@ func prepareCodexHooks(templatesDir string, binPath string, targetPath string) (
 		)
 	}
 
-	contentWithoutBlock := removeCodexManagedBlock(existingContent)
-	contentWithFeature := ensureCodexHooksFeature(contentWithoutBlock)
+	current, err := codexHooksCurrent(existingContent, renderedTemplate)
+	if err != nil {
+		return nil, logInstallError(
+			"read Codex hooks failed",
+			fmt.Errorf("read hooks from %s: %w", targetPath, err),
+			slog.String("path", targetPath),
+		)
+	}
+
+	if current {
+		return []byte(ensureCodexHooksFeature(existingContent)), nil
+	}
+
+	contentWithoutHooks, err := removeCodexHooks(existingContent)
+	if err != nil {
+		return nil, logInstallError(
+			"replace Codex hooks failed",
+			fmt.Errorf("replace hooks in %s: %w", targetPath, err),
+			slog.String("path", targetPath),
+		)
+	}
+
+	contentWithFeature := ensureCodexHooksFeature(contentWithoutHooks)
 	output := strings.TrimRight(contentWithFeature, "\n")
 	if output != "" {
 		output += "\n"
@@ -504,29 +530,6 @@ func validateCodexManagedBlock(content string) error {
 	}
 
 	return nil
-}
-
-func removeCodexManagedBlock(content string) string {
-	lines := splitLines(content)
-	var output []string
-	skipping := false
-
-	for _, line := range lines {
-		switch line {
-		case codexManagedBlockStart:
-			skipping = true
-			continue
-		case codexManagedBlockEnd:
-			skipping = false
-			continue
-		}
-
-		if !skipping {
-			output = append(output, line)
-		}
-	}
-
-	return joinLines(output)
 }
 
 func ensureCodexHooksFeature(content string) string {

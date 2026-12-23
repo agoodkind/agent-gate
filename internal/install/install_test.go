@@ -1266,3 +1266,145 @@ func assertFileMode(t *testing.T, path string, want os.FileMode) {
 		t.Fatalf("%s mode = %#o, want %#o", path, got, want)
 	}
 }
+
+func installHooksOver(t *testing.T, provider Provider, path string, initial string) (
+	string,
+	string,
+) {
+	t.Helper()
+	binPath := writeExecutable(t, filepath.Join(t.TempDir(), "agent-gate"))
+	homeDir := t.TempDir()
+	configPath := filepath.Join(homeDir, path)
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+
+	initial = strings.ReplaceAll(initial, "BIN", binPath)
+	if err := os.WriteFile(configPath, []byte(initial), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	options := DefaultHooksOptions(binPath)
+	options.HomeDir = homeDir
+	options.Providers = []Provider{provider}
+	if err := installHooks(options); err != nil {
+		t.Fatalf("installHooks: %v", err)
+	}
+
+	content, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+
+	return initial, string(content)
+}
+
+// Codex saves hook approvals inside the managed block and leaves the hooks that
+// follow them after the end marker.
+const codexApprovals = `[hooks.state]
+
+[hooks.state."/home/u/.codex/config.toml:stop:0:0"]
+trusted_hash = "sha256:other-tool"
+`
+
+func codexHook(event string, matcher string, command string) string {
+	group := "[[hooks." + event + "]]\n"
+	if matcher != "" {
+		group += "matcher = \"" + matcher + "\"\n"
+	}
+
+	return group + "\n[[hooks." + event + ".hooks]]\ntype = \"command\"\ncommand = \"" +
+		command + "\"\n\n"
+}
+
+func TestInstallHooksKeepsCurrentCodexFileWithApprovals(t *testing.T) {
+	const command = "BIN managed-hook codex"
+	content := "[features]\nhooks = true\n\n" + codexHook("Stop", "", "other-tool") +
+		codexManagedBlockStart + "\n" +
+		codexHook("SessionStart", "startup|resume|clear", command)
+
+	for _, event := range []string{
+		"SubagentStart",
+		"PreToolUse",
+		"PermissionRequest",
+		"PostToolUse",
+	} {
+		content += codexHook(event, ".*", command)
+	}
+
+	for _, event := range []string{"PreCompact", "PostCompact", "UserPromptSubmit"} {
+		content += codexHook(event, "", command)
+	}
+
+	content += codexApprovals + codexManagedBlockEnd + "\n\n" +
+		codexHook("SubagentStop", "", command) + codexHook("Stop", "", command)
+
+	content = strings.TrimSpace(content) + "\n"
+	initial, got := installHooksOver(t, ProviderCodex, ".codex/config.toml", content)
+	if got != initial {
+		t.Fatalf("setup changed a current Codex file:\n%s", got)
+	}
+}
+
+func TestInstallHooksReplacesStaleCodexHooksAndKeepsApprovals(t *testing.T) {
+	initial := "[features]\nhooks = true\n\n" + codexHook("Stop", "", "other-tool") +
+		codexManagedBlockStart + "\n" + codexHook(
+		"SessionStart",
+		"startup",
+		"/old/agent-gate managed-hook codex",
+	) +
+		codexApprovals + codexManagedBlockEnd + "\n\n" +
+		codexHook("Stop", "", "/old/agent-gate managed-hook codex") + "[projects]\nkeep = true\n"
+
+	_, got := installHooksOver(t, ProviderCodex, ".codex/config.toml", initial)
+
+	for text, want := range map[string]int{
+		"/old/agent-gate":         0,
+		"[[hooks.Stop]]":          2,
+		"[[hooks.SubagentStop]]":  1,
+		`command = "other-tool"`:  1,
+		codexApprovals:            1,
+		"[projects]\nkeep = true": 1,
+		codexManagedBlockStart:    1,
+		codexManagedBlockEnd:      1,
+	} {
+		if count := strings.Count(got, text); count != want {
+			t.Errorf("count of %q = %d, want %d", text, count, want)
+		}
+	}
+
+	if t.Failed() {
+		t.Log(got)
+	}
+}
+
+func TestInstallHooksKeepsTimeoutOnManagedJSONHook(t *testing.T) {
+	_, got := installHooksOver(
+		t,
+		ProviderClaude,
+		".claude/settings.json",
+		`{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"/old/agent-gate managed-hook claude","timeout":5}]}]}}`,
+	)
+
+	var config struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string `json:"command"`
+				Timeout int    `json:"timeout"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(got), &config); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+
+	groups := config.Hooks["SessionEnd"]
+	if len(groups) != 1 || len(groups[0].Hooks) != 1 {
+		t.Fatalf("SessionEnd groups = %+v, want one hook", groups)
+	}
+
+	hook := groups[0].Hooks[0]
+	if hook.Timeout != 5 || strings.HasPrefix(hook.Command, "/old/") {
+		t.Fatalf("SessionEnd hook = %+v, want the new command with timeout 5", hook)
+	}
+}
