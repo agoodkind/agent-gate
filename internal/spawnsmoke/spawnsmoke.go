@@ -153,7 +153,9 @@ type smokeToolInput struct {
 //
 // It returns 2 when setup fails and 0 after it prints the JSON report.
 //
-//	os.Exit(spawnsmoke.Main())
+// Example fields from the report:
+//
+//	{"payload_bytes": 512, "baseline": {"ok": true, "exit_code": 0}}
 func Main() int {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 

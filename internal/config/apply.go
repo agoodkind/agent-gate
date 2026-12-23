@@ -14,13 +14,9 @@ import (
 // The plan retains validated bytes and file identities. Each plan supports one
 // application and checks those identities before committing the replacement.
 //
-// Example:
+// Example result:
 //
-//	path, err := ApplyDefaults(plan)
-//	if err != nil {
-//		return err
-//	}
-//	fmt.Println(path)
+//	"/home/user/.config/agent-gate/config.toml", nil
 func ApplyDefaults(plan *DefaultsPlan) (string, error) {
 	slog.Info("config apply defaults", "has_plan", plan != nil)
 	if err := validateDefaultsPlan(plan); err != nil {

@@ -21,7 +21,7 @@ Treat these rules as mandatory for every harness and provider.
 
 ## Development
 
-- Use `make test`, `make lint`, and `make check` instead of direct broad Go commands.
+- Use `make test` for tests and `make build` for lint checks and the build instead of direct broad Go commands.
 - Targeted package tests are acceptable for narrow debugging, for example `go test ./internal/rules -run TestName`.
 - Use `make deploy` for local deployment. It builds and signs the current tree to the active per-user binary path, then restarts the supervised user service.
 - If the binary is already deployed and only the daemon needs refreshing, use `make daemon-restart`; it keeps launchd/systemd as the process owner.

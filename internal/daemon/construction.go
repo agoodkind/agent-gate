@@ -23,13 +23,9 @@ import (
 // the watcher. StartAuditScheduler starts the audit scheduler after
 // transport readiness.
 //
-// Example:
+// Example configuration:
 //
-//	server, err := New(ctx, log, cfg)
-//	if err != nil {
-//		return err
-//	}
-//	server.StartAuditScheduler(ctx)
+//	&config.Config{NativeValidatorsOnly: true}
 func New(ctx context.Context, log *slog.Logger, cfg *config.Config) (*Server, error) {
 	return newServer(ctx, log, cfg, time.Now)
 }

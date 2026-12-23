@@ -47,10 +47,9 @@ type listJSONResult struct {
 // signed integer range expected by the daemon RPC, and writes either JSON or
 // line-oriented output to stdout.
 //
-// Example:
+// Example arguments for up to 10 keys that start with prefix:
 //
-//	code := kvcli.RunList(client, []string{"ns", "prefix", "10"}, false, os.Stdout, os.Stderr)
-//	os.Exit(code)
+//	[]string{"ns", "prefix", "10"}
 func RunList(
 	client *daemon.Client,
 	args []string,
