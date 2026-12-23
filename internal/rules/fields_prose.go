@@ -149,33 +149,23 @@ func prosePathMatches(path string, patterns []string) bool {
 	return false
 }
 
+// configuredHeredocProse returns the heredoc bodies that a command writes to a
+// prose path. The line with the heredoc operator decides whether it does.
 func configuredHeredocProse(command, cwd string, policy *config.ProsePolicy) []string {
-	lines := strings.Split(command, "\n")
 	var out []string
 
-	for index, line := range lines {
-		delimiters := heredocDeclarations(line)
-		if len(delimiters) == 0 {
+	for _, heredoc := range shelldecomp.Heredocs(command) {
+		body := strings.TrimSuffix(command[heredoc.BodyStart:heredoc.BodyEnd], "\n")
+		if body == "" {
 			continue
 		}
 
-		decomposition := shelldecomp.Parse(line+"\n"+delimiters[0].value, cwd, "")
-		if !decompositionWritesProse(decomposition, policy.PathPatterns) {
-			continue
-		}
+		lineStart := strings.LastIndexByte(command[:heredoc.OperatorStart], '\n') + 1
+		line, _, _ := strings.Cut(command[lineStart:], "\n")
 
-		var body []string
-
-		for next := index + 1; next < len(lines); next++ {
-			if delimiters[0].matches(lines[next]) {
-				break
-			}
-
-			body = append(body, lines[next])
-		}
-
-		if len(body) > 0 {
-			out = append(out, strings.Join(body, "\n"))
+		decomposition := shelldecomp.Parse(line, cwd, "")
+		if decompositionWritesProse(decomposition, policy.PathPatterns) {
+			out = append(out, body)
 		}
 	}
 

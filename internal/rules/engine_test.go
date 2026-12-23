@@ -2867,6 +2867,34 @@ func TestCmdSegments(t *testing.T) {
 			want: "cat " + "<" + "<'EOF'\ngit status",
 		},
 		{
+			name: "heredoc line that starts with the delimiter stays in the body",
+			payload: map[string]any{
+				"tool_input": map[string]any{"command": "cat <<E\nEach\nenv\nE\ngit status"},
+			},
+			want: "cat <<E\ngit status",
+		},
+		{
+			name: "command after a here-string becomes another segment",
+			payload: map[string]any{
+				"tool_input": map[string]any{"command": "cat <<< hi\ngit status"},
+			},
+			want: "cat <<< hi\ngit status",
+		},
+		{
+			name: "command after a heredoc with a joined pipe becomes another segment",
+			payload: map[string]any{
+				"tool_input": map[string]any{"command": "cat <<E|sort\nhi\nE\ngit status"},
+			},
+			want: "cat <<E|sort\ngit status",
+		},
+		{
+			name: "heredoc operator in a comment does not start a body",
+			payload: map[string]any{
+				"tool_input": map[string]any{"command": "true # <<E\ngit status"},
+			},
+			want: "true\ngit status",
+		},
+		{
 			name: "quoted newline remains one segment",
 			payload: map[string]any{
 				"tool_input": map[string]any{"command": "printf '%s' 'first\nsecond'"},

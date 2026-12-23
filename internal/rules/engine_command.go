@@ -324,63 +324,23 @@ func projectConditionMatchCwd(cwd string, c *config.Condition) bool {
 	return true
 }
 
+// stripHeredocBodies removes each heredoc body and its delimiter line. The line
+// with the heredoc operator stays.
 func stripHeredocBodies(command string) string {
-	lines := strings.Split(command, "\n")
-	var out []string
-	var pending []heredocDelimiter
+	var out strings.Builder
+	position := 0
 
-	for _, line := range lines {
-		if len(pending) > 0 {
-			if pending[0].matches(line) {
-				pending = pending[1:]
-			}
-
-			continue
-		}
-
-		out = append(out, line)
-		pending = append(pending, heredocDeclarations(line)...)
-	}
-
-	return strings.Join(out, "\n")
-}
-
-type heredocDelimiter struct {
-	value     string
-	stripTabs bool
-}
-
-func (delimiter heredocDelimiter) matches(line string) bool {
-	if delimiter.stripTabs {
-		line = strings.TrimLeft(line, "\t")
-	}
-
-	return line == delimiter.value
-}
-
-func heredocDeclarations(line string) []heredocDelimiter {
-	fields := shellFields(line)
-	var out []heredocDelimiter
-
-	for i := 0; i < len(fields); i++ {
-		field := fields[i]
-		switch {
-		case field == "<<" || field == "<<-":
-			if i+1 < len(fields) {
-				out = append(
-					out,
-					heredocDelimiter{value: fields[i+1], stripTabs: strings.HasSuffix(field, "-")},
-				)
-				i++
-			}
-		case strings.HasPrefix(field, "<<-") && len(field) > len("<<-"):
-			out = append(out, heredocDelimiter{value: field[3:], stripTabs: true})
-		case strings.HasPrefix(field, "<<") && len(field) > len("<<"):
-			out = append(out, heredocDelimiter{value: field[2:], stripTabs: false})
+	for _, heredoc := range shelldecomp.Heredocs(command) {
+		out.WriteString(command[position:heredoc.BodyStart])
+		position = int(heredoc.End)
+		if strings.HasPrefix(command[position:], "\n") {
+			position++
 		}
 	}
 
-	return out
+	out.WriteString(command[position:])
+
+	return out.String()
 }
 
 func findProjectRoot(start string, markers []string) (string, bool) {
