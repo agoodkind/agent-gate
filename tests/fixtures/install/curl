@@ -31,8 +31,8 @@ fi
 printf '%s\n' "$output_path" >"$CAPTURE_DIR/download-path"
 if [[ "$BLOCK_DOWNLOAD" == 1 ]]; then
     printf '%s\n' "$$" >"$CAPTURE_DIR/curl-pid"
-    touch "$CAPTURE_DIR/curl-ready"
     trap 'exit 143' TERM
+    printf 'ready\n' >"$CAPTURE_DIR/curl-ready"
     while true; do
         sleep 1
     done

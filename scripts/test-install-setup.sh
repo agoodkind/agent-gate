@@ -62,6 +62,22 @@ assert_download_removed() {
     fi
 }
 
+# The installer signals every descendant but can wait only for its direct child.
+# Another descendant can still be exiting when the installer returns.
+assert_process_exits() {
+    local process_pid="$1"
+    local description="$2"
+
+    for _ in {1..100}; do
+        if ! kill -0 "$process_pid" 2>/dev/null; then
+            return
+        fi
+        sleep 0.05
+    done
+    kill -KILL "$process_pid"
+    fail "$description $process_pid survived interruption"
+}
+
 prepare_case() {
     local name="$1"
     CAPTURE_DIR="$TEST_ROOT/$name"
@@ -210,10 +226,7 @@ if [[ "$interrupt_status" -ne 143 ]]; then
     fail "interrupted download returned $interrupt_status, want 143"
 fi
 curl_pid="$(<"$CAPTURE_DIR/curl-pid")"
-if kill -0 "$curl_pid" 2>/dev/null; then
-    kill -TERM "$curl_pid"
-    fail "curl child $curl_pid survived interruption"
-fi
+assert_process_exits "$curl_pid" "curl child"
 assert_download_removed "$CAPTURE_DIR"
 
 prepare_case interruption
@@ -242,10 +255,7 @@ if [[ "$interrupt_status" -ne 143 ]]; then
     fail "interrupted setup returned $interrupt_status, want 143"
 fi
 setup_pid="$(<"$CAPTURE_DIR/setup-pid")"
-if kill -0 "$setup_pid" 2>/dev/null; then
-    kill -TERM "$setup_pid"
-    fail "setup descendant $setup_pid survived interruption"
-fi
+assert_process_exits "$setup_pid" "setup descendant"
 assert_download_removed "$CAPTURE_DIR"
 prepare_case interruption-int
 export EXPECT_TTY=1
@@ -298,10 +308,7 @@ if [[ "$(uname -s)" != Darwin && "$interrupt_status" -ne 130 ]]; then
     fail "INT interrupted setup returned $interrupt_status, want 130"
 fi
 setup_pid="$(<"$CAPTURE_DIR/setup-pid")"
-if kill -0 "$setup_pid" 2>/dev/null; then
-    kill -TERM "$setup_pid"
-    fail "setup descendant $setup_pid survived INT"
-fi
+assert_process_exits "$setup_pid" "INT setup descendant"
 if [[ "$(<"$CAPTURE_DIR/setup-input")" != confirmed ]]; then
     fail "INT setup did not receive terminal input"
 fi
