@@ -358,8 +358,8 @@ github.com/tree-sitter/tree-sitter-bash v0.25.1 h1:ZD3MK4oDB5lAsFztqbdcyYEd24pxD
 github.com/tree-sitter/tree-sitter-bash v0.25.1/go.mod h1:AksQ6zE+sP9hnp7mKTMT7Q+CwpthV7VGQLXvweVXz9U=
 github.com/tree-sitter/tree-sitter-c v0.24.2 h1:nW+M6BnPUa/fBwks8nqf1NiVvu7nltaC+5bR/lTtJCs=
 github.com/tree-sitter/tree-sitter-c v0.24.2/go.mod h1:/SpJlv2BuiCgFA5xvtgukFGi51WxctByPUGDxPl60fc=
-github.com/tree-sitter/tree-sitter-c-sharp v0.24.0 h1:CEIvGTEIojr9yS6Hf7A0NSpMAKrD8DCs1L1O+Przjr8=
-github.com/tree-sitter/tree-sitter-c-sharp v0.24.0/go.mod h1:H7/aFm5vR1A8Yn5VIOfLWPdlKuJsMgZ5eDmaJdv8bY0=
+github.com/tree-sitter/tree-sitter-c-sharp v0.25.0 h1:iKQMW5mpyDfuw++fv/YDZRU4NYMZSuzC9JgCpzLJJlI=
+github.com/tree-sitter/tree-sitter-c-sharp v0.25.0/go.mod h1:H7/aFm5vR1A8Yn5VIOfLWPdlKuJsMgZ5eDmaJdv8bY0=
 github.com/tree-sitter/tree-sitter-cpp v0.23.4 h1:LaWZsiqQKvR65yHgKmnaqA+uz6tlDJTJFCyFIeZU/8w=
 github.com/tree-sitter/tree-sitter-cpp v0.23.4/go.mod h1:doqNW64BriC7WBCQ1klf0KmJpdEvfxyXtoEybnBo6v8=
 github.com/tree-sitter/tree-sitter-css v0.25.0 h1:S5NbzhdZ5LE5V474wmdg+7NthmLjIg5v4wbyewMpziw=
@@ -384,8 +384,8 @@ github.com/tree-sitter/tree-sitter-ruby v0.23.1 h1:T/NKHUA+iVbHM440hFx+lzVOzS4dV
 github.com/tree-sitter/tree-sitter-ruby v0.23.1/go.mod h1:kUS4kCCQloFcdX6sdpr8p6r2rogbM6ZjTox5ZOQy8cA=
 github.com/tree-sitter/tree-sitter-rust v0.24.2 h1:NL4nF67ib21RMzzfvkmXlVwe45vvhW10DVyO+D0z/W0=
 github.com/tree-sitter/tree-sitter-rust v0.24.2/go.mod h1:hfeGWic9BAfgTrc7Xf6FaOAguCFJRo3RBbs7QJ6D7MI=
-github.com/tree-sitter/tree-sitter-scala v0.26.14 h1:cNOafA8RTmCCuS+ogNfX58A6mSHeLhMIh2sDa6DSvio=
-github.com/tree-sitter/tree-sitter-scala v0.26.14/go.mod h1:BmDV0f9rgsnGuG9QtKXQZnqJvECyR9fM8wVg984ulBo=
+github.com/tree-sitter/tree-sitter-scala v0.26.15 h1:3zg88/BIDneM1PTRoSBQWwIKFy+1ccYWYoVugMYsnQo=
+github.com/tree-sitter/tree-sitter-scala v0.26.15/go.mod h1:BmDV0f9rgsnGuG9QtKXQZnqJvECyR9fM8wVg984ulBo=
 github.com/tree-sitter/tree-sitter-typescript v0.23.2 h1:/Odvphn18PniVixb9e97X0DbNVsU6Qocv9mfkyzdXwU=
 github.com/tree-sitter/tree-sitter-typescript v0.23.2/go.mod h1:zjzMXT/Ulffel2xfOcAkQQkiAkmgnbtPGlFQw/5X4xA=
 github.com/xanzy/ssh-agent v0.3.3 h1:+/15pJfg/RsTxqYcX6fHqOXZwwMP+2VyYWJeWM2qQFM=
@@ -467,8 +467,8 @@ goodkind.io/clyde v0.0.0-20261210054600-ca4a94aa50c9 h1:fZUxdyya+AQInfkwitMDaMSr
 goodkind.io/clyde v0.0.0-20261210054600-ca4a94aa50c9/go.mod h1:0pZ0BkyY2jvina/JQsWmz0lc6u3D4vHmQ2hKzq7cmco=
 goodkind.io/gklog v0.5.1 h1:p3mHC5lSXyH6oGEFhvTqbya8fBEMaSafowgXN3PnNTk=
 goodkind.io/gklog v0.5.1/go.mod h1:ZOhFpBe5xkxnfhwZJPlybM6UkbVpHI3byxOaNC4gS9Y=
-goodkind.io/gksyntax v0.1.1-0.20261028154122-2b63552ac7fe h1:HsjHkIDBejKzyDU/I8PdN9gdwBrRRJ/u3xQ8WTpC+Kg=
-goodkind.io/gksyntax v0.1.1-0.20261028154122-2b63552ac7fe/go.mod h1:a/azYzJ+ZBL41YGKhdE9iMKYhNME1upacGJBW/MyLXU=
+goodkind.io/gksyntax v0.1.1-0.20261223032614-780e035782e8 h1:SPYD1KGJi8i5jOVty9nP8CO87bS2wKV6f9ToSWV+lVM=
+goodkind.io/gksyntax v0.1.1-0.20261223032614-780e035782e8/go.mod h1:QCTQcDPiW66rqnysm2BJczpQAyC5ruRmifZ+wUACs3k=
 goodkind.io/go-makefile v0.1.1 h1:Q4oQIvSjobNCxqyTa1z0dKwkVXC2gm+vd8MUmubsSiM=
 goodkind.io/go-makefile v0.1.1/go.mod h1:YS4arzqT6Kmfci5Pfp0a/DIHXfDqsOS9yf8rH8sMT2M=
 goodkind.io/lm-semantic-search v0.0.0-20261210092845-bd3059c2a308 h1:xBaTUTGOGuMIdySk17R7BeOGaM46Ng3fLKS2asEibsw=
