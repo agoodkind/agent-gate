@@ -96,6 +96,13 @@ func TestInstalledProbeFollowsRecordedBucketAcrossCommandRollover(t *testing.T) 
 			handle.Database,
 			[]audit.Event{
 				{
+					EventID:   "same-response-text",
+					Time:      before.Format(time.RFC3339Nano),
+					System:    "codex",
+					SessionID: session,
+					EventName: "SessionStart",
+				},
+				{
 					EventID:   "same-audit",
 					Time:      before.Format(time.RFC3339Nano),
 					System:    "codex",

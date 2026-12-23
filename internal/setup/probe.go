@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"slices"
 	"time"
 
 	"goodkind.io/agent-gate/internal/audit"
@@ -433,13 +434,22 @@ func readDurableAudit(
 			ToolName:  "",
 			Decision:  "",
 			Rule:      "",
-			Limit:     2,
+			Limit:     0,
 		},
 	)
 	if err != nil {
 		slog.WarnContext(ctx, "query durable audit failed", "provider", provider, "err", err)
 		return false, fmt.Errorf("%s: query durable audit: %w", provider, err)
 	}
+
+	// A rule that adds text to the response writes its own record without a
+	// decision, next to the record of the decision.
+	records = slices.DeleteFunc(
+		records,
+		func(record audit.QueryRecord) bool {
+			return record.Decision.Kind == ""
+		},
+	)
 
 	if len(records) == 0 {
 		return false, nil
