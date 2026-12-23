@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"strings"
@@ -118,19 +119,24 @@ func TestVerifyInstalledHooksReportsMissingDurableIntake(t *testing.T) {
 		t.Fatalf("PrepareAuditStorage: %v", err)
 	}
 
-	_, err = VerifyInstalledHooks(
+	// The deadline passes before the first read, on a machine of any speed.
+	_, err = verifyInstalledHookWithExecutor(
 		t.Context(),
 		ProbeRequest{
-			SetupID:   "missing-intake",
-			Providers: []installer.Provider{installer.ProviderClaude},
-			HomeDir:   homeDir,
-			BinPath:   binPath,
-			Config:    cfg,
-			Timeout:   50 * time.Millisecond,
+			SetupID: "missing-intake",
+			HomeDir: homeDir,
+			BinPath: binPath,
+			Config:  cfg,
+			Timeout: time.Nanosecond,
+		},
+		installer.ProviderClaude,
+		time.Nanosecond,
+		func(context.Context, installer.ManagedHookCommand, []byte) (int, []byte, error) {
+			return 0, nil, nil
 		},
 	)
 	if err == nil ||
-		!strings.Contains(err.Error(), "claude: durable intake was not recorded before 50ms") {
+		!strings.Contains(err.Error(), "claude: durable intake was not recorded before 1ns") {
 		t.Fatalf("error = %v, want durable intake stage", err)
 	}
 }

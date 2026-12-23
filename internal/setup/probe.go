@@ -241,6 +241,12 @@ func waitForDurableProbe(
 	for {
 		complete, err := readDurableProbe(ctx, request, command, result)
 		if err != nil {
+			// A read that the deadline stops returns a database or lock error,
+			// which does not identify the missing record.
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return probeTimeoutError(command.Provider, result, request.Timeout)
+			}
+
 			return err
 		}
 
