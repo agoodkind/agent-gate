@@ -18,9 +18,12 @@ import (
 )
 
 var (
-	markdownLinkPattern     = regexp.MustCompile(`\[[^]]+\]\(([^)]+)\)`)
-	makeCommandPattern      = regexp.MustCompile(`(?m)^\s*(?:\$ )?make ([A-Za-z0-9_-]+)`)
-	makeTargetPattern       = regexp.MustCompile(`(?m)^([A-Za-z0-9][A-Za-z0-9_-]*):(?:[ \t]|$)`)
+	markdownLinkPattern = regexp.MustCompile(`\[[^]]+\]\(([^)]+)\)`)
+	makeCommandPattern  = regexp.MustCompile(`(?m)^\s*(?:\$ )?make ([A-Za-z0-9_-]+)`)
+	// Group 1 matches every target on the line. Group 2 matches the first recipe line.
+	makeTargetPattern = regexp.MustCompile(
+		`(?m)^([A-Za-z0-9][A-Za-z0-9_ -]*):(?:[ \t].*)?$(?:\n\t(.*))?`,
+	)
 	agentGateCommandPattern = regexp.MustCompile(
 		`(?m)^\s*(?:\$ )?agent-gate ([a-z][a-z0-9-]*)(?: ([a-z][a-z0-9-]*))?`,
 	)
@@ -393,7 +396,14 @@ func TestDocumentedMakeTargetsExist(t *testing.T) {
 	knownTargets := make(map[string]bool)
 
 	for _, match := range makeTargetPattern.FindAllStringSubmatch(makeSources, -1) {
-		knownTargets[match[1]] = true
+		// The shared Makefile defines removed targets as rules that only report an error.
+		if strings.HasPrefix(match[2], "$(error ") {
+			continue
+		}
+
+		for target := range strings.FieldsSeq(match[1]) {
+			knownTargets[target] = true
+		}
 	}
 
 	for _, match := range makeCommandPattern.FindAllStringSubmatch(documentation, -1) {

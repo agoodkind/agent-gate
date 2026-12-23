@@ -13,8 +13,17 @@ import (
 // Each provider uses its installation path. An explicit configuration reset
 // excludes the Agent Gate directory from the protected paths.
 //
-//	paths := ResetPreservedPaths(home, targets, configDir)
-//	options.PreservedPaths = paths
+// Example result for the home directory /home/user when reset includes the
+// configuration:
+//
+//	[]string{
+//		"/home/user/.claude/settings.json",
+//		"/home/user/.codex/config.toml",
+//		"/home/user/.cursor/hooks.json",
+//		"/home/user/.gemini/settings.json",
+//		"/home/user/.copilot/hooks/agent-gate.json",
+//		"/home/user/.gemini/config/hooks.json",
+//	}
 func ResetPreservedPaths(home string, targets []ResetTarget, configDir string) []string {
 	paths := make([]string, 0, len(canonicalProviders)+1)
 

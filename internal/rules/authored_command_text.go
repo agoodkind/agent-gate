@@ -7,11 +7,13 @@ import "strings"
 // The method keeps shell text outside patch envelopes. It removes context and
 // deleted lines inside each envelope.
 //
-// Example:
+// Example fields:
 //
-//	fields := FieldSet{ToolInputCommand: "*** Begin Patch\n+return nil"}
-//	fmt.Println(fields.AuthoredCommandText())
-//	// Output: return nil
+//	FieldSet{ToolInputCommand: "*** Begin Patch\n+return nil"}
+//
+// Result:
+//
+//	"return nil"
 func (fields FieldSet) AuthoredCommandText() string {
 	body := fields.ToolInputCommand
 	if !strings.Contains(body, "*** Begin Patch") {

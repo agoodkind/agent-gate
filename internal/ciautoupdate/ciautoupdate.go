@@ -141,9 +141,13 @@ type updateCheck struct {
 
 // Main runs the automatic update check and returns the process exit status.
 //
-// It returns 130 after an interrupt and 1 after any other failure.
+// It returns 0 after success, 130 after an interrupt, and 1 after any other
+// failure.
 //
-//	os.Exit(ciautoupdate.Main())
+// Example output after an update from v1.0.0 to v1.0.1:
+//
+//	testing automatic update from v1.0.0 to v1.0.1
+//	automatic update applied: v1.0.1
 func Main() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
