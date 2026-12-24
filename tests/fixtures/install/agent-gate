@@ -19,9 +19,9 @@ if [[ "${READ_SETUP_INPUT:-0}" == 1 ]]; then
 fi
 
 if [[ "${BLOCK_SETUP:-0}" == 1 ]]; then
-    printf 'ready\n' >"$CAPTURE_DIR/setup-ready"
     trap 'exit 143' TERM
     trap 'exit 130' INT
+    printf 'ready\n' >"$CAPTURE_DIR/setup-ready"
     while true; do
         sleep 1
     done
