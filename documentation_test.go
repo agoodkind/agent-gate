@@ -2,6 +2,7 @@ package agentgate_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hook"
@@ -297,8 +299,21 @@ func TestDocumentedShellInstallerFlagsAreSupported(t *testing.T) {
 	}
 }
 
+const (
+	installerTestLimit    = time.Minute
+	installerCleanupLimit = 5 * time.Second
+)
+
 func TestReleaseInstallerRoutesSetupAndCleansTemporaryFiles(t *testing.T) {
-	command := exec.Command("bash", "scripts/test-install-setup.sh")
+	// The script blocks on events. The limit ends it when an event never occurs,
+	// such as the exit of a program that ignores a signal.
+	ctx, cancel := context.WithTimeout(t.Context(), installerTestLimit)
+	defer cancel()
+
+	command := exec.CommandContext(ctx, "bash", "scripts/test-install-setup.sh")
+	command.Cancel = func() error { return command.Process.Signal(syscall.SIGTERM) }
+	command.WaitDelay = installerCleanupLimit
+
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("release installer setup test: %v\n%s", err, output)

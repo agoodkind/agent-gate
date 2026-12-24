@@ -30,11 +30,6 @@ fi
 
 printf '%s\n' "$output_path" >"$CAPTURE_DIR/download-path"
 if [[ "$BLOCK_DOWNLOAD" == 1 ]]; then
-    printf '%s\n' "$$" >"$CAPTURE_DIR/curl-pid"
-    trap 'exit 143' TERM
-    printf 'ready\n' >"$CAPTURE_DIR/curl-ready"
-    while true; do
-        sleep 1
-    done
+    source "$(dirname "${BASH_SOURCE[0]}")/block-until-signal"
 fi
 cp "$FAKE_HOSTED_INSTALLER" "$output_path"
