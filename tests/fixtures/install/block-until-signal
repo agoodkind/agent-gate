@@ -1,0 +1,16 @@
+# shellcheck shell=bash
+# The curl and agent-gate stand-ins source this file to block until a signal
+# stops them. BLOCK_PIPE never gets a writer, and wait returns when a trapped
+# signal arrives.
+stop_blocking() {
+    kill "$blocker_pid" 2>/dev/null || true # The signal can stop it first.
+    exit "$1"
+}
+
+exec 7>"$PROCESS_PIPE"
+cat "$BLOCK_PIPE" &
+blocker_pid=$!
+trap 'stop_blocking 143' TERM
+trap 'stop_blocking 130' INT
+printf '%s\n' "$$" >&7
+wait "$blocker_pid"

@@ -6,11 +6,21 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 FIXTURE_DIR="$REPO_ROOT/tests/fixtures/install"
 TEST_ROOT="$(mktemp -d)"
 CHILD_PIDS=()
+PROCESS_PID=""
+BLOCK_PIPE=""
 readonly SCRIPT_DIR REPO_ROOT FIXTURE_DIR TEST_ROOT
 
 cleanup() {
     local child_pid
 
+    # The installer cannot exit before the program that it waits for.
+    if [[ -n "$PROCESS_PID" ]]; then
+        printf 'test-install-setup.sh: process %s did not exit\n' "$PROCESS_PID" >&2
+        kill -KILL "$PROCESS_PID" || true # The program can exit first.
+    fi
+    if [[ -p "$BLOCK_PIPE" ]]; then
+        end_pipe "$BLOCK_PIPE"
+    fi
     if [[ "${#CHILD_PIDS[@]}" -gt 0 ]]; then
         for child_pid in "${CHILD_PIDS[@]}"; do
             if kill -TERM "$child_pid"; then
@@ -62,20 +72,28 @@ assert_download_removed() {
     fi
 }
 
-# The installer signals every descendant but can wait only for its direct child.
-# Another descendant can still be exiting when the installer returns.
-assert_process_exits() {
-    local process_pid="$1"
-    local description="$2"
+# A stand-in program that blocks opens PROCESS_PIPE and writes its process ID
+# after it can handle signals. The pipe stays open until the program and its
+# children exit. The operating system then ends the read in await_process_exit.
+await_process_ready() {
+    exec 7<"$PROCESS_PIPE"
+    IFS= read -r PROCESS_PID <&7
+    if [[ ! "$PROCESS_PID" =~ ^[0-9]+$ ]]; then
+        fail "installer ended before the program started: $PROCESS_PID"
+    fi
+}
 
-    for _ in {1..100}; do
-        if ! kill -0 "$process_pid" 2>/dev/null; then
-            return
-        fi
-        sleep 0.05
-    done
-    kill -KILL "$process_pid"
-    fail "$description $process_pid survived interruption"
+await_process_exit() {
+    # wait lets the TERM handler run while the read blocks.
+    cat <&7 >/dev/null &
+    wait "$!"
+    exec 7<&-
+    PROCESS_PID=""
+}
+
+# end_pipe unblocks a reader when the installer ends before it uses the pipe.
+end_pipe() {
+    printf 'installer ended\n' 1<>"$1"
 }
 
 prepare_case() {
@@ -83,6 +101,10 @@ prepare_case() {
     CAPTURE_DIR="$TEST_ROOT/$name"
     mkdir -p "$CAPTURE_DIR"
     export CAPTURE_DIR
+    export PROCESS_PIPE="$CAPTURE_DIR/process-pipe"
+    export INPUT_PIPE="$CAPTURE_DIR/input-pipe"
+    export BLOCK_PIPE="$CAPTURE_DIR/block-pipe"
+    mkfifo "$PROCESS_PIPE" "$INPUT_PIPE" "$BLOCK_PIPE"
     export EXPECT_TTY=0
     export FAKE_AGENT_GATE_EXIT_CODE=0
     export BLOCK_DOWNLOAD=0
@@ -90,17 +112,27 @@ prepare_case() {
     export READ_SETUP_INPUT=0
 }
 
+# feed_setup_input keeps its output open until setup reads the line. Darwin
+# script can deliver EOF before buffered input if the producer exits first.
 feed_setup_input() {
-    local attempt
+    local answer
     printf '%s\n' confirmed
-    # Darwin script can deliver EOF before buffered input if the producer exits.
-    for attempt in {1..100}; do
-        if [[ -f "$CAPTURE_DIR/setup-input" ]]; then
-            return
-        fi
-        sleep 0.05
-    done
-    fail "setup did not read terminal input"
+    IFS= read -r answer <"$INPUT_PIPE"
+    if [[ "$answer" != received ]]; then
+        fail "setup did not read terminal input"
+    fi
+}
+
+# run_in_terminal runs the installer in a terminal and returns its status.
+run_in_terminal() {
+    local status=0
+    if [[ "$(uname -s)" == Darwin ]]; then
+        script -q /dev/null "$FIXTURE_DIR/tty-driver" || status=$?
+    else
+        script -q -e -c "$FIXTURE_DIR/tty-driver" /dev/null || status=$?
+    fi
+    end_pipe "$INPUT_PIPE"
+    return "$status"
 }
 
 export PATH="$FIXTURE_DIR:$PATH"
@@ -136,41 +168,8 @@ assert_download_removed "$CAPTURE_DIR"
 prepare_case interactive
 export EXPECT_TTY=1
 export READ_SETUP_INPUT=1
-(
-    for _ in {1..100}; do
-        if [[ -f "$CAPTURE_DIR/interactive-finished" ]]; then
-            exit 0
-        fi
-        sleep 0.05
-    done
-    printf 'timed out\n' >"$CAPTURE_DIR/interactive-timeout"
-    if [[ -f "$CAPTURE_DIR/wrapper-pid" ]]; then
-        kill -TERM "$(<"$CAPTURE_DIR/wrapper-pid")"
-    fi
-) &
-watchdog_pid=$!
-CHILD_PIDS+=("$watchdog_pid")
 interactive_status=0
-# Keep the terminal driver in the foreground while its watchdog runs separately.
-if [[ "$(uname -s)" == Darwin ]]; then
-    if feed_setup_input | script -q /dev/null "$FIXTURE_DIR/tty-driver"; then
-        :
-    else
-        interactive_status=$?
-    fi
-else
-    if feed_setup_input | script -q -e -c "$FIXTURE_DIR/tty-driver" /dev/null; then
-        :
-    else
-        interactive_status=$?
-    fi
-fi
-touch "$CAPTURE_DIR/interactive-finished"
-wait "$watchdog_pid"
-CHILD_PIDS=()
-if [[ -f "$CAPTURE_DIR/interactive-timeout" ]]; then
-    fail "interactive setup did not complete after reading terminal input"
-fi
+feed_setup_input | run_in_terminal || interactive_status=$?
 if [[ "$interactive_status" -ne 0 ]]; then
     fail "interactive setup returned $interactive_status"
 fi
@@ -205,16 +204,7 @@ export BLOCK_DOWNLOAD=1
 /bin/bash "$REPO_ROOT/install.sh" &
 wrapper_pid=$!
 CHILD_PIDS+=("$wrapper_pid")
-for _ in {1..100}; do
-    if [[ -f "$CAPTURE_DIR/curl-ready" ]]; then
-        break
-    fi
-    sleep 0.05
-done
-if [[ ! -f "$CAPTURE_DIR/curl-ready" ]]; then
-    kill -TERM "$wrapper_pid"
-    fail "download did not reach interruption point"
-fi
+await_process_ready
 kill -TERM "$wrapper_pid"
 if wait "$wrapper_pid"; then
     fail "interrupted download returned success"
@@ -225,8 +215,7 @@ CHILD_PIDS=()
 if [[ "$interrupt_status" -ne 143 ]]; then
     fail "interrupted download returned $interrupt_status, want 143"
 fi
-curl_pid="$(<"$CAPTURE_DIR/curl-pid")"
-assert_process_exits "$curl_pid" "curl child"
+await_process_exit
 assert_download_removed "$CAPTURE_DIR"
 
 prepare_case interruption
@@ -234,16 +223,7 @@ export BLOCK_SETUP=1
 /bin/bash "$REPO_ROOT/install.sh" &
 wrapper_pid=$!
 CHILD_PIDS+=("$wrapper_pid")
-for _ in {1..100}; do
-    if [[ -f "$CAPTURE_DIR/setup-ready" ]]; then
-        break
-    fi
-    sleep 0.05
-done
-if [[ ! -f "$CAPTURE_DIR/setup-ready" ]]; then
-    kill -TERM "$wrapper_pid"
-    fail "setup did not reach interruption point"
-fi
+await_process_ready
 kill -TERM "$wrapper_pid"
 if wait "$wrapper_pid"; then
     fail "interrupted setup returned success"
@@ -254,45 +234,24 @@ CHILD_PIDS=()
 if [[ "$interrupt_status" -ne 143 ]]; then
     fail "interrupted setup returned $interrupt_status, want 143"
 fi
-setup_pid="$(<"$CAPTURE_DIR/setup-pid")"
-assert_process_exits "$setup_pid" "setup descendant"
+await_process_exit
 assert_download_removed "$CAPTURE_DIR"
 prepare_case interruption-int
 export EXPECT_TTY=1
 export BLOCK_SETUP=1
 export READ_SETUP_INPUT=1
 (
-    for _ in {1..100}; do
-        if [[ -f "$CAPTURE_DIR/setup-ready" ]]; then
-            setup_pid="$(<"$CAPTURE_DIR/setup-pid")"
-            setup_pgid="$(ps -o pgid= -p "$setup_pid")"
-            setup_pgid="${setup_pgid//[[:space:]]/}"
-            kill -INT -- "-$setup_pgid"
-            exit 0
-        fi
-        sleep 0.05
-    done
-    printf 'timed out\n' >"$CAPTURE_DIR/int-timeout"
-    if [[ -f "$CAPTURE_DIR/wrapper-pid" ]]; then
-        kill -TERM "$(<"$CAPTURE_DIR/wrapper-pid")"
-    fi
-    exit 1
+    await_process_ready
+    setup_pgid="$(ps -o pgid= -p "$PROCESS_PID")"
+    setup_pgid="${setup_pgid//[[:space:]]/}"
+    kill -INT -- "-$setup_pgid"
+    await_process_exit
 ) &
 signal_pid=$!
 CHILD_PIDS+=("$signal_pid")
-if [[ "$(uname -s)" == Darwin ]]; then
-    if feed_setup_input | script -q /dev/null "$FIXTURE_DIR/tty-driver"; then
-        interrupt_status=0
-    else
-        interrupt_status=$?
-    fi
-else
-    if feed_setup_input | script -q -e -c "$FIXTURE_DIR/tty-driver" /dev/null; then
-        interrupt_status=0
-    else
-        interrupt_status=$?
-    fi
-fi
+interrupt_status=0
+feed_setup_input | run_in_terminal || interrupt_status=$?
+end_pipe "$PROCESS_PIPE"
 if wait "$signal_pid"; then
     :
 else
@@ -301,14 +260,9 @@ else
     fail "INT signal driver returned $signal_status"
 fi
 CHILD_PIDS=()
-if [[ -f "$CAPTURE_DIR/int-timeout" ]]; then
-    fail "interactive setup did not reach INT interruption point"
-fi
 if [[ "$(uname -s)" != Darwin && "$interrupt_status" -ne 130 ]]; then
     fail "INT interrupted setup returned $interrupt_status, want 130"
 fi
-setup_pid="$(<"$CAPTURE_DIR/setup-pid")"
-assert_process_exits "$setup_pid" "INT setup descendant"
 if [[ "$(<"$CAPTURE_DIR/setup-input")" != confirmed ]]; then
     fail "INT setup did not receive terminal input"
 fi

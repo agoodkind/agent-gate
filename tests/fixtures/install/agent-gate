@@ -2,7 +2,6 @@
 set -euo pipefail
 
 printf '%s\0' "$@" >"$CAPTURE_DIR/setup-args"
-printf '%s\n' "$$" >"$CAPTURE_DIR/setup-pid"
 if [[ "$EXPECT_TTY" == 1 ]]; then
     if [[ ! -t 0 ]]; then
         printf 'setup input is not a terminal\n' >&2
@@ -16,15 +15,11 @@ fi
 if [[ "${READ_SETUP_INPUT:-0}" == 1 ]]; then
     IFS= read -r setup_input
     printf '%s\n' "$setup_input" >"$CAPTURE_DIR/setup-input"
+    printf 'received\n' >"$INPUT_PIPE"
 fi
 
 if [[ "${BLOCK_SETUP:-0}" == 1 ]]; then
-    trap 'exit 143' TERM
-    trap 'exit 130' INT
-    printf 'ready\n' >"$CAPTURE_DIR/setup-ready"
-    while true; do
-        sleep 1
-    done
+    source "$(dirname "${BASH_SOURCE[0]}")/block-until-signal"
 fi
 
 exit "$FAKE_AGENT_GATE_EXIT_CODE"
