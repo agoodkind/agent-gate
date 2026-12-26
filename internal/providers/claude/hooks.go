@@ -9,6 +9,7 @@ import (
 var Hooks = func() adapter.Hooks {
 	var hooks adapter.Hooks
 	hooks.ShellTools = []string{"Bash", "Monitor"}
+	hooks.EditTools = []string{"Edit", "Write", "MultiEdit", "NotebookEdit"}
 	reply := adapter.DecisionReply(
 		"block",
 		func(fields rules.FieldSet) string {

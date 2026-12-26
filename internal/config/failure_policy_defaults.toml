@@ -1,0 +1,19 @@
+# Block a shell command or a file edit when Agent Gate cannot check it.
+#
+# This list omits verdict_not_recorded. The rules already allowed that call, and
+# only the audit record is missing.
+[[failure_policy]]
+action = "block"
+events = ["PreToolUse", "preToolUse", "beforeShellExecution", "BeforeTool"]
+tools = ["shell", "file_edit"]
+reasons = [
+    "daemon_unavailable",
+    "daemon_not_ready",
+    "daemon_overloaded",
+    "rpc_failed",
+    "panic_recovered",
+    "config_unusable",
+    "payload_unreadable",
+    "intake_write_failed",
+]
+message = "The call did not run. Retry the same call. If it fails again, stop and tell the user that Agent Gate is not working."

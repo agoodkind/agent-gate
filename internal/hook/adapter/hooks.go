@@ -25,7 +25,9 @@ type Reply struct {
 // An omitted operation preserves the shared behavior.
 type Hooks struct {
 	// ShellTools lists the provider's shell tools. The comparison ignores case.
-	ShellTools    []string
+	ShellTools []string
+	// EditTools lists the provider's file edit tools. The comparison ignores case.
+	EditTools     []string
 	Reply         map[string]Reply
 	Deny          map[string]func(string) []byte
 	Observe       func(*hotkv.Store, rules.FieldSet) rules.FieldSet

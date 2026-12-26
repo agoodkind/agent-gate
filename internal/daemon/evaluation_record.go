@@ -536,11 +536,21 @@ func hotFinalDisposition(result hook.HotEvaluation, systemError string) finalDis
 	}
 
 	if result.Outcome == hook.PayloadUnsupported || systemError != "" {
+		enforcementAction := "fail_open"
+		enforced := withholdsCall(result)
+		if enforced {
+			enforcementAction = "deny"
+		}
+
+		if result.Deferred.Decision == hook.ResponseDecisionContinue {
+			enforcementAction = string(hook.ResponseDecisionContinue)
+		}
+
 		return finalDisposition{
 			verdict:           "error",
 			source:            "system_error",
-			enforcementAction: "fail_open",
-			enforced:          false,
+			enforcementAction: enforcementAction,
+			enforced:          enforced,
 			status:            "error",
 		}
 	}

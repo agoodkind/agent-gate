@@ -84,6 +84,11 @@ func loadSource(path string, sourceBytes []byte, strict bool) (*Config, error) {
 		return nil, fmt.Errorf("load shipped selector policies: %w", err)
 	}
 
+	if _, err := shippedFailurePolicies(); err != nil {
+		log.Error("load shipped failure policy", "err", err)
+		return nil, fmt.Errorf("load shipped failure policy: %w", err)
+	}
+
 	var cfg Config
 
 	// recordOrFail returns a non-nil error only in strict mode. In degraded mode
@@ -249,6 +254,15 @@ func validateSections(log *slog.Logger, cfg *Config, record sectionRecorder) err
 			cfg.Performance.Limits = zeroLimitPerformance
 			cfg.Performance.Intervals = zeroIntervalPerformance
 		},
+	); err != nil {
+		return err
+	}
+
+	if err := record(
+		LoadFailureSection,
+		"failure_policy",
+		validateFailurePolicies(cfg.FailurePolicy),
+		func() { cfg.FailurePolicy = nil },
 	); err != nil {
 		return err
 	}

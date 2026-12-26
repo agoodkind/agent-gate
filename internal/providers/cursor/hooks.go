@@ -6,6 +6,7 @@ import "goodkind.io/agent-gate/internal/hook/adapter"
 var Hooks = func() adapter.Hooks {
 	var hooks adapter.Hooks
 	hooks.ShellTools = []string{"Shell", "Bash"}
+	hooks.EditTools = []string{"Write", "Delete"}
 	hooks.UserPrompt = adapter.PromptOn("beforeSubmitPrompt")
 	hooks.Observe = observeReply
 	hooks.Deny = map[string]func(string) []byte{"beforeSubmitPrompt": denyPrompt}

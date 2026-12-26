@@ -91,10 +91,7 @@ func TestReportFailOpenHistoryRollingWindows(t *testing.T) {
 				) {
 					t.Fatalf("status output = %q, want counts %q", output, test.want)
 				}
-				if test.truncated && !strings.Contains(
-					string(output),
-					"later calls went unrecorded",
-				) {
+				if test.truncated && !strings.Contains(string(output), "omits some calls") {
 					t.Fatalf("status output omits the truncation warning: %q", output)
 				}
 			},

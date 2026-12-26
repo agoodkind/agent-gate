@@ -24,6 +24,7 @@ import (
 	"goodkind.io/agent-gate/internal/entry"
 	"goodkind.io/agent-gate/internal/evaluation"
 	"goodkind.io/agent-gate/internal/hook"
+	"goodkind.io/agent-gate/internal/hookprocess"
 	"goodkind.io/agent-gate/internal/intake"
 	"goodkind.io/agent-gate/internal/kvcli"
 	"goodkind.io/agent-gate/internal/telemetry"
@@ -334,72 +335,7 @@ type hookRuntime struct {
 }
 
 func runDaemonStatus() int {
-	ctx := context.Background()
-	client, err := connectDaemon(ctx)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "agent-gate: daemon unavailable: %v\n", err)
-		return 1
-	}
-	defer func() { _ = client.Close() }()
-	resp, err := client.Status()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "agent-gate: daemon status failed: %v\n", err)
-		return 1
-	}
-	_, _ = fmt.Fprintf(os.Stdout, "pid:              %d\n", resp.Pid)
-	_, _ = fmt.Fprintf(os.Stdout, "executable:       %s\n", resp.ExecutablePath)
-	_, _ = fmt.Fprintf(os.Stdout, "socket:           %s\n", resp.SocketPath)
-	_, _ = fmt.Fprintf(os.Stdout, "version:          %s\n", resp.Version)
-	_, _ = fmt.Fprintf(os.Stdout, "commit:           %s\n", resp.Commit)
-	_, _ = fmt.Fprintf(os.Stdout, "dirty:            %s\n", resp.Dirty)
-	_, _ = fmt.Fprintf(os.Stdout, "buildHash:        %s\n", resp.BuildHash)
-	_, _ = fmt.Fprintf(os.Stdout, "rules:            %d\n", resp.RulesLoaded)
-	if resp.ConfigError != "" {
-		_, _ = fmt.Fprintf(os.Stdout, "enforcement:      ABSENT, every call is allowed\n")
-		_, _ = fmt.Fprintf(os.Stdout, "                  %s\n", resp.ConfigError)
-	}
-	reportFailOpenHistory(os.Stdout)
-	return 0
-}
-
-// reportFailOpenHistory prints how many calls agent-gate let through without
-// evaluating them. A daemon that is up now says nothing about whether it was up
-// an hour ago, and the audit database cannot answer that either, because the
-// daemon that writes it is the one that was missing. This is the only record
-// that survives its own outage.
-func reportFailOpenHistory(out io.Writer) {
-	summary, err := daemon.FailOpenRecordSummary()
-	if err != nil {
-		_, _ = fmt.Fprintf(out, "unevaluated:      unknown (%v)\n", err)
-		return
-	}
-	// A capped history understates the outage, so the count is labelled as a
-	// floor rather than presented as the whole story.
-	qualifier := ""
-	if summary.Truncated {
-		qualifier = "at least "
-	}
-	_, _ = fmt.Fprintf(
-		out,
-		"unevaluated:      1hr: %s%d, 24hr: %s%d, 7day: %s%d, 90day: %s%d calls allowed without enforcement\n",
-		qualifier,
-		summary.LastHour,
-		qualifier,
-		summary.Last24Hours,
-		qualifier,
-		summary.Last7Days,
-		qualifier,
-		summary.Last90Days,
-	)
-	if summary.Truncated {
-		_, _ = fmt.Fprintf(
-			out,
-			"                  the record hit its size cap, so later calls went unrecorded\n",
-		)
-	}
-	if summary.Count > 0 || summary.Truncated {
-		_, _ = fmt.Fprintf(out, "                  see %s\n", daemon.FailOpenRecordPath())
-	}
+	return daemon.PrintStatus(connectDaemon, os.Stdout, os.Stderr)
 }
 
 func runConfig(args []string) int {
@@ -1716,140 +1652,23 @@ func defaultHookConnector(ctx context.Context) (hookClient, error) {
 	return daemon.ConnectHook(ctx, connectDaemon)
 }
 
-func runHookWithRuntime(systemHint hook.System, runtime hookRuntime) (exitCode int) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			diagnostic := fmt.Sprintf("agent-gate: panic: %v", recovered)
-			response := hook.FailOpenResponse(systemHint, "", diagnostic, hook.FailOpenReasonPanic)
-			daemon.RecordFailOpen(
-				string(hook.FailOpenReasonPanic),
-				systemHint.String(),
-				"",
-				"",
-				"",
-				diagnostic,
-			)
-			writeResponse(runtime.stdout, runtime.stderr, response)
-			exitCode = response.ExitCode
-		}
-	}()
-
-	data, err := daemon.ReadHookInput(runtime.stdin)
-	if err != nil {
-		diagnostic := fmt.Sprintf("agent-gate: read stdin: %v", err)
-		response := hook.FailOpenResponse(systemHint, "", diagnostic, hook.FailOpenReasonStdinRead)
-		daemon.RecordFailOpen(
-			string(hook.FailOpenReasonStdinRead),
-			systemHint.String(),
-			"",
-			"",
-			"",
-			diagnostic,
-		)
-		writeResponse(runtime.stdout, runtime.stderr, response)
-		return response.ExitCode
-	}
-	baseEnvironment := runtime.env()
-	invocationContext := collectHookInvocationContext(
-		runtime.args,
-		runtime.managedRegistration,
-		runtime.getwd,
-		runtime.executable,
-		baseEnvironment,
-		runtime.processes,
-	)
-	if response, ok := recoveryHookResponse(
-		data,
+func runHookWithRuntime(systemHint hook.System, runtime hookRuntime) int {
+	return hookprocess.Run(
 		systemHint,
 		runtime.args,
-		baseEnvironment,
-		invocationContext,
-		runtime.getenv,
-	); ok {
-		writeResponse(runtime.stdout, runtime.stderr, response)
-		return response.ExitCode
-	}
-	ctx := context.Background()
-	client, err := runtime.connect(ctx)
-	if err != nil {
-		diagnostic := fmt.Sprintf("agent-gate: daemon unavailable: %v", err)
-		response := hook.FailOpenResponse(
-			systemHint,
-			"",
-			diagnostic,
-			hook.FailOpenReasonDaemonUnavailable,
-		)
-		daemon.RecordFailOpen(
-			string(hook.FailOpenReasonDaemonUnavailable),
-			systemHint.String(),
-			"",
-			"",
-			"",
-			diagnostic,
-		)
-		writeResponse(runtime.stdout, runtime.stderr, response)
-		return response.ExitCode
-	}
-	defer func() { _ = client.Close() }()
-
-	cwd := invocationContext.WorkingDirectory.Value
-	referencedNames, err := client.ResolveHookEnvironment(
-		data,
-		systemHint.String(),
-		runtime.args,
-		baseEnvironment,
-		invocationContext,
+		hookprocess.NewStreams(runtime.stdin, runtime.stdout, runtime.stderr),
+		hookprocess.NewEvidence(
+			runtime.managedRegistration,
+			runtime.getwd,
+			runtime.executable,
+			runtime.processes,
+			runtime.env,
+			runtime.getenv,
+			collectHookInvocationContext,
+		),
+		recoveryHookResponse,
+		hookprocess.NewConnector(runtime.connect),
 	)
-	if err != nil {
-		diagnostic := fmt.Sprintf("agent-gate: daemon ResolveHookEnvironment failed: %v", err)
-		response := hook.FailOpenResponse(systemHint, "", diagnostic, hook.FailOpenReasonRPCFailed)
-		daemon.RecordFailOpen(
-			string(hook.FailOpenReasonRPCFailed),
-			systemHint.String(),
-			"",
-			"",
-			"",
-			diagnostic,
-		)
-		writeResponse(runtime.stdout, runtime.stderr, response)
-		return response.ExitCode
-	}
-	environment := hookEnvironmentFingerprint(baseEnvironment, referencedNames, runtime.getenv)
-	resp, err := client.EvaluateHook(
-		data,
-		systemHint.String(),
-		cwd,
-		runtime.args,
-		environment,
-		invocationContext,
-	)
-	if err != nil {
-		diagnostic := fmt.Sprintf("agent-gate: daemon EvaluateHook failed: %v", err)
-		response := hook.FailOpenResponse(systemHint, "", diagnostic, hook.FailOpenReasonRPCFailed)
-		daemon.RecordFailOpen(
-			string(hook.FailOpenReasonRPCFailed),
-			systemHint.String(),
-			"",
-			"",
-			"",
-			diagnostic,
-		)
-		writeResponse(runtime.stdout, runtime.stderr, response)
-		return response.ExitCode
-	}
-
-	if len(resp.StdoutData) > 0 {
-		if _, err := runtime.stdout.Write(resp.StdoutData); err != nil {
-			fmt.Fprintf(runtime.stderr, "agent-gate: write stdout: %v\n", err)
-		}
-	}
-	if len(resp.StderrData) > 0 {
-		if _, err := runtime.stderr.Write(resp.StderrData); err != nil {
-			_ = err
-		}
-	}
-
-	return int(resp.ExitCode)
 }
 
 func recoveryHookResponse(
@@ -1923,19 +1742,6 @@ func isConfigRecoveryCommand(command string, cwd string) bool {
 	return values[0] == "config" && values[1] == "recover" && values[2] != ""
 }
 
-func writeResponse(stdout io.Writer, stderr io.Writer, response hook.Response) {
-	if len(response.Stdout) > 0 {
-		if _, err := stdout.Write(response.Stdout); err != nil {
-			fmt.Fprintf(stderr, "agent-gate: write stdout: %v\n", err)
-		}
-	}
-	if len(response.Stderr) > 0 {
-		if _, err := stderr.Write(response.Stderr); err != nil {
-			_ = err
-		}
-	}
-}
-
 func envFingerprint() map[string]string {
 	keys := []string{
 		"AI_AGENT",
@@ -1962,25 +1768,4 @@ func envFingerprint() map[string]string {
 		}
 	}
 	return out
-}
-
-func hookEnvironmentFingerprint(
-	base map[string]string,
-	referencedNames []string,
-	getenv func(string) string,
-) map[string]string {
-	environment := make(map[string]string, len(base))
-	for key, value := range base {
-		environment[key] = value
-	}
-	if getenv == nil {
-		return environment
-	}
-	for _, name := range referencedNames {
-		value := getenv(name)
-		if filepath.IsAbs(value) {
-			environment[name] = value
-		}
-	}
-	return environment
 }

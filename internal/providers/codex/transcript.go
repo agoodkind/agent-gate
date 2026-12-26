@@ -20,6 +20,7 @@ const codexTranscriptTailBytes int64 = 2 * 1024 * 1024
 var Hooks = func() adapter.Hooks {
 	var hooks adapter.Hooks
 	hooks.ShellTools = []string{"Bash", "shell", "exec_command"}
+	hooks.EditTools = []string{"apply_patch"}
 	reply := adapter.DecisionReply(
 		"block",
 		func(fields rules.FieldSet) string {

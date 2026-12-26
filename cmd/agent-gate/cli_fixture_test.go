@@ -19,8 +19,28 @@ var (
 	cliFixture          = sync.OnceValues(buildCLIFixture)
 )
 
+// TestMain isolates the state and config folders. The hook tests simulate
+// failures, and each failure writes the fail-open log.
 func TestMain(tests *testing.M) {
+	home, err := os.MkdirTemp("", "agent-gate-test-home-")
+	if err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "create test home: %v\n", err)
+		os.Exit(1)
+	}
+
+	for _, name := range []string{"XDG_STATE_HOME", "XDG_CONFIG_HOME"} {
+		if err := os.Setenv(name, filepath.Join(home, name)); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "isolate %s: %v\n", name, err)
+			os.Exit(1)
+		}
+	}
+
 	code := tests.Run()
+	if err := os.RemoveAll(home); err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "remove test home: %v\n", err)
+		code = 1
+	}
+
 	if cliFixtureDirectory != "" {
 		if err := os.RemoveAll(cliFixtureDirectory); err != nil {
 			_, _ = fmt.Fprintf(os.Stderr, "remove Agent Gate CLI fixture: %v\n", err)

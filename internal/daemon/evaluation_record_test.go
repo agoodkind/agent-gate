@@ -190,10 +190,10 @@ func TestBuildHotEvaluationRecordUsesActualFailOpenResult(t *testing.T) {
 				CWD:                 "",
 				Fields:              rules.FieldSet{},
 				Rules:               nil,
-				BlockingViolations:  []rules.Violation{{RuleName: "would-block"}},
+				BlockingViolations:  nil,
 				AuditOnlyViolations: nil,
-				Decision:            hook.ResponseDecisionBlock,
-				DiagnosticText:      "blocked",
+				Decision:            hook.ResponseDecisionAllow,
+				DiagnosticText:      "",
 			},
 			Trace: rules.DecisionTrace{
 				Deterministic: rules.DeterministicTrace{

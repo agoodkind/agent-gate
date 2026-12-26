@@ -472,7 +472,7 @@ func TestAuditUnusableStartupKeepsHistoryHiddenUntilValidReload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertSaysUnevaluated(t, response, hook.FailOpenReasonConfigUnusable)
+	assertBlockedUnchecked(t, response, hook.FailOpenReasonConfigUnusable)
 	if _, err := os.Stat(old.Path); err != nil {
 		t.Fatal(err)
 	}

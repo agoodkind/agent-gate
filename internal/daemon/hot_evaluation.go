@@ -22,6 +22,7 @@ type hotEvaluationCommitInput struct {
 	AppendResult     intake.AppendResult
 	ObservationOrder hotkv.ObservationOrder
 	StartedAt        time.Time
+	Evaluation       hook.EvaluationInput
 	Result           hook.HotEvaluation
 	SystemError      string
 	ErrorMessage     string
@@ -39,7 +40,6 @@ func (s *Server) commitHotEvaluation(
 		systemError = "config_identity_failed"
 		errorMessage = err.Error()
 		configHash = "unknown"
-		result = failOpenHotEvaluation(result)
 	}
 
 	record := buildHotEvaluationRecord(hotEvaluationRecordInput{
@@ -64,7 +64,7 @@ func (s *Server) commitHotEvaluation(
 			"evaluation_recorder_unavailable",
 		)
 
-		return s.discardedVerdict(ctx, input, "evaluation recorder unavailable")
+		return s.unrecordedVerdict(ctx, input, "evaluation recorder unavailable")
 	}
 
 	deferredPending := result.Deferred.Valid && systemError == ""
@@ -134,7 +134,7 @@ func (s *Server) logHotEvaluationFailure(
 ) {
 	input.Log.WarnContext(
 		ctx,
-		"record hot evaluation failed; failing open",
+		"record hot evaluation failed",
 		"receipt_id",
 		input.AppendResult.ReceiptID,
 		"event_id",
@@ -146,41 +146,55 @@ func (s *Server) logHotEvaluationFailure(
 	)
 }
 
-// discardedVerdict renders and records an allow for a call the rules did decide,
-// whose verdict could not be persisted and was therefore dropped.
-//
-// This is the fail-open that most needs saying out loud: unlike a call that was
-// never evaluated, here a rule may have produced a block that the agent will
-// never see. Returning a bare allow would present a discarded block as
-// compliance.
-func (s *Server) discardedVerdict(
+// withholdsCall reports whether an evaluation stops or redirects the agent. The
+// daemon returns such a response even when it cannot save the record.
+func withholdsCall(result hook.HotEvaluation) bool {
+	return result.ExitCode != 0 ||
+		result.Deferred.Decision == hook.ResponseDecisionBlock ||
+		result.Deferred.Decision == hook.ResponseDecisionContinue
+}
+
+// unrecordedVerdict answers a call when the daemon cannot save its evaluation. A
+// block or a continuation keeps its response. An allow uses the failure policy.
+func (s *Server) unrecordedVerdict(
 	ctx context.Context,
 	input hotEvaluationCommitInput,
 	diagnostic string,
 ) *daemonpb.EvaluateHookResponse {
-	system := hook.SystemFromString(input.Intake.System)
-	RecordFailOpen(
-		string(hook.FailOpenReasonVerdictNotRecorded),
-		system.String(),
-		input.Intake.EventName,
-		input.Intake.ToolName,
-		"",
-		diagnostic,
-	)
+	withheld := withholdsCall(input.Result)
 	if s != nil && s.log != nil {
-		s.log.ErrorContext(
-			ctx,
-			"verdict discarded; call allowed without enforcement",
-			"err",
-			diagnostic,
-		)
+		s.log.ErrorContext(ctx, "verdict not recorded", "withheld", withheld, "err", diagnostic)
 	}
 
-	return failOpenEvaluateHookResponseFor(
-		system,
+	if withheld {
+		RecordFailOpen(FailOpenRecord{
+			At:           "",
+			Reason:       string(hook.FailOpenReasonVerdictNotRecorded),
+			System:       input.Intake.System,
+			EventName:    input.Intake.EventName,
+			ToolName:     input.Intake.ToolName,
+			CWD:          input.Intake.Operation.CWD,
+			Detail:       diagnostic,
+			Action:       FailOpenActionEnforced,
+			Unidentified: false,
+		})
+
+		return evaluateHookResponse(hook.Response{
+			Stdout:   input.Result.Stdout,
+			Stderr:   input.Result.Stderr,
+			ExitCode: input.Result.ExitCode,
+		})
+	}
+
+	outcome := ResolveFailure(
+		input.Snapshot.cfg.FailurePolicies(),
+		hook.IdentifyFailedCall(input.Evaluation),
 		hook.FailOpenReasonVerdictNotRecorded,
+		input.Intake.Operation.CWD,
 		diagnostic,
 	)
+
+	return evaluateHookResponse(outcome.Response)
 }
 
 func (s *Server) discardHotCommit(
@@ -191,7 +205,6 @@ func (s *Server) discardHotCommit(
 	result hook.HotEvaluation,
 	commitErr error,
 ) *daemonpb.EvaluateHookResponse {
-	result = failOpenHotEvaluation(result)
 	failureRecord := buildHotEvaluationRecord(hotEvaluationRecordInput{
 		ReceiptID:       input.AppendResult.ReceiptID,
 		EventID:         input.AppendResult.EventID,
@@ -225,5 +238,5 @@ func (s *Server) discardHotCommit(
 		"hot_evaluation_commit_failed",
 	)
 
-	return s.discardedVerdict(ctx, input, commitErr.Error())
+	return s.unrecordedVerdict(ctx, input, commitErr.Error())
 }

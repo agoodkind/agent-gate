@@ -1221,7 +1221,7 @@ func TestEvaluateHook_InvalidJSONFailsClosed(t *testing.T) {
 	}
 }
 
-func TestEvaluateHook_OverloadFailsOpen(t *testing.T) {
+func TestEvaluateHook_OverloadBlocksShellCommand(t *testing.T) {
 	setDaemonTestDirs(t)
 	srv, err := newReadyTestServer(newDiscardLogger(), daemonTestConfig(t))
 	if err != nil {
@@ -1255,9 +1255,7 @@ func TestEvaluateHook_OverloadFailsOpen(t *testing.T) {
 		t.Fatalf("exit_code = %d, want fail-open exit 0", resp.ExitCode)
 	}
 
-	// An overloaded queue means the call was let through without being
-	// evaluated, so it says so rather than looking like a clean allow.
-	assertSaysUnevaluated(t, resp, hook.FailOpenReasonOverloaded)
+	assertBlockedUnchecked(t, resp, hook.FailOpenReasonOverloaded)
 }
 
 func TestEvaluateHook_ConcurrentBurstCompletes(t *testing.T) {
@@ -1863,7 +1861,7 @@ func TestHotPathBlocksBeforeDeferredQueue(t *testing.T) {
 		t.Fatalf("exit_code = %d, want fail-open exit 0", resp.ExitCode)
 	}
 
-	assertSaysUnevaluated(t, resp, hook.FailOpenReasonIntakeWriteFailed)
+	assertBlockedUnchecked(t, resp, hook.FailOpenReasonIntakeWriteFailed)
 }
 
 func TestDeferredReplayAfterRestart(t *testing.T) {

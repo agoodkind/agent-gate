@@ -17,7 +17,14 @@ import (
 
 func TestRecordFailOpenPrunesExistingOversizedEvidence(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	daemon.RecordFailOpen("daemon_unavailable", "claude", "PreToolUse", "Bash", "/repo", "first")
+	daemon.RecordFailOpen(daemon.FailOpenRecord{
+		Reason:    "daemon_unavailable",
+		System:    "claude",
+		EventName: "PreToolUse",
+		ToolName:  "Bash",
+		CWD:       "/repo",
+		Detail:    "first",
+	})
 	path := daemon.FailOpenRecordPath()
 	file, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND, 0o600)
 	if err != nil {
@@ -34,14 +41,14 @@ func TestRecordFailOpenPrunesExistingOversizedEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	daemon.RecordFailOpen(
-		"daemon_unavailable",
-		"claude",
-		"PreToolUse",
-		"Bash",
-		"/repo",
-		"after pruning",
-	)
+	daemon.RecordFailOpen(daemon.FailOpenRecord{
+		Reason:    "daemon_unavailable",
+		System:    "claude",
+		EventName: "PreToolUse",
+		ToolName:  "Bash",
+		CWD:       "/repo",
+		Detail:    "after pruning",
+	})
 	after, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -57,26 +64,28 @@ func TestRecordFailOpenPrunesExistingOversizedEvidence(t *testing.T) {
 	}
 
 	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
-	if len(lines) != 2 {
-		t.Fatalf("records = %d, want the earliest record and the new record", len(lines))
-	}
-
-	for index, expected := range []string{"first", "after pruning"} {
-		var record daemon.FailOpenRecord
-		if err := json.Unmarshal(lines[index], &record); err != nil || record.Detail != expected {
-			t.Fatalf("record %d = %q, %v", index, record.Detail, err)
-		}
+	var record daemon.FailOpenRecord
+	if err := json.Unmarshal(lines[len(lines)-1], &record); err != nil ||
+		record.Detail != "after pruning" || len(lines) != 1 {
+		t.Fatalf("records = %d, last = %q, %v", len(lines), record.Detail, err)
 	}
 
 	summary, err := daemon.FailOpenRecordSummary()
-	if err != nil || !summary.Truncated || summary.Count != 2 {
+	if err != nil || !summary.Truncated || summary.Count != 1 {
 		t.Fatalf("summary = %+v, %v", summary, err)
 	}
 }
 
 func TestRecordFailOpenConcurrentMaintenanceAndAppends(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	daemon.RecordFailOpen("daemon_unavailable", "claude", "PreToolUse", "Bash", "/repo", "initial")
+	daemon.RecordFailOpen(daemon.FailOpenRecord{
+		Reason:    "daemon_unavailable",
+		System:    "claude",
+		EventName: "PreToolUse",
+		ToolName:  "Bash",
+		CWD:       "/repo",
+		Detail:    "initial",
+	})
 	var workers sync.WaitGroup
 	const workerCount = 16
 	const recordsPerWorker = 20
@@ -92,14 +101,14 @@ func TestRecordFailOpenConcurrentMaintenanceAndAppends(t *testing.T) {
 	for worker := range workerCount {
 		workers.Go(func() {
 			for record := range recordsPerWorker {
-				daemon.RecordFailOpen(
-					"daemon_unavailable",
-					"claude",
-					"PreToolUse",
-					"Bash",
-					"/repo",
-					fmt.Sprintf("%d:%d", worker, record),
-				)
+				daemon.RecordFailOpen(daemon.FailOpenRecord{
+					Reason:    "daemon_unavailable",
+					System:    "claude",
+					EventName: "PreToolUse",
+					ToolName:  "Bash",
+					CWD:       "/repo",
+					Detail:    fmt.Sprintf("%d:%d", worker, record),
+				})
 			}
 		})
 	}
@@ -145,20 +154,27 @@ func TestRecordFailOpenConcurrentMaintenanceAndAppends(t *testing.T) {
 
 func TestRecordFailOpenConcurrentAppendsRespectCap(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	daemon.RecordFailOpen("daemon_unavailable", "claude", "PreToolUse", "Bash", "/repo", "earliest")
+	daemon.RecordFailOpen(daemon.FailOpenRecord{
+		Reason:    "daemon_unavailable",
+		System:    "claude",
+		EventName: "PreToolUse",
+		ToolName:  "Bash",
+		CWD:       "/repo",
+		Detail:    "earliest",
+	})
 	var workers sync.WaitGroup
 
 	for range 16 {
 		workers.Go(func() {
 			for range 64 {
-				daemon.RecordFailOpen(
-					"daemon_unavailable",
-					"claude",
-					"PreToolUse",
-					"Bash",
-					"/repo",
-					strings.Repeat("x", 4096),
-				)
+				daemon.RecordFailOpen(daemon.FailOpenRecord{
+					Reason:    "daemon_unavailable",
+					System:    "claude",
+					EventName: "PreToolUse",
+					ToolName:  "Bash",
+					CWD:       "/repo",
+					Detail:    strings.Repeat("x", 4096),
+				})
 			}
 		})
 	}
@@ -186,8 +202,7 @@ func TestRecordFailOpenConcurrentAppendsRespectCap(t *testing.T) {
 		}
 	}
 
-	var earliest daemon.FailOpenRecord
-	if err := json.Unmarshal(lines[0], &earliest); err != nil || earliest.Detail != "earliest" {
-		t.Fatalf("earliest record = %+v, %v", earliest, err)
+	if bytes.Contains(data, []byte("earliest")) {
+		t.Fatal("the log kept its oldest record after it exceeded the size limit")
 	}
 }

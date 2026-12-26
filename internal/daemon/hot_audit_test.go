@@ -11,7 +11,6 @@ import (
 	"goodkind.io/agent-gate/api/daemonpb"
 	"goodkind.io/agent-gate/internal/audit"
 	"goodkind.io/agent-gate/internal/config"
-	"goodkind.io/agent-gate/internal/hook"
 )
 
 func TestHotAuditPersistsOriginalInferenceDecision(t *testing.T) {
@@ -190,7 +189,7 @@ func TestHotAuditPersistsResponseEffects(t *testing.T) {
 	}
 }
 
-func TestHotAuditInsertFailureReturnsFailOpen(t *testing.T) {
+func TestHotAuditInsertFailureKeepsBlock(t *testing.T) {
 	for _, profile := range []string{"full", "minimal"} {
 		t.Run(
 			profile,
@@ -210,7 +209,7 @@ func TestHotAuditInsertFailureReturnsFailOpen(t *testing.T) {
 					t.Fatalf("response = %+v, error = %v", response, err)
 				}
 
-				assertSaysUnevaluated(t, response, hook.FailOpenReasonVerdictNotRecorded)
+				assertKeepsRuleBlock(t, response)
 				if events := readHotAuditEvents(t, server); len(events) != 0 {
 					t.Fatalf("audit survived rollback: %+v", events)
 				}
@@ -229,8 +228,8 @@ func TestHotAuditInsertFailureReturnsFailOpen(t *testing.T) {
 					&verdict,
 					&action,
 					&enforced,
-				); err != nil || verdict != "error" || action != "fail_open" ||
-					enforced {
+				); err != nil || verdict != "error" || action != "deny" ||
+					!enforced {
 					t.Fatalf("fallback = %s/%s/%v, error = %v", verdict, action, enforced, err)
 				}
 			},

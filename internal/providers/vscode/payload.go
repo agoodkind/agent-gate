@@ -11,6 +11,11 @@ import (
 var Hooks = func() adapter.Hooks {
 	var hooks adapter.Hooks
 	hooks.ShellTools = []string{"run_in_terminal", "Bash", "Shell"}
+	hooks.EditTools = []string{
+		"replace_string_in_file",
+		"multi_replace_string_in_file",
+		"create_file",
+	}
 	hooks.Decode = adapter.JSONDecoder[Payload](nil)
 
 	return hooks

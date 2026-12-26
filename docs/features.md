@@ -46,7 +46,15 @@ Deterministic conditions evaluate normalized fields in process. External validat
 
 The [Judge Architecture](judge.md) defines structural inputs, batching, caching, verdict folding, costs, and inference limits.
 
-Hook transport fails open when standard input, the daemon connection, or the remote call fails. These failures return the provider allow response and record visible fail-open evidence. Evaluator errors follow each evaluator's configured error policy.
+Evaluator errors follow each evaluator's configured error policy.
+
+## Handle failed checks
+
+Agent Gate cannot check a call when the daemon is stopped, overloaded, or too slow, or when the configuration does not decode. The `failure_policy` list selects the response. By default, Agent Gate blocks shell commands and file edits, and it allows other calls with a visible warning.
+
+The daemon applies the policy when it can answer. Otherwise, the hook process reads the list from the configuration file and applies it. The configuration recovery command runs before the policy, and an agent can still repair a broken configuration.
+
+A rule decision to block or continue applies even when the daemon cannot save its audit record. Each failure adds an entry to the fail-open log. The log keeps the newest entries within its size limit, and `agent-gate daemon status` reports the totals.
 
 ## Query durable state
 
@@ -81,4 +89,4 @@ agent-gate update status
 
 ## Limits
 
-Hooks depend on the supervised daemon for enforcement. Transport failures allow the provider action. Provider event schemas and response capabilities differ. Inference decisions depend on the configured endpoint and its evidence. Expired history is absent from queries and exports.
+Hooks depend on the supervised daemon for rule evaluation. A tool selector in `failure_policy` cannot match a call when Agent Gate cannot identify the tool. Provider event schemas and response capabilities differ. Inference decisions depend on the configured endpoint and its evidence. Expired history is absent from queries and exports.

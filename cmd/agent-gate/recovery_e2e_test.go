@@ -49,6 +49,48 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 	)
 
 	t.Run(
+		"hook permits recovery when the configuration does not decode",
+		func(t *testing.T) {
+			home := newRecoveryTestHome(t)
+			writeRecoveryTestConfig(t, home, "[[rules]\n")
+
+			exitCode, _, stderr := runRecoveryHook(
+				t,
+				binaryPath,
+				home,
+				recoveryTestToken,
+				recoveryShellCommand(filepath.Join(home, "candidate.toml")),
+			)
+			if exitCode != 0 {
+				t.Fatalf("recovery exit code = %d, stderr = %q", exitCode, stderr)
+			}
+
+			exitCode, _, stderr = runRecoveryHook(
+				t,
+				binaryPath,
+				home,
+				recoveryTestToken,
+				"git status",
+			)
+			assertUncheckedCallBlocked(t, exitCode, stderr)
+		},
+	)
+
+	t.Run(
+		"empty failure policy allows an unchecked command",
+		func(t *testing.T) {
+			home := newRecoveryTestHome(t)
+			writeRecoveryTestConfig(t, home, "failure_policy = []\n")
+
+			exitCode, _, stderr := runRecoveryHook(t, binaryPath, home, "", "git status")
+
+			if exitCode != 0 || !strings.Contains(stderr, "no rule was enforced") {
+				t.Fatalf("exit code = %d, stderr = %q", exitCode, stderr)
+			}
+		},
+	)
+
+	t.Run(
 		"hook requires recovery token",
 		func(t *testing.T) {
 			home := newRecoveryTestHome(t)
@@ -56,12 +98,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 
 			exitCode, _, stderr := runRecoveryHook(t, binaryPath, home, "", commandText)
 
-			if exitCode != 0 {
-				t.Fatalf("exit code = %d, want fail-open exit 0", exitCode)
-			}
-			if !strings.Contains(stderr, "no rule was enforced") {
-				t.Fatalf("stderr = %q, want daemon-unavailable warning", stderr)
-			}
+			assertUncheckedCallBlocked(t, exitCode, stderr)
 		},
 	)
 
@@ -102,12 +139,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 
 			exitCode, _, stderr := runRecoveryHook(t, binaryPath, home, "", commandText)
 
-			if exitCode != 0 {
-				t.Fatalf("exit code = %d, want fail-open exit 0", exitCode)
-			}
-			if !strings.Contains(stderr, "no rule was enforced") {
-				t.Fatalf("stderr = %q, want daemon-unavailable warning", stderr)
-			}
+			assertUncheckedCallBlocked(t, exitCode, stderr)
 		},
 	)
 
@@ -126,12 +158,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				commandText,
 			)
 
-			if exitCode != 0 {
-				t.Fatalf("exit code = %d, want fail-open exit 0", exitCode)
-			}
-			if !strings.Contains(stderr, "no rule was enforced") {
-				t.Fatalf("stderr = %q, want daemon-unavailable warning", stderr)
-			}
+			assertUncheckedCallBlocked(t, exitCode, stderr)
 		},
 	)
 
@@ -150,12 +177,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				commandText,
 			)
 
-			if exitCode != 0 {
-				t.Fatalf("exit code = %d, want fail-open exit 0", exitCode)
-			}
-			if !strings.Contains(stderr, "no rule was enforced") {
-				t.Fatalf("stderr = %q, want daemon-unavailable warning", stderr)
-			}
+			assertUncheckedCallBlocked(t, exitCode, stderr)
 		},
 	)
 
@@ -174,12 +196,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				commandText,
 			)
 
-			if exitCode != 0 {
-				t.Fatalf("exit code = %d, want fail-open exit 0", exitCode)
-			}
-			if !strings.Contains(stderr, "no rule was enforced") {
-				t.Fatalf("stderr = %q, want daemon-unavailable warning", stderr)
-			}
+			assertUncheckedCallBlocked(t, exitCode, stderr)
 		},
 	)
 
@@ -198,12 +215,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				commandText,
 			)
 
-			if exitCode != 0 {
-				t.Fatalf("exit code = %d, want fail-open exit 0", exitCode)
-			}
-			if !strings.Contains(stderr, "no rule was enforced") {
-				t.Fatalf("stderr = %q, want daemon-unavailable warning", stderr)
-			}
+			assertUncheckedCallBlocked(t, exitCode, stderr)
 		},
 	)
 
@@ -222,12 +234,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				commandText,
 			)
 
-			if exitCode != 0 {
-				t.Fatalf("exit code = %d, want fail-open exit 0", exitCode)
-			}
-			if !strings.Contains(stderr, "no rule was enforced") {
-				t.Fatalf("stderr = %q, want daemon-unavailable warning", stderr)
-			}
+			assertUncheckedCallBlocked(t, exitCode, stderr)
 		},
 	)
 
@@ -245,12 +252,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				commandText,
 			)
 
-			if exitCode != 0 {
-				t.Fatalf("exit code = %d, want fail-open exit 0", exitCode)
-			}
-			if !strings.Contains(stderr, "no rule was enforced") {
-				t.Fatalf("stderr = %q, want daemon-unavailable warning", stderr)
-			}
+			assertUncheckedCallBlocked(t, exitCode, stderr)
 		},
 	)
 
@@ -296,12 +298,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				"claude",
 			)
 
-			if exitCode != 0 {
-				t.Fatalf("exit code = %d, want fail-open exit 0", exitCode)
-			}
-			if !strings.Contains(stderr, "no rule was enforced") {
-				t.Fatalf("stderr = %q, want daemon-unavailable warning", stderr)
-			}
+			assertUncheckedCallBlocked(t, exitCode, stderr)
 		},
 	)
 
@@ -553,5 +550,15 @@ func assertRecoveryTestFile(t *testing.T, path string, want string) {
 	}
 	if string(content) != want {
 		t.Fatalf("%s content = %q, want %q", path, content, want)
+	}
+}
+
+func assertUncheckedCallBlocked(t *testing.T, exitCode int, stderr string) {
+	t.Helper()
+	if exitCode != 2 || !strings.Contains(
+		stderr,
+		"could not check this call (daemon_unavailable)",
+	) {
+		t.Fatalf("exit code = %d, stderr = %q, want a blocked call", exitCode, stderr)
 	}
 }
