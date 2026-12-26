@@ -21,7 +21,7 @@ require (
 	golang.org/x/sys v0.51.0
 	goodkind.io/clyde v0.0.0-20261210054600-ca4a94aa50c9
 	goodkind.io/gklog v0.5.1
-	goodkind.io/gksyntax v0.1.1-0.20261223205946-fff391bf1642
+	goodkind.io/gksyntax v0.1.1-0.20261226221245-77c177a599dc
 	goodkind.io/go-makefile v0.1.1
 	goodkind.io/lm-semantic-search v0.0.0-20261210092845-bd3059c2a308
 	google.golang.org/grpc v1.86.0
@@ -133,6 +133,7 @@ require (
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 	k8s.io/klog/v2 v2.140.0 // indirect
+	mvdan.cc/sh/v3 v3.15.0 // indirect
 )
 
 exclude goodkind.io/go-makefile/selfupdate v0.0.0-20260704015044-f28c82087910

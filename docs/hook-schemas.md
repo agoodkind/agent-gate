@@ -379,6 +379,8 @@ The typed payload fields above can be combined with daemon-computed selectors:
 - `effective_cwd` chooses the operation-level directory, applies shell `cd`
   transitions, and falls back to the payload directory.
 - `cmd_segments` exposes parsed shell command segments.
+- `cmd_structure` lists the constructs that join, nest, or hide commands. See
+  [Command structure](#command-structure).
 - `cmd_comments` and `cmd_double_hyphen_prose` isolate prose-like command text.
 - `cmd_redirections` exposes direct output redirections.
 - `cmd_write_targets` exposes parsed local write targets.
@@ -414,3 +416,29 @@ boundary.
 The annotated [../config.toml.example](../config.toml.example) shows how these
 selectors participate in deterministic, external-validator, and inference
 conditions.
+
+## Command structure
+
+`cmd_structure` has one line for each construct in a shell command. It is empty
+for a single command without variables.
+
+| Entry | Meaning |
+| --- | --- |
+| `and`, `or`, `pipe` | Two commands joined by `&&`, `||`, or a pipe |
+| `sequence` | A command after `;` or a new line |
+| `background` | A command that runs in the background |
+| `substitution`, `process_substitution` | A command inside `$(...)`, backticks, or `<(...)` |
+| `subshell`, `group`, `function` | Commands in parentheses, braces, or a function |
+| `conditional`, `loop` | `if` and `case`, or `for`, `while`, `until`, `select`, and `repeat` |
+| `assigns NAME` | The command sets a shell variable |
+| `uses NAME` | The shell expands a variable |
+| `embedded_shell` | Another shell runs text, such as `bash -c`, `eval`, or `ssh` |
+| `unresolved` | A command depends on a value that is known only when it runs |
+| `uncertain` | A parser rejects the command, or two parsers disagree about it |
+| `undeclared_tool` | The provider does not declare the tool as a shell tool |
+
+The entries of an embedded shell script follow its `embedded_shell` entry. A
+setting before one program, such as `FOO=bar make`, does not add an entry.
+
+The [simple commands rule](../examples/rules/simple-commands-only.toml) lists the
+entries it allows and blocks every other entry.
