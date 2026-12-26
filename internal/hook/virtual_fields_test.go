@@ -20,6 +20,7 @@ var syntheticSelectors = []string{
 	"cmd_double_hyphen_prose",
 	"cmd_redirections",
 	"cmd_write_targets",
+	"cmd_delete_targets",
 	"patch_write_targets",
 	"authored_command_text",
 	"credential_read_targets",

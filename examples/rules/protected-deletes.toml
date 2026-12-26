@@ -1,0 +1,59 @@
+# Block a command that deletes a system folder, a mounted volume, the home
+# folder, or a repository's main checkout. Deletes of ordinary files and folders
+# stay allowed.
+#
+# Add each folder that must survive to paths. A delete of a folder that contains
+# a listed path also matches.
+
+[[rules]]
+name = "protected-deletes"
+description = "Block deletes of volumes, home folders, and main checkouts."
+events = [
+    "PreToolUse",
+    "preToolUse",
+    "beforeShellExecution",
+    "BeforeTool",
+]
+action = "block"
+violation_message = "This command deletes a protected folder, or a path that Agent Gate cannot read from the command. Type the full path of the exact file or folder to delete. Do not use a variable, `$(...)`, or `xargs` for the path. If the folder is a volume, a home folder, or a main checkout, ask the user to delete it."
+
+[[rules.conditions]]
+kind = "shell_delete"
+
+[rules.conditions.delete_policy]
+paths = [
+    "/",
+    "/Applications",
+    "/Library",
+    "/System",
+    "/Users",
+    "/Volumes",
+    "/bin",
+    "/etc",
+    "/home",
+    "/opt",
+    "/private",
+    "/usr",
+    "/var",
+    "~",
+    "~/.ssh",
+    "~/Desktop",
+    "~/Documents",
+    "~/Library",
+]
+# Each mounted volume and each user's home folder.
+children_of = [
+    "/Users",
+    "/Volumes",
+    "/home",
+]
+primary_checkouts = true
+# A clone in a temporary folder is not protected.
+allow_inside = [
+    "/tmp",
+    "/var/folders",
+    "/var/tmp",
+]
+unresolved = "match"
+# A remote path belongs to another machine or a container.
+remote = "ignore"

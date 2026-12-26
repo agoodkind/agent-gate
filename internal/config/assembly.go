@@ -30,8 +30,8 @@ func compileCondition(
 
 	switch ConditionKind(condition.Kind) {
 	case ConditionKindRegex, ConditionKindCommand, ConditionKindProject, ConditionKindDiff,
-		ConditionKindShellRead, ConditionKindShellWrite, ConditionKindExec,
-		ConditionKindGitDefaultBranch,
+		ConditionKindShellRead, ConditionKindShellWrite, ConditionKindShellDelete,
+		ConditionKindExec, ConditionKindGitDefaultBranch,
 		ConditionKindGitPrimaryCheckout, ConditionKindGitRefMove, ConditionKindInfer:
 	default:
 		log.Error(
@@ -221,7 +221,7 @@ func compileConditionFields(
 		return err
 	}
 
-	if err := validateShellWriteSpecConfig(ruleName, index, condition); err != nil {
+	if err := validateTargetConfig(ruleName, index, condition); err != nil {
 		return err
 	}
 

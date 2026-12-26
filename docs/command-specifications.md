@@ -82,6 +82,28 @@ The descriptor default is `match`. The condition default is `true`. A rule's
 action determines whether a matching condition blocks or records an audit result.
 The `cmd_write_targets` selector returns resolved paths only.
 
+## Delete policies
+
+A `shell_delete` condition compares each path that a command deletes with its
+`delete_policy` table. The comparison resolves symbolic links and uses the
+filesystem's own rules for upper and lower case.
+
+| Setting | Effect |
+|---|---|
+| `paths` | Match a delete of the path, of a folder that contains it, or of everything inside it. |
+| `children_of` | Match a delete of each folder directly inside these folders, or of everything in one of them. |
+| `primary_checkouts` | Match a delete of a repository's main checkout or its `.git` folder. |
+| `allow_inside` | Exempt targets inside these folders from `children_of` and `primary_checkouts`. |
+| `unresolved` | `match` or `ignore` a path that depends on a runtime value. |
+| `remote` | `match` or `ignore` a delete on another machine or in a container. |
+
+Paths are absolute or start with `~`, and cannot contain a glob. The `unresolved`
+and `remote` settings are required. A delete of one file inside a listed path does
+not match.
+
+The [protected deletes rule](../examples/rules/protected-deletes.toml) protects
+system folders, volumes, home folders, and main checkouts.
+
 ## Read and enumeration descriptions
 
 A `read_specs` entry can select operands with `arguments`. The legacy positional,

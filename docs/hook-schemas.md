@@ -384,6 +384,8 @@ The typed payload fields above can be combined with daemon-computed selectors:
 - `cmd_comments` and `cmd_double_hyphen_prose` isolate prose-like command text.
 - `cmd_redirections` exposes direct output redirections.
 - `cmd_write_targets` exposes parsed local write targets.
+- `cmd_delete_targets` lists the local paths that a command deletes. It omits
+  paths that depend on a runtime value and paths on another machine.
 - `patch_write_targets` exposes file targets from patch envelopes.
 - `authored_command_text` keeps added patch lines and command text outside patch envelopes.
 - `credential_read_targets` exposes native read paths, shell and interpreter

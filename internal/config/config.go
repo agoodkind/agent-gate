@@ -133,6 +133,7 @@ type Condition struct {
 	EnumerationSpecs  []EnumerationSpec  `toml:"enumeration_specs"`
 	RecursiveGlobs    bool               `toml:"recursive_globs"`
 	MatchUnresolved   *bool              `toml:"match_unresolved"`
+	DeletePolicy      *DeletePolicy      `toml:"delete_policy"`
 
 	// Exec condition fields. Command is the argv executed synchronously as an
 	// external validator (no shell). TimeoutMs bounds the run. RetryCount is the
