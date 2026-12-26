@@ -370,6 +370,7 @@ func TestRunBatchInferenceFetchesTranscriptOnce(t *testing.T) {
 		ConversationID:   "conv-1",
 		CWD:              "/repo",
 		ToolName:         "Bash",
+		ShellTool:        true,
 		ToolInputCommand: "rm -rf /",
 	}
 	rules := []config.Rule{
@@ -422,6 +423,7 @@ func TestRunBatchInferenceContextUnavailableSkipsJudge(t *testing.T) {
 		ConversationID:   "conv-1",
 		CWD:              "/repo",
 		ToolName:         "Bash",
+		ShellTool:        true,
 		ToolInputCommand: "ls",
 	}
 	rules := []config.Rule{
@@ -476,6 +478,7 @@ func TestRunBatchInferenceNoEndpointJudgesContextless(t *testing.T) {
 		ConversationID:   "conv-1",
 		CWD:              "/repo",
 		ToolName:         "Bash",
+		ShellTool:        true,
 		ToolInputCommand: "ls",
 	}
 	rules := []config.Rule{

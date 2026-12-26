@@ -24,6 +24,8 @@ type Reply struct {
 // Hooks defines how a provider adapts events and responses.
 // An omitted operation preserves the shared behavior.
 type Hooks struct {
+	// ShellTools lists the provider's shell tools. The comparison ignores case.
+	ShellTools    []string
 	Reply         map[string]Reply
 	Deny          map[string]func(string) []byte
 	Observe       func(*hotkv.Store, rules.FieldSet) rules.FieldSet

@@ -113,7 +113,8 @@ func TestAuditRecordsAPartiallyProbedExpansion(t *testing.T) {
 	}
 
 	fields := rules.FieldSet{
-		ToolName: "Bash",
+		ToolName:  "Bash",
+		ShellTool: true,
 		ToolInputCommand: "grep -rn pattern " +
 			filepath.Join(directory, "unreadable") + " " +
 			filepath.Join(directory, "indexed"),
@@ -194,7 +195,8 @@ func TestAuditOmitsThePartialFlagWhenEveryTargetWasProbed(t *testing.T) {
 	}
 
 	fields := rules.FieldSet{
-		ToolName: "Bash",
+		ToolName:  "Bash",
+		ShellTool: true,
 		ToolInputCommand: "grep -rn pattern " +
 			filepath.Join(directory, "clean") + " " +
 			filepath.Join(directory, "indexed"),

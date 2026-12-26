@@ -49,6 +49,8 @@ func testFields(payload map[string]any) rules.FieldSet {
 
 	if value, ok := payload["tool_name"].(string); ok {
 		fields.ToolName = value
+		fields.ShellTool = strings.EqualFold(value, "bash") ||
+			strings.EqualFold(value, "shell")
 	}
 
 	if value, ok := payload["file_path"].(string); ok {

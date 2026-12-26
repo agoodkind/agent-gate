@@ -238,6 +238,32 @@ func TestAntigravityBlocks(t *testing.T) {
 	}
 }
 
+// TestAntigravityShellRules checks a rule on a parsed command field. These
+// fields are empty unless the provider declares its shell tool.
+func TestAntigravityShellRules(t *testing.T) {
+	const raw = `{"hookEventName":"PreToolUse","conversationId":"c1",` +
+		`"toolCall":{"id":"1","name":%q,"args":{"CommandLine":"cd /tmp; rm -rf data"}}}`
+
+	rule := testProviderRule(
+		t,
+		"check",
+		`(?m)^rm -rf`,
+		[]string{"PreToolUse"},
+		[]string{"cmd_segments"},
+		"blocked",
+	)
+
+	for tool, want := range map[string]hook.ResponseDecision{
+		"run_command": hook.ResponseDecisionBlock,
+		"list_dir":    hook.ResponseDecisionAllow,
+	} {
+		result := evaluateAntigravity(t, fmt.Sprintf(raw, tool), rule)
+		if result.Deferred.Decision != want {
+			t.Errorf("%s: decision %s, want %s", tool, result.Deferred.Decision, want)
+		}
+	}
+}
+
 func TestAntigravityToolFields(t *testing.T) {
 	edit, err := hook.ParseHookPayload(
 		hook.SystemAntigravity,
@@ -258,6 +284,30 @@ func TestAntigravityToolFields(t *testing.T) {
 	if fields.ToolInputFilePath != "/work/file" || fields.ToolInputOldString != "old" ||
 		fields.ToolInputNewString != "new" {
 		t.Fatalf("unexpected edit fields: %+v", fields)
+	}
+
+	edits, err := hook.ParseHookPayload(
+		hook.SystemAntigravity,
+		[]byte(
+			`{
+		"hookEventName":"PreToolUse",
+		"toolCall":{"id":"edit-2","name":"edit_file","args":{
+			"Path":"/work/file","Edits":[
+				{"Target":"old 1","Replacement":"new 1"},
+				{"Target":"old 2","Replacement":"new 2"}
+			]
+		}}
+	}`,
+		),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fields = edits.Fields()
+	if fields.ToolInputOldString != "old 1\nold 2" ||
+		fields.ToolInputNewString != "new 1\nnew 2" || len(fields.EditsNewString) != 2 {
+		t.Fatalf("unexpected fields for several edits: %+v", fields)
 	}
 
 	result, err := hook.ParseHookPayload(

@@ -10,6 +10,7 @@ import (
 // Hooks registers the VS Code event decoder.
 var Hooks = func() adapter.Hooks {
 	var hooks adapter.Hooks
+	hooks.ShellTools = []string{"run_in_terminal", "Bash", "Shell"}
 	hooks.Decode = adapter.JSONDecoder[Payload](nil)
 
 	return hooks

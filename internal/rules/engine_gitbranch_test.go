@@ -172,6 +172,7 @@ field_paths = ["cmd_write_targets"]
 			func(t *testing.T) {
 				fields := rules.FieldSet{
 					ToolName:         "Bash",
+					ShellTool:        true,
 					ToolInputCommand: "bash -c \"cd " + tc.repo + " && echo x > f.txt\"",
 					CWD:              t.TempDir(),
 				}
@@ -211,6 +212,7 @@ target_mode = "all_operands"
 	onMain := makeGitRepo(t, true)
 	fields := rules.FieldSet{
 		ToolName:         "Bash",
+		ShellTool:        true,
 		ToolInputCommand: "writer-all f.txt",
 		CWD:              onMain,
 	}
@@ -290,6 +292,7 @@ kind = "git_default_branch"
 			func(t *testing.T) {
 				fields := rules.FieldSet{
 					ToolName:         "Bash",
+					ShellTool:        true,
 					ToolInputCommand: tc.command,
 					CWD:              t.TempDir(),
 				}

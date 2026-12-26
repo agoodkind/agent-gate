@@ -16,6 +16,7 @@ var Hooks = newHooks()
 
 func newHooks() adapter.Hooks {
 	var hooks adapter.Hooks
+	hooks.ShellTools = []string{"run_command"}
 	reply := adapter.DecisionReply(
 		"continue",
 		func(fields rules.FieldSet) string {

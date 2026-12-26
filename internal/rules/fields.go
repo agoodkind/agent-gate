@@ -11,24 +11,26 @@ import (
 
 // FieldSet is the closed collection of values rule selectors can inspect.
 type FieldSet struct {
-	ReplyText            string
-	HookEventName        string
-	SessionID            string
-	ConversationID       string
-	InvocationNum        string
-	GenerationID         string
-	Model                string
-	CursorVersion        string
-	LoopCount            *int
-	UserEmail            string
-	TranscriptPath       string
-	CWD                  string
-	EffectiveCWD         string
-	PermissionMode       string
-	AgentID              string
-	AgentType            string
-	TurnID               string
-	ToolName             string
+	ReplyText      string
+	HookEventName  string
+	SessionID      string
+	ConversationID string
+	InvocationNum  string
+	GenerationID   string
+	Model          string
+	CursorVersion  string
+	LoopCount      *int
+	UserEmail      string
+	TranscriptPath string
+	CWD            string
+	EffectiveCWD   string
+	PermissionMode string
+	AgentID        string
+	AgentType      string
+	TurnID         string
+	ToolName       string
+	// ShellTool reports that the provider declares ToolName as a shell tool.
+	ShellTool            bool
 	ToolUseID            string
 	ToolInputCommand     string
 	ToolInputFilePath    string
@@ -390,19 +392,7 @@ func (fields FieldSet) hasShellCommandContext() bool {
 		return true
 	}
 
-	return isShellToolName(fields.ToolName)
-}
-
-var shellToolNames = map[string]struct{}{
-	"bash":  {},
-	"shell": {},
-	"sh":    {},
-	"zsh":   {},
-}
-
-func isShellToolName(toolName string) bool {
-	_, ok := shellToolNames[strings.ToLower(strings.TrimSpace(toolName))]
-	return ok
+	return fields.ShellTool
 }
 
 func (fields FieldSet) effectiveCWD() string {

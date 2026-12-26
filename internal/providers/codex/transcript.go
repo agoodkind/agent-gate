@@ -19,6 +19,7 @@ const codexTranscriptTailBytes int64 = 2 * 1024 * 1024
 // Hooks adds the working directory when Codex omits it.
 var Hooks = func() adapter.Hooks {
 	var hooks adapter.Hooks
+	hooks.ShellTools = []string{"Bash", "shell", "exec_command"}
 	reply := adapter.DecisionReply(
 		"block",
 		func(fields rules.FieldSet) string {

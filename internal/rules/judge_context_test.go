@@ -14,6 +14,7 @@ import (
 func TestResolveJudgeContextFieldSelector(t *testing.T) {
 	fields := FieldSet{
 		ToolName:         "Bash",
+		ShellTool:        true,
 		CWD:              "/repo",
 		ToolInputCommand: "echo hi > /tmp/out.txt",
 	}
@@ -47,6 +48,7 @@ func TestResolveCheckoutStatusOutsideRepo(t *testing.T) {
 	ctx := WithGitStateReader(context.Background(), stub)
 	fields := FieldSet{
 		ToolName:         "Bash",
+		ShellTool:        true,
 		CWD:              "/tmp/work",
 		ToolInputCommand: "echo hi > /tmp/out.txt",
 	}
@@ -77,7 +79,12 @@ func TestResolveCheckoutStatusOutsideRepo(t *testing.T) {
 // heading, and that a checkout_status fact suppresses the raw working-directory
 // lines so the judge decides from the labeled fact.
 func TestBuildJudgeInputRendersFacts(t *testing.T) {
-	fields := FieldSet{CWD: "/repo", ToolName: "Bash", ToolInputCommand: "git status"}
+	fields := FieldSet{
+		CWD:              "/repo",
+		ToolName:         "Bash",
+		ShellTool:        true,
+		ToolInputCommand: "git status",
+	}
 	facts := []judgeContextFact{
 		{
 			Label:              "checkout_status effective_cwd",
@@ -115,7 +122,12 @@ func TestBuildJudgeInputRendersFacts(t *testing.T) {
 // only a field-path fact still sees the raw working-directory lines, so the
 // suppression is scoped to rules that opt into checkout_status.
 func TestBuildJudgeInputKeepsCwdWithoutCheckoutStatus(t *testing.T) {
-	fields := FieldSet{CWD: "/repo", ToolName: "Bash", ToolInputCommand: "git status"}
+	fields := FieldSet{
+		CWD:              "/repo",
+		ToolName:         "Bash",
+		ShellTool:        true,
+		ToolInputCommand: "git status",
+	}
 	facts := []judgeContextFact{
 		{Label: "cmd_write_targets", Value: "/tmp/out.txt", FromCheckoutStatus: false},
 	}

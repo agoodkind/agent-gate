@@ -3,6 +3,7 @@ package hook
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 
 	"goodkind.io/agent-gate/internal/rules"
 )
@@ -73,11 +74,15 @@ type antigravityPreToolUse struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 		Args struct {
-			CommandLine string          `json:"CommandLine"`
-			Path        string          `json:"Path"`
-			Content     string          `json:"Content"`
-			Target      string          `json:"Target"`
-			Replacement string          `json:"Replacement"`
+			CommandLine string `json:"CommandLine"`
+			Path        string `json:"Path"`
+			Content     string `json:"Content"`
+			Target      string `json:"Target"`
+			Replacement string `json:"Replacement"`
+			Edits       []struct {
+				Target      string `json:"Target"`
+				Replacement string `json:"Replacement"`
+			} `json:"Edits"`
 			Prompt      string          `json:"Prompt"`
 			ToolSummary string          `json:"toolSummary"`
 			Query       string          `json:"query"`
@@ -99,6 +104,17 @@ func (p antigravityPreToolUse) Fields() rules.FieldSet {
 	fields.ToolInputContent = args.Content
 	fields.ToolInputOldString = args.Target
 	fields.ToolInputNewString = args.Replacement
+
+	for _, edit := range args.Edits {
+		fields.EditsOldString = append(fields.EditsOldString, edit.Target)
+		fields.EditsNewString = append(fields.EditsNewString, edit.Replacement)
+	}
+
+	if len(args.Edits) > 0 {
+		fields.ToolInputOldString = strings.Join(fields.EditsOldString, "\n")
+		fields.ToolInputNewString = strings.Join(fields.EditsNewString, "\n")
+	}
+
 	fields.ToolInputPrompt = args.Prompt
 	fields.ToolInputDescription = args.ToolSummary
 	fields.ToolInputQuery = args.Query

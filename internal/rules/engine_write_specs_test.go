@@ -29,6 +29,7 @@ target_mode = "all_operands"
 	cwd := t.TempDir()
 	fields := rules.FieldSet{
 		ToolName:         "Bash",
+		ShellTool:        true,
 		ToolInputCommand: "writer-all generated.txt",
 		CWD:              cwd,
 	}
