@@ -74,6 +74,7 @@ func combinePaths(parts ...[]string) []string {
 var virtualFields = []string{
 	"effective_cwd",
 	"cmd_segments",
+	"cmd_structure",
 	"cmd_comments",
 	"cmd_double_hyphen_prose",
 	"cmd_redirections",

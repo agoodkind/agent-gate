@@ -7,6 +7,7 @@ import (
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
+	"goodkind.io/gksyntax/shelldecomp"
 )
 
 // FieldSet is the closed collection of values rule selectors can inspect.
@@ -144,6 +145,7 @@ var fieldStringAccessors = map[config.FieldSelector]func(FieldSet) string{
 	config.FieldBaseCWD:              func(f FieldSet) string { return f.BaseCWD() },
 	config.FieldEffectiveCWD:         func(f FieldSet) string { return f.effectiveCWD() },
 	config.FieldCmdSegments:          func(f FieldSet) string { return f.CmdSegments() },
+	config.FieldCmdStructure:         func(f FieldSet) string { return f.CmdStructure() },
 	config.FieldCmdComments:          func(f FieldSet) string { return f.CmdComments() },
 	config.FieldCmdDoubleHyphenProse: func(f FieldSet) string { return f.CmdDoubleHyphenProse() },
 	config.FieldCmdRedirections:      func(f FieldSet) string { return f.CmdRedirections() },
@@ -325,6 +327,43 @@ func (fields FieldSet) CmdSegments() string {
 	}
 
 	return strings.Join(segments, "\n")
+}
+
+// undeclaredTool marks a command from a tool without a provider declaration.
+const undeclaredTool = "undeclared_tool"
+
+// CmdStructure returns the constructs in the command, with one entry on each
+// line. Variables include their name, such as "uses HOME".
+//
+// A single command without variables returns an empty string. The result for an
+// undeclared tool starts with undeclared_tool, before the constructs. An
+// edit tool sends file data in this field and returns an empty string.
+//
+//   - "git log | head" returns "pipe".
+//   - "rm -rf \"$WT\"" returns "uses WT".
+func (fields FieldSet) CmdStructure() string {
+	command := fields.CommandValue()
+	if command == "" || fields.EditTool {
+		return ""
+	}
+
+	constructs := shelldecomp.Constructs(command)
+	lines := make([]string, 0, len(constructs)+1)
+
+	if !fields.hasShellCommandContext() {
+		lines = append(lines, undeclaredTool)
+	}
+
+	for _, construct := range constructs {
+		line := string(construct.Kind)
+		if construct.Name != "" {
+			line += " " + construct.Name
+		}
+
+		lines = append(lines, line)
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 // CmdComments returns unquoted shell comments from the active command field.

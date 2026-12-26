@@ -36,6 +36,8 @@ const (
 	FieldEffectiveCWD
 	// FieldCmdSegments selects the chained command segments.
 	FieldCmdSegments
+	// FieldCmdStructure selects the constructs that join, nest, or hide commands.
+	FieldCmdStructure
 	// FieldCmdComments selects unquoted shell comments from command fields.
 	FieldCmdComments
 	// FieldCmdDoubleHyphenProse selects command tokens where ASCII double
@@ -260,6 +262,7 @@ var fieldSelectorByPath = map[string]FieldSelector{
 	"base_cwd":                     FieldBaseCWD,
 	"effective_cwd":                FieldEffectiveCWD,
 	"cmd_segments":                 FieldCmdSegments,
+	"cmd_structure":                FieldCmdStructure,
 	"cmd_comments":                 FieldCmdComments,
 	"cmd_double_hyphen_prose":      FieldCmdDoubleHyphenProse,
 	"cmd_redirections":             FieldCmdRedirections,

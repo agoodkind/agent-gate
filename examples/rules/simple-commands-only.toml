@@ -1,0 +1,25 @@
+# Allow one shell command, or two commands joined by && or a pipe. Block every
+# other structure, including entries that a later version adds.
+#
+# The first alternative matches a line outside the allowed list. Add a variable
+# to that list to allow its use, such as "uses GH_TOKEN". The second alternative
+# matches two joins in one command.
+
+[[rules]]
+name = "simple-commands-only"
+description = "Allow only shell commands that a person can read at a glance."
+events = [
+    "PreToolUse",
+    "preToolUse",
+    "beforeShellExecution",
+    "BeforeTool",
+]
+field_paths = [
+    "cmd_structure",
+]
+pattern = '''(?mx)
+^(?!(?:and|pipe|embedded_shell|undeclared_tool|uses\ HOME)$).+$
+| ^(?:and|pipe)$(?s:.*)^(?:and|pipe)$
+'''
+action = "block"
+violation_message = "This command is too complex to review. Run one command in each tool use, or join two commands with one `&&` or one pipe. Do not use `;`, `||`, a new line between commands, loops, `$(...)`, or shell variables. Type the real value, such as the full path, instead of a variable. Read each result before you run the next command."
