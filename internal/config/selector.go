@@ -54,6 +54,8 @@ const (
 	// FieldCmdWriteTargets selects the effective filesystem targets a command
 	// writes (redirects, tee, sed -i, patch, git apply), newline-joined.
 	FieldCmdWriteTargets
+	// FieldCmdDeleteTargets selects the local paths that a command deletes.
+	FieldCmdDeleteTargets
 	// FieldPatchWriteTargets selects the files a patch-format tool call writes,
 	// newline-joined. Codex apply_patch carries its targets inside the patch
 	// body rather than in a path field, so a rule keyed on tool_input.file_path
@@ -269,6 +271,7 @@ var fieldSelectorByPath = map[string]FieldSelector{
 	"cmd_read_targets":             FieldCmdReadTargets,
 	"credential_read_targets":      FieldCredentialReadTargets,
 	"cmd_write_targets":            FieldCmdWriteTargets,
+	"cmd_delete_targets":           FieldCmdDeleteTargets,
 	"patch_write_targets":          FieldPatchWriteTargets,
 	"authored_command_text":        FieldAuthoredCommandText,
 	"exec_targets":                 FieldExecTargets,

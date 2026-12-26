@@ -335,7 +335,8 @@ func isMatchingConditionKind(c *config.Condition) bool {
 	case config.ConditionKindRegex,
 		config.ConditionKindDiff,
 		config.ConditionKindShellRead,
-		config.ConditionKindShellWrite:
+		config.ConditionKindShellWrite,
+		config.ConditionKindShellDelete:
 		return true
 	case config.ConditionKindCommand, config.ConditionKindProject, config.ConditionKindExec,
 		config.ConditionKindGitDefaultBranch,
@@ -502,6 +503,11 @@ func (r *ruleRegexCondition) Execute(
 		return matchedRuleOutcome(r.rule, violations), nil
 	case config.ConditionKindShellWrite:
 		return matchedRuleOutcome(r.rule, evalShellWriteCondition(r.fields, c, r.rule)), nil
+	case config.ConditionKindShellDelete:
+		violations := evalShellDeleteCondition(ctx, r.fields, c, r.rule, matchLimit)
+		r.budget.Consume(len(violations))
+
+		return matchedRuleOutcome(r.rule, violations), nil
 	case config.ConditionKindShellRead:
 		violations := evalShellReadCondition(r.fields, c, r.rule, matchLimit)
 		r.budget.Consume(len(violations))

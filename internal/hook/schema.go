@@ -79,6 +79,7 @@ var virtualFields = []string{
 	"cmd_double_hyphen_prose",
 	"cmd_redirections",
 	"cmd_write_targets",
+	"cmd_delete_targets",
 	"patch_write_targets",
 	"authored_command_text",
 	"credential_read_targets",
@@ -857,6 +858,7 @@ func isKnownConditionKind(kind string) bool {
 	switch config.ConditionKind(kind) {
 	case "", config.ConditionKindRegex, config.ConditionKindCommand, config.ConditionKindProject,
 		config.ConditionKindDiff, config.ConditionKindShellRead, config.ConditionKindShellWrite,
+		config.ConditionKindShellDelete,
 		config.ConditionKindExec, config.ConditionKindGitDefaultBranch,
 		config.ConditionKindGitPrimaryCheckout, config.ConditionKindGitRefMove,
 		config.ConditionKindInfer:

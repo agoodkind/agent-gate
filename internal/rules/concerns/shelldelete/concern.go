@@ -1,0 +1,87 @@
+// Package shelldelete compares the paths that a shell command deletes with a
+// configured policy.
+package shelldelete
+
+import (
+	"os"
+	"strings"
+
+	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/gitbranch"
+	"goodkind.io/gksyntax/shelldecomp"
+)
+
+// StateReader returns the repository state for a path.
+type StateReader func(string) (gitbranch.State, error)
+
+// Match is one delete target that the policy selects. Start and End are the
+// position of the target in the command.
+type Match struct {
+	Target shelldecomp.DeleteTarget
+	Start  int
+	End    int
+}
+
+// Targets returns the paths that a command deletes when it starts in cwd.
+//
+// It expands ~ to the home folder of the current user. A path that depends on
+// a runtime value has Resolvable false.
+//
+//   - "rm a" in /work returns /work/a.
+//   - "rm -rf /a/*" returns /a with the pattern "*".
+func Targets(command string, cwd string) []shelldecomp.DeleteTarget {
+	return shelldecomp.Parse(command, cwd, homeFolder()).DeleteTargets()
+}
+
+// Evaluate returns each delete target that the policy selects.
+//
+// It reads the filesystem to compare links and names, and does not run the
+// command. A nil policy returns an empty result.
+//
+//   - "rm -rf /a" returns one match when paths contains /a or /a/b.
+//   - "rm /a/file" returns an empty result for the same policy.
+func Evaluate(
+	command string,
+	cwd string,
+	policy *config.DeletePolicy,
+	readState StateReader,
+) []Match {
+	if policy == nil {
+		return nil
+	}
+
+	var matches []Match
+
+	selector := newSelector(policy, homeFolder(), readState)
+
+	for _, target := range Targets(command, cwd) {
+		if !selector.selects(target) {
+			continue
+		}
+
+		start, end := targetSpan(command, target.Raw)
+		matches = append(matches, Match{Target: target, Start: start, End: end})
+	}
+
+	return matches
+}
+
+// targetSpan finds the source text of a target. Text from embedded code can
+// differ from the command, and the span is then the first character.
+func targetSpan(command string, raw string) (int, int) {
+	start := strings.Index(command, raw)
+	if raw == "" || start < 0 {
+		return 0, min(len(command), 1)
+	}
+
+	return start, start + len(raw)
+}
+
+func homeFolder() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+
+	return home
+}

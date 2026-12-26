@@ -86,6 +86,8 @@ func conditionGateMatches(
 		return diffConditionGateMatch(fields, condition)
 	case config.ConditionKindShellWrite:
 		return shellWriteConditionGateMatch(fields, condition)
+	case config.ConditionKindShellDelete:
+		return len(shellDeleteMatches(ctx, fields, condition)) > 0
 	case config.ConditionKindShellRead:
 		return shellReadConditionGateMatch(fields, condition)
 	case config.ConditionKindGitDefaultBranch, config.ConditionKindGitPrimaryCheckout,

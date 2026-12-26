@@ -204,7 +204,8 @@ func gitConditionMatch(
 		return gitRefMoveConditionMatch(fields, readState)
 	case config.ConditionKindCommand, config.ConditionKindDiff, config.ConditionKindExec,
 		config.ConditionKindProject, config.ConditionKindRegex, config.ConditionKindShellRead,
-		config.ConditionKindShellWrite, config.ConditionKindInfer:
+		config.ConditionKindShellWrite, config.ConditionKindShellDelete,
+		config.ConditionKindInfer:
 		return false
 	}
 
