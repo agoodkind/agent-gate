@@ -54,8 +54,18 @@ func NewGitRepository(t *testing.T, branch string) *GitRepository {
 		t.Fatalf("Worktree: %v", err)
 	}
 
+	hash := commitTree(t, tree, "Initialize checkout")
+
+	slog.Debug("Created Git test repository", "branch", branch, "directory", primary)
+
+	return &GitRepository{Primary: primary, Hash: hash, repo: repo}
+}
+
+func commitTree(t *testing.T, tree *git.Worktree, message string) plumbing.Hash {
+	t.Helper()
+
 	hash, err := tree.Commit(
-		"Initialize checkout",
+		message,
 		&git.CommitOptions{
 			AllowEmptyCommits: true,
 			Author: &object.Signature{
@@ -69,9 +79,30 @@ func NewGitRepository(t *testing.T, branch string) *GitRepository {
 		t.Fatalf("Commit: %v", err)
 	}
 
-	slog.Debug("Created Git test repository", "branch", branch, "directory", primary)
+	return hash
+}
 
-	return &GitRepository{Primary: primary, Hash: hash, repo: repo}
+// CommitFile writes a file in the primary checkout and commits it.
+//
+// Tests can compare a file on disk with the last commit.
+//
+//   - A test commits run.sh. Agent Gate reports it as committed.
+//   - The test then changes run.sh. Agent Gate reports it as modified.
+func (r *GitRepository) CommitFile(t *testing.T, name, content string) {
+	t.Helper()
+	WriteGitFile(t, filepath.Join(r.Primary, name), content)
+
+	tree, err := r.repo.Worktree()
+	if err != nil {
+		t.Fatalf("Worktree: %v", err)
+	}
+
+	if _, err := tree.Add(name); err != nil {
+		t.Fatalf("Add %s: %v", name, err)
+	}
+
+	slog.Debug("Committing Git test file", "name", name)
+	r.Hash = commitTree(t, tree, "Add "+name)
 }
 
 // SetReference writes a Git reference to the repository.

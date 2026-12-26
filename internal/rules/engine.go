@@ -82,6 +82,8 @@ func evaluateAll(
 	rulesSlice []config.Rule,
 	getenv func(string) string,
 ) evaluationResult {
+	fields.scripts = newScriptMemo()
+
 	conditions := buildRuleRegexConditions(&fields, rulesSlice, system, eventName, getenv)
 	if len(conditions) == 0 {
 		return evaluationResult{violations: nil, effects: nil, partialRules: nil}
@@ -336,7 +338,8 @@ func isMatchingConditionKind(c *config.Condition) bool {
 		config.ConditionKindDiff,
 		config.ConditionKindShellRead,
 		config.ConditionKindShellWrite,
-		config.ConditionKindShellDelete:
+		config.ConditionKindShellDelete,
+		config.ConditionKindShellScript:
 		return true
 	case config.ConditionKindCommand, config.ConditionKindProject, config.ConditionKindExec,
 		config.ConditionKindGitDefaultBranch,
@@ -503,6 +506,16 @@ func (r *ruleRegexCondition) Execute(
 		return matchedRuleOutcome(r.rule, violations), nil
 	case config.ConditionKindShellWrite:
 		return matchedRuleOutcome(r.rule, evalShellWriteCondition(r.fields, c, r.rule)), nil
+	case config.ConditionKindShellScript:
+		violations := scriptViolations(
+			*r.fields,
+			r.rule,
+			shellScriptMatches(*r.fields, c),
+			matchLimit,
+		)
+		r.budget.Consume(len(violations))
+
+		return matchedRuleOutcome(r.rule, violations), nil
 	case config.ConditionKindShellDelete:
 		violations := evalShellDeleteCondition(ctx, r.fields, c, r.rule, matchLimit)
 		r.budget.Consume(len(violations))

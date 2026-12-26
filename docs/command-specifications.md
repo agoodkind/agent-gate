@@ -104,6 +104,48 @@ not match.
 The [protected deletes rule](../examples/rules/protected-deletes.toml) protects
 system folders, volumes, home folders, and main checkouts.
 
+## Script policies
+
+A `shell_script` condition matches the program files that a command runs. It reads
+the file of a shell, a Python program, or a direct run such as `./build.sh`, and
+the files that those scripts run. The condition does not run anything.
+
+The `script_policy` table selects files. A file must match every setting that has a
+value, and an empty table selects every file.
+
+| Setting | Effect |
+|---|---|
+| `git` | Match the state of the content: `committed`, `modified`, `untracked`, `outside_repository`, or `unknown`. |
+| `status` | Match the result of reading the file. |
+| `languages` | Match the language, such as `shell`, `python`, or `javascript`. |
+| `unknown_commands` | When `true`, match only a file with a command that depends on a runtime value. |
+
+The `git` state compares the content with the last commit of the checkout. A file
+that is staged and not committed is `untracked`. A file without content has the
+state of the script that runs it.
+
+| Status | Meaning |
+|---|---|
+| `read` | The other facts of the file are known. |
+| `missing` | The file does not exist. |
+| `unreadable`, `too_large` | The file cannot be opened, or it is larger than 1 MiB. |
+| `binary` | The file is not text, such as a compiled program. |
+| `unsupported_language` | Agent Gate cannot read commands and deletes in the language. |
+| `unresolved` | The path depends on a runtime value. |
+| `rewritten` | The same command or script also writes the file. |
+| `too_deep`, `skipped` | The file is below five levels of scripts, after 64 files, or after two seconds of work. |
+| `remote` | The file is on another machine or in a container. |
+
+A `shell_delete` condition with a `script_policy` table applies its delete policy to
+the deletes inside the selected scripts. It does not read the submitted command.
+Use a second rule for the command.
+
+A script can change after Agent Gate reads it and before it runs. Agent Gate does
+not find a program that the shell looks up through `PATH`.
+
+The [script file rules](../examples/rules/script-files.toml) protect folders from
+every script and apply a stricter policy to scripts that are not committed.
+
 ## Read and enumeration descriptions
 
 A `read_specs` entry can select operands with `arguments`. The legacy positional,

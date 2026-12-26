@@ -69,6 +69,10 @@ func evalShellDeleteCondition(
 	rule *config.Rule,
 	limit int,
 ) []Violation {
+	if condition.ScriptPolicy != nil {
+		return scriptViolations(*fields, rule, scriptDeleteMatches(ctx, *fields, condition), limit)
+	}
+
 	matches := shellDeleteMatches(ctx, *fields, condition)
 	matches = matches[:min(limit, len(matches))]
 	violations := make([]Violation, 0, len(matches))

@@ -174,7 +174,9 @@ disable_if_env = ["AGENT_GATE_MAINTENANCE"]
 # shell_write
 #   field_paths, globs, write_specs, match_unresolved
 # shell_delete
-#   delete_policy
+#   delete_policy, script_policy
+# shell_script
+#   script_policy
 # exec
 #   command, field_paths, timeout_ms, cache_key, cache_ttl_ms, block_on,
 #   on_error, search_tools, for_each, match_mode, stdout_json_field,

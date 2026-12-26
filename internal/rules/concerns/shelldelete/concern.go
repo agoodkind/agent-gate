@@ -46,24 +46,44 @@ func Evaluate(
 	policy *config.DeletePolicy,
 	readState StateReader,
 ) []Match {
-	if policy == nil {
-		return nil
-	}
+	targets := Select(Targets(command, cwd), policy, readState)
+	matches := make([]Match, 0, len(targets))
 
-	var matches []Match
-
-	selector := newSelector(policy, homeFolder(), readState)
-
-	for _, target := range Targets(command, cwd) {
-		if !selector.selects(target) {
-			continue
-		}
-
+	for _, target := range targets {
 		start, end := targetSpan(command, target.Raw)
 		matches = append(matches, Match{Target: target, Start: start, End: end})
 	}
 
 	return matches
+}
+
+// Select returns the targets that the policy selects.
+//
+// It reads the filesystem to compare links and names. A nil policy returns an
+// empty result.
+//
+//   - The target /a matches when paths contains /a or /a/b.
+//   - An unknown target matches when unresolved is match.
+func Select(
+	targets []shelldecomp.DeleteTarget,
+	policy *config.DeletePolicy,
+	readState StateReader,
+) []shelldecomp.DeleteTarget {
+	if policy == nil {
+		return nil
+	}
+
+	var selected []shelldecomp.DeleteTarget
+
+	selector := newSelector(policy, homeFolder(), readState)
+
+	for _, target := range targets {
+		if selector.selects(target) {
+			selected = append(selected, target)
+		}
+	}
+
+	return selected
 }
 
 // targetSpan finds the source text of a target. Text from embedded code can
