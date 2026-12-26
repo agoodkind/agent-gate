@@ -51,8 +51,8 @@ func TestUnusableConfigAllowsButSaysSo(t *testing.T) {
 		context.Background(),
 		&daemonpb.EvaluateHookRequest{
 			RawJson: []byte(
-				`{"hook_event_name":"PreToolUse","tool_name":"Bash",` +
-					`"tool_input":{"command":"grep -rn x /repo"}}`,
+				`{"hook_event_name":"PreToolUse","tool_name":"Read",` +
+					`"tool_input":{"file_path":"/repo/file"}}`,
 			),
 			ProviderHint: hook.SystemClaude.String(),
 		},
@@ -153,7 +153,7 @@ func TestUnusableConfigRecordsTheOutage(t *testing.T) {
 	_, err := server.EvaluateHook(
 		context.Background(),
 		&daemonpb.EvaluateHookRequest{
-			RawJson:      []byte(`{"hook_event_name":"PreToolUse","tool_name":"Bash"}`),
+			RawJson:      []byte(`{"hook_event_name":"PreToolUse","tool_name":"Read"}`),
 			ProviderHint: hook.SystemClaude.String(),
 		},
 	)
@@ -218,5 +218,36 @@ func assertSaysUnevaluated(
 
 	if !strings.Contains(body, string(reason)) {
 		t.Fatalf("response = %q, want it to name %q", body, reason)
+	}
+}
+
+func TestUnusableConfigBlocksShellCommand(t *testing.T) {
+	server := unusableServer(t)
+	response, err := server.EvaluateHook(
+		t.Context(),
+		&daemonpb.EvaluateHookRequest{
+			RawJson: []byte(
+				`{"hook_event_name":"PreToolUse","tool_name":"Bash",` +
+					`"tool_input":{"command":"rm file"}}`,
+			),
+			ProviderHint: hook.SystemClaude.String(),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertBlockedUnchecked(t, response, hook.FailOpenReasonConfigUnusable)
+}
+
+func assertBlockedUnchecked(
+	t *testing.T,
+	response *daemonpb.EvaluateHookResponse,
+	reason hook.FailOpenReason,
+) {
+	t.Helper()
+	body := string(response.StdoutData) + string(response.StderrData)
+	if !strings.Contains(body, "could not check this call ("+string(reason)+")") {
+		t.Fatalf("response = %q, want a block for %q", body, reason)
 	}
 }

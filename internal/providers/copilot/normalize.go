@@ -19,6 +19,13 @@ var Hooks = newHooks()
 func newHooks() adapter.Hooks {
 	var hooks adapter.Hooks
 	hooks.ShellTools = []string{"bash", "shell", "run_in_terminal"}
+	hooks.EditTools = []string{
+		"edit",
+		"create",
+		"replace_string_in_file",
+		"multi_replace_string_in_file",
+		"create_file",
+	}
 	reply := adapter.DecisionReply(
 		"block",
 		func(fields rules.FieldSet) string {

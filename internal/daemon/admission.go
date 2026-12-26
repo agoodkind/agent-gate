@@ -2,33 +2,44 @@ package daemon
 
 import (
 	"context"
-	"log/slog"
 
 	"goodkind.io/agent-gate/api/daemonpb"
-	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hook"
 	"goodkind.io/agent-gate/internal/intake"
 )
 
-func unusableHookResponse(
+// admit takes an evaluation slot. It returns a response when the daemon cannot
+// evaluate the call: the config did not decode, or every slot stayed busy. The
+// caller releases the slot after a nil response.
+func (s *Server) admit(
 	ctx context.Context,
-	request *daemonpb.EvaluateHookRequest,
-	cfg *config.Config,
-	log *slog.Logger,
+	req *daemonpb.EvaluateHookRequest,
+	snapshot *runtimeSnapshot,
 ) *daemonpb.EvaluateHookResponse {
-	system := hook.SystemFromString(request.GetProviderHint())
-	diagnostic := unusableConfigDiagnostic(cfg)
-	RecordFailOpen(
-		string(hook.FailOpenReasonConfigUnusable),
-		system.String(),
-		"",
-		"",
-		request.GetCwd(),
-		diagnostic,
-	)
-	log.ErrorContext(ctx, "config unusable; call allowed without enforcement", "err", diagnostic)
+	policies := snapshot.cfg.FailurePolicies()
+	if snapshot.cfg.Unusable() {
+		return s.unevaluated(
+			ctx,
+			req,
+			policies,
+			hook.FailOpenReasonConfigUnusable,
+			unusableConfigDiagnostic(snapshot.cfg),
+		)
+	}
 
-	return failOpenEvaluateHookResponseFor(system, hook.FailOpenReasonConfigUnusable, diagnostic)
+	if s.acquireEvaluateSlot(ctx, snapshot) {
+		return nil
+	}
+
+	s.logEvaluateOverload(ctx, snapshot)
+
+	return s.unevaluated(
+		ctx,
+		req,
+		policies,
+		hook.FailOpenReasonOverloaded,
+		"every evaluation slot was busy past the queue deadline",
+	)
 }
 
 type preparedIntake struct {

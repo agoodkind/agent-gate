@@ -1,5 +1,7 @@
 package hook
 
+import "goodkind.io/agent-gate/internal/config"
+
 // ResponseDecision identifies the provider-neutral outcome that a hook
 // renderer must encode for the invoking agent host.
 type ResponseDecision string
@@ -15,40 +17,22 @@ const (
 	ResponseDecisionContinue ResponseDecision = "continue"
 )
 
-// FailOpenReason identifies why agent-gate emitted an allow response without
-// a successful daemon evaluation.
-type FailOpenReason string
+// FailOpenReason identifies why Agent Gate could not finish checking a call.
+// The configuration package defines the values for failure_policy.
+type FailOpenReason = config.FailureReason
 
 // FailOpenReason variants. The string values are stable audit/test labels.
 const (
-	// FailOpenReasonStdinRead means the hook process could not read stdin.
-	FailOpenReasonStdinRead FailOpenReason = "stdin_read_failed"
-	// FailOpenReasonDaemonUnavailable means the daemon transport was unavailable.
-	FailOpenReasonDaemonUnavailable FailOpenReason = "daemon_unavailable"
-	// FailOpenReasonRPCFailed means the daemon returned a transport/RPC error.
-	FailOpenReasonRPCFailed FailOpenReason = "rpc_failed"
-	// FailOpenReasonPanic means the hook entrypoint recovered a panic.
-	FailOpenReasonPanic FailOpenReason = "panic_recovered"
-	// FailOpenReasonConfigUnusable means the daemon is running but its config
-	// did not decode, so it holds no rules and enforces nothing.
-	FailOpenReasonConfigUnusable FailOpenReason = "config_unusable"
-	// FailOpenReasonDaemonNotReady means the daemon answered before it held a
-	// runtime snapshot, so it had no rules to apply.
-	FailOpenReasonDaemonNotReady FailOpenReason = "daemon_not_ready"
-	// FailOpenReasonOverloaded means every evaluation slot was busy past the
-	// queue deadline, so the call was let through without being evaluated.
-	FailOpenReasonOverloaded FailOpenReason = "daemon_overloaded"
-	// FailOpenReasonPayloadUnreadable means the payload could not be normalized
-	// into a shape the rules can read.
-	FailOpenReasonPayloadUnreadable FailOpenReason = "payload_unreadable"
-	// FailOpenReasonIntakeWriteFailed means the durable intake record could not
-	// be written, so the daemon allowed the call rather than evaluate an event
-	// it could not account for.
-	FailOpenReasonIntakeWriteFailed FailOpenReason = "intake_write_failed"
-	// FailOpenReasonVerdictNotRecorded means the rules produced a verdict that
-	// could not be persisted, so it was discarded and the call allowed. The
-	// discarded verdict may have been a block.
-	FailOpenReasonVerdictNotRecorded FailOpenReason = "verdict_not_recorded"
+	FailOpenReasonStdinRead          = config.FailureStdinRead
+	FailOpenReasonDaemonUnavailable  = config.FailureDaemonUnavailable
+	FailOpenReasonRPCFailed          = config.FailureRPC
+	FailOpenReasonPanic              = config.FailurePanic
+	FailOpenReasonConfigUnusable     = config.FailureConfigUnusable
+	FailOpenReasonDaemonNotReady     = config.FailureDaemonNotReady
+	FailOpenReasonOverloaded         = config.FailureOverloaded
+	FailOpenReasonPayloadUnreadable  = config.FailurePayloadUnreadable
+	FailOpenReasonIntakeWriteFailed  = config.FailureIntakeWrite
+	FailOpenReasonVerdictNotRecorded = config.FailureVerdictNotRecorded
 )
 
 // ResponseRequest is the provider-neutral declaration used at the hook

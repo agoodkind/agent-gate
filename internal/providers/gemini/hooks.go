@@ -9,6 +9,7 @@ import (
 var Hooks = func() adapter.Hooks {
 	var hooks adapter.Hooks
 	hooks.ShellTools = []string{"run_shell_command", "Bash", "Shell"}
+	hooks.EditTools = []string{"write_file", "replace"}
 	reply := adapter.DecisionReply(
 		"deny",
 		func(fields rules.FieldSet) string {

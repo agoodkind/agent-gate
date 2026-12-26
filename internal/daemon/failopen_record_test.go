@@ -34,7 +34,14 @@ func TestFailOpenLeavesADurableRecord(t *testing.T) {
 	}
 
 	for range 3 {
-		RecordFailOpen("daemon_unavailable", "claude", "PreToolUse", "Bash", "/repo", "no socket")
+		RecordFailOpen(FailOpenRecord{
+			Reason:    "daemon_unavailable",
+			System:    "claude",
+			EventName: "PreToolUse",
+			ToolName:  "Bash",
+			CWD:       "/repo",
+			Detail:    "no socket",
+		})
 	}
 
 	summary, err = FailOpenRecordSummary()
@@ -62,7 +69,14 @@ func TestFailOpenLeavesADurableRecord(t *testing.T) {
 // calls that were actually evaluated.
 func TestRecordFailOpenIgnoresAnEmptyReason(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	RecordFailOpen("", "claude", "PreToolUse", "Bash", "/repo", "")
+	RecordFailOpen(FailOpenRecord{
+		Reason:    "",
+		System:    "claude",
+		EventName: "PreToolUse",
+		ToolName:  "Bash",
+		CWD:       "/repo",
+		Detail:    "",
+	})
 	summary, err := FailOpenRecordSummary()
 	if err != nil {
 		t.Fatalf("summary: %v", err)
@@ -86,7 +100,14 @@ func TestFailOpenRecordReportsItsOwnTruncation(t *testing.T) {
 	detail := strings.Repeat("x", 4096)
 
 	for range 3000 {
-		RecordFailOpen("daemon_unavailable", "claude", "PreToolUse", "Bash", "/repo", detail)
+		RecordFailOpen(FailOpenRecord{
+			Reason:    "daemon_unavailable",
+			System:    "claude",
+			EventName: "PreToolUse",
+			ToolName:  "Bash",
+			CWD:       "/repo",
+			Detail:    detail,
+		})
 	}
 
 	summary, err := FailOpenRecordSummary()

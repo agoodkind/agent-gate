@@ -578,6 +578,9 @@ type Config struct {
 	// a per-rule [RuleEval] entry.
 	Inference map[string]InferencePoint `toml:"inference,omitempty"`
 	Rules     []Rule                    `toml:"rules"`
+	// FailurePolicy selects the response when Agent Gate cannot check a call.
+	// Read it through FailurePolicies, which supplies the shipped list.
+	FailurePolicy []FailurePolicy `toml:"failure_policy"`
 
 	sourceIdentity     string
 	auditStoragePolicy AuditStoragePolicy

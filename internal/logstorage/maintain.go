@@ -27,7 +27,7 @@ func Maintain(stateDir string) (result error) {
 		prune func(*os.File) error
 	}{
 		{SupervisorName, func(file *os.File) error { return keepTail(file, SupervisorMaxBytes) }},
-		{FailOpenName, func(file *os.File) error { return pruneFailOpen(directory, file) }},
+		{FailOpenName, func(file *os.File) error { return pruneFailOpen(directory, file, 0) }},
 	} {
 		err := withLockedFile(directory, entry.name, unix.O_RDWR, entry.prune)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -92,13 +92,15 @@ func markFailOpenTruncated(directory *os.File) error {
 	return closeFile(file)
 }
 
-func pruneFailOpen(directory *os.File, file *os.File) error {
+// pruneFailOpen removes the oldest records when the file cannot fit the
+// incoming bytes. It keeps complete records and marks the log as incomplete.
+func pruneFailOpen(directory *os.File, file *os.File, incoming int64) error {
 	info, err := file.Stat()
 	if err != nil {
 		return wrapError("stat fail-open evidence", err)
 	}
 
-	if info.Size() <= FailOpenMaxBytes {
+	if info.Size()+incoming <= FailOpenMaxBytes {
 		return nil
 	}
 
@@ -106,15 +108,17 @@ func pruneFailOpen(directory *os.File, file *os.File) error {
 		return err
 	}
 
-	data := make([]byte, FailOpenMaxBytes)
-	count, err := file.ReadAt(data, 0)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return wrapError("read earliest fail-open evidence", err)
+	data, err := readTail(file, failOpenKeepBytes)
+	if err != nil {
+		return err
 	}
 
-	end := bytes.LastIndexByte(data[:count], '\n') + 1
+	data = data[:bytes.LastIndexByte(data, '\n')+1]
+	if _, err := file.WriteAt(data, 0); err != nil {
+		return wrapError("write newest fail-open evidence", err)
+	}
 
-	return wrapError("truncate fail-open evidence", file.Truncate(int64(end)))
+	return wrapError("truncate fail-open evidence", file.Truncate(int64(len(data))))
 }
 
 // AppendFailOpen writes one record under the same file lock that Maintain uses.
@@ -135,17 +139,17 @@ func AppendFailOpen(stateDir string, line []byte) (result error) {
 		FailOpenName,
 		unix.O_RDWR|unix.O_CREAT,
 		func(file *os.File) error {
-			if err := pruneFailOpen(directory, file); err != nil {
+			if int64(len(line)) > failOpenKeepBytes {
+				return markFailOpenTruncated(directory)
+			}
+
+			if err := pruneFailOpen(directory, file, int64(len(line))); err != nil {
 				return err
 			}
 
 			info, err := file.Stat()
 			if err != nil {
 				return wrapError("stat fail-open evidence before append", err)
-			}
-
-			if info.Size()+int64(len(line)) > FailOpenMaxBytes {
-				return markFailOpenTruncated(directory)
 			}
 
 			_, err = file.WriteAt(line, info.Size())
@@ -168,7 +172,7 @@ func ReadFailOpen(stateDir string) (data []byte, result error) {
 		FailOpenName,
 		unix.O_RDWR,
 		func(file *os.File) error {
-			if err := pruneFailOpen(directory, file); err != nil {
+			if err := pruneFailOpen(directory, file, 0); err != nil {
 				return err
 			}
 

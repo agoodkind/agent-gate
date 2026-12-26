@@ -284,7 +284,7 @@ func TestEvaluateHookEvaluationCommitPrecedesBlockingResponse(t *testing.T) {
 	}
 }
 
-func TestEvaluateHookLedgerFailureReturnsFailOpen(t *testing.T) {
+func TestEvaluateHookLedgerFailureKeepsBlock(t *testing.T) {
 	setDaemonTestDirs(t)
 	server, err := newReadyTestServer(newDiscardLogger(), daemonTestConfig(t))
 	if err != nil {
@@ -303,17 +303,14 @@ func TestEvaluateHookLedgerFailureReturnsFailOpen(t *testing.T) {
 		t.Fatalf("EvaluateHook: %v", err)
 	}
 
-	// Still an allow, and now it says a verdict was computed and discarded.
-	// The discarded verdict may have been a block, so presenting it as a clean
-	// allow would show a dropped block as compliance.
 	if response.ExitCode != 0 {
 		t.Fatalf("ledger failure exit = %d, want 0", response.ExitCode)
 	}
 
-	assertSaysUnevaluated(t, response, hook.FailOpenReasonVerdictNotRecorded)
+	assertKeepsRuleBlock(t, response)
 }
 
-func TestEvaluateHookAtomicHotCommitFailureRecordsAndReturnsFailOpen(t *testing.T) {
+func TestEvaluateHookAtomicHotCommitFailureRecordsAndKeepsBlock(t *testing.T) {
 	setDaemonTestDirs(t)
 	server, err := newReadyTestServer(newDiscardLogger(), daemonTestConfig(t))
 	if err != nil {
@@ -335,17 +332,14 @@ func TestEvaluateHookAtomicHotCommitFailureRecordsAndReturnsFailOpen(t *testing.
 		t.Fatalf("EvaluateHook: %v", err)
 	}
 
-	// Still an allow, and now it says a verdict was computed and discarded.
-	// The discarded verdict may have been a block, so presenting it as a clean
-	// allow would show a dropped block as compliance.
 	if response.ExitCode != 0 {
 		t.Fatalf("pending failure exit = %d, want 0", response.ExitCode)
 	}
 
-	assertSaysUnevaluated(t, response, hook.FailOpenReasonVerdictNotRecorded)
+	assertKeepsRuleBlock(t, response)
 	records := recorder.snapshot()
 	if len(records) != 1 || records[0].Evaluation.FinalVerdict != "error" ||
-		records[0].Evaluation.EnforcementAction != "fail_open" {
+		records[0].Evaluation.EnforcementAction != "deny" {
 		t.Fatalf("records = %+v", records)
 	}
 }
@@ -373,14 +367,11 @@ func TestEvaluateHookFallbackLedgerFailureLogsDistinctStatus(t *testing.T) {
 		t.Fatalf("EvaluateHook: %v", err)
 	}
 
-	// Still an allow, and now it says a verdict was computed and discarded.
-	// The discarded verdict may have been a block, so presenting it as a clean
-	// allow would show a dropped block as compliance.
 	if response.ExitCode != 0 {
 		t.Fatalf("fallback failure exit = %d, want 0", response.ExitCode)
 	}
 
-	assertSaysUnevaluated(t, response, hook.FailOpenReasonVerdictNotRecorded)
+	assertKeepsRuleBlock(t, response)
 	if !strings.Contains(logs.String(), "status_class=fallback_evaluation_persistence_failed") {
 		t.Fatalf("logs missing fallback persistence status: %s", logs.String())
 	}
@@ -616,7 +607,7 @@ func TestIntakeFailurePreservesNormalizationError(t *testing.T) {
 		Classification: hook.Classification{ResolvedProvider: "unknown"},
 	}
 	err := errors.New("unsupported event format")
-	result, code, detail := intakeFailure(err, input, "")
+	result, code, detail := intakeFailure(nil, err, input, "")
 	if result.Outcome != hook.PayloadUnsupported || result.ExitCode != 0 ||
 		code != intakeParseFailed || detail != err.Error() {
 		t.Fatalf(
@@ -640,5 +631,20 @@ func TestIntakeFailurePreservesNormalizationError(t *testing.T) {
 	summary, err := FailOpenRecordSummary()
 	if err != nil || summary.Count != 1 {
 		t.Fatalf("fail-open count = %d, want 1: %v", summary.Count, err)
+	}
+}
+
+// assertKeepsRuleBlock checks that the agent receives the rule decision after
+// the daemon fails to save it.
+func assertKeepsRuleBlock(t *testing.T, response *daemonpb.EvaluateHookResponse) {
+	t.Helper()
+	body := string(response.StdoutData) + string(response.StderrData)
+	if !strings.Contains(body, "Use make test for full project runs.") {
+		t.Fatalf("response = %q, want the rule message", body)
+	}
+
+	summary, err := FailOpenRecordSummary()
+	if err != nil || summary.Withheld != 1 || summary.Count != 0 {
+		t.Fatalf("summary = %+v, %v, want one withheld call", summary, err)
 	}
 }

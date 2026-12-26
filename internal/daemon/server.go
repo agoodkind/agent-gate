@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -169,8 +168,9 @@ func zeroConfig() *config.Config {
 			TranscriptOnError:    "",
 			Pricing:              nil,
 		},
-		Inference: nil,
-		Rules:     nil,
+		Inference:     nil,
+		Rules:         nil,
+		FailurePolicy: nil,
 	}
 }
 
@@ -425,6 +425,7 @@ func (s *Server) EvaluateHook(
 		return s.unevaluated(
 			ctx,
 			req,
+			config.FailurePoliciesFromFile(),
 			hook.FailOpenReasonDaemonNotReady,
 			"daemon has no runtime snapshot yet",
 		), nil
@@ -435,23 +436,8 @@ func (s *Server) EvaluateHook(
 		requestLog = requestLog.With("peer_addr", peerInfo.Addr.String())
 	}
 
-	// A config that did not decode leaves no rules, so the daemon is running but
-	// enforcing nothing. Answering with a clean allow would be worse than being
-	// down, because a hook that reaches no daemon at least says so. Report every
-	// call as unevaluated and record it, the same as any other fail-open.
-	if snapshot.cfg.Unusable() {
-		return unusableHookResponse(ctx, req, snapshot.cfg, requestLog), nil
-	}
-
-	if !s.acquireEvaluateSlot(ctx, snapshot) {
-		s.logEvaluateOverload(ctx, snapshot)
-
-		return s.unevaluated(
-			ctx,
-			req,
-			hook.FailOpenReasonOverloaded,
-			"every evaluation slot was busy past the queue deadline",
-		), nil
+	if response := s.admit(ctx, req, snapshot); response != nil {
+		return response, nil
 	}
 
 	defer s.releaseEvaluateSlot(snapshot)
@@ -478,8 +464,15 @@ func (s *Server) EvaluateHook(
 
 	appendResult, err := snapshot.intakeStore.Append(ctx, prepared.Record)
 	if err != nil {
-		requestLog.WarnContext(ctx, "append hook intake failed; failing open", "err", err)
-		return s.unevaluated(ctx, req, hook.FailOpenReasonIntakeWriteFailed, err.Error()), nil
+		requestLog.WarnContext(ctx, "append hook intake failed", "err", err)
+
+		return s.unevaluated(
+			ctx,
+			req,
+			snapshot.cfg.FailurePolicies(),
+			hook.FailOpenReasonIntakeWriteFailed,
+			err.Error(),
+		), nil
 	}
 
 	order := hotkv.ObservationOrder{
@@ -494,7 +487,12 @@ func (s *Server) EvaluateHook(
 	var result hook.HotEvaluation
 	var systemError, errorMessage string
 	if intakeErr != nil {
-		result, systemError, errorMessage = intakeFailure(intakeErr, evaluationInput, req.GetCwd())
+		result, systemError, errorMessage = intakeFailure(
+			snapshot.cfg.FailurePolicies(),
+			intakeErr,
+			evaluationInput,
+			req.GetCwd(),
+		)
 	} else {
 		ctx, syncCfg := snapshot.syncPlan.Evaluation(ctx)
 		result = snapshot.hotEvaluate(ctx, evaluationInput, syncCfg, getenv, appendResult.EventID)
@@ -509,6 +507,7 @@ func (s *Server) EvaluateHook(
 			AppendResult:     appendResult,
 			ObservationOrder: order,
 			StartedAt:        evalStart,
+			Evaluation:       evaluationInput,
 			Result:           result,
 			SystemError:      systemError,
 			ErrorMessage:     errorMessage,
@@ -517,21 +516,26 @@ func (s *Server) EvaluateHook(
 }
 
 func intakeFailure(
+	policies []config.FailurePolicy,
 	err error,
 	input hook.EvaluationInput,
 	cwd string,
 ) (hook.HotEvaluation, string, string) {
 	result := hook.PayloadFailure(input, err)
 	if result.Outcome == hook.PayloadUnsupported {
-		classification := input.Classification
-		RecordFailOpen(
-			string(hook.FailOpenReasonPayloadUnreadable),
-			classification.ResolvedSystem().String(),
-			classification.Input.Payload.EventName,
-			"",
+		outcome := ResolveFailure(
+			policies,
+			hook.IdentifyFailedCall(input),
+			hook.FailOpenReasonPayloadUnreadable,
 			cwd,
 			err.Error(),
 		)
+		if outcome.Blocked {
+			result.Stdout = outcome.Response.Stdout
+			result.Stderr = outcome.Response.Stderr
+			result.ExitCode = outcome.Response.ExitCode
+			result.Deferred.Decision = hook.ResponseDecisionBlock
+		}
 	}
 
 	return result, intakeParseFailed, err.Error()
@@ -691,14 +695,6 @@ func cloneBytes(value []byte) []byte {
 	return cloned
 }
 
-func failOpenHotEvaluation(result hook.HotEvaluation) hook.HotEvaluation {
-	result.Stdout = nil
-	result.Stderr = nil
-	result.ExitCode = 0
-
-	return result
-}
-
 func wrapServerError(message string, err error) error {
 	if err == nil {
 		return nil
@@ -749,30 +745,11 @@ func (s *Server) releaseEvaluateSlot(snapshot *runtimeSnapshot) {
 	}
 }
 
-// failOpenEvaluateHookResponseFor renders an allow that says the call was not
-// evaluated, for the provider that asked.
-//
-// Used where the daemon knows enforcement is absent rather than merely delayed,
-// which today means a config that did not decode. An allow nobody evaluated has
-// to be distinguishable from one that passed every rule.
-func failOpenEvaluateHookResponseFor(
-	system hook.System,
-	reason hook.FailOpenReason,
-	diagnostic string,
-) *daemonpb.EvaluateHookResponse {
-	rendered := hook.FailOpenResponse(system, "", diagnostic, reason)
-	// A fail-open renderer only ever produces 0, and a value outside int32
-	// could not be a process exit code anyway, so an out-of-range result is
-	// clamped to the allow it is meant to be rather than wrapping.
-	exitCode := int32(0)
-	if rendered.ExitCode > 0 && rendered.ExitCode <= math.MaxInt32 {
-		exitCode = int32(rendered.ExitCode)
-	}
-
+func evaluateHookResponse(response hook.Response) *daemonpb.EvaluateHookResponse {
 	return &daemonpb.EvaluateHookResponse{
-		ExitCode:   exitCode,
-		StdoutData: rendered.Stdout,
-		StderrData: rendered.Stderr,
+		ExitCode:   clampExitCode(response.ExitCode),
+		StdoutData: response.Stdout,
+		StderrData: response.Stderr,
 	}
 }
 
@@ -876,33 +853,40 @@ func unusableConfigDiagnostic(cfg *config.Config) string {
 	return "config did not decode"
 }
 
-// unevaluated renders and records an allow for a call no rule was applied to.
+// unevaluated answers an unchecked call.
 //
-// Every daemon path that reaches it allowed the call without evaluating it: no
-// runtime snapshot, no free slot before the queue deadline, a payload that
-// would not normalize, or an intake record that would not persist. A delayed
-// evaluation that never ran is an unevaluated call, so each of those says so
-// rather than returning an empty allow the agent cannot tell from compliance.
+// The daemon did not have a runtime snapshot, a free slot, a usable config, or a
+// saved intake record. The failure policy selects a block or a visible allow.
 func (s *Server) unevaluated(
 	ctx context.Context,
 	req *daemonpb.EvaluateHookRequest,
+	policies []config.FailurePolicy,
 	reason hook.FailOpenReason,
 	diagnostic string,
 ) *daemonpb.EvaluateHookResponse {
-	system := hook.SystemFromString(req.GetProviderHint())
-	RecordFailOpen(string(reason), system.String(), "", "", req.GetCwd(), diagnostic)
+	// Identification keeps the event when normalization fails.
+	input, _ := prepareHookEvaluationInput(req)
+	outcome := ResolveFailure(
+		policies,
+		hook.IdentifyFailedCall(input),
+		reason,
+		req.GetCwd(),
+		diagnostic,
+	)
 	if s != nil && s.log != nil {
 		s.log.ErrorContext(
 			ctx,
-			"call allowed without enforcement",
+			"call not checked",
 			"reason",
 			string(reason),
+			"blocked",
+			outcome.Blocked,
 			"err",
 			diagnostic,
 		)
 	}
 
-	return failOpenEvaluateHookResponseFor(system, reason, diagnostic)
+	return evaluateHookResponse(outcome.Response)
 }
 
 func (s *Server) loadReloadCandidate(ctx context.Context) (*config.Config, error) {

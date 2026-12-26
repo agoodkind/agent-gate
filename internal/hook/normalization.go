@@ -41,19 +41,23 @@ func (c Classification) FieldsFor(payload Payload) rules.FieldSet {
 	fields.CWD = firstNonEmpty(fields.CWD, payload.CWD(), c.Input.Invocation.WorkingDirectory.Value)
 
 	hooks := providerHooks[payload.System]
-	toolName := strings.TrimSpace(fields.ToolName)
-	fields.ShellTool = slices.ContainsFunc(
-		hooks.ShellTools,
-		func(name string) bool {
-			return strings.EqualFold(name, toolName)
-		},
-	)
+	fields.ShellTool = declaresTool(hooks.ShellTools, fields.ToolName)
+	fields.EditTool = declaresTool(hooks.EditTools, fields.ToolName)
 
 	if enrich := hooks.Enrich; enrich != nil {
 		return enrich(fields)
 	}
 
 	return fields
+}
+
+func declaresTool(declared []string, toolName string) bool {
+	toolName = strings.TrimSpace(toolName)
+
+	return slices.ContainsFunc(
+		declared,
+		func(name string) bool { return strings.EqualFold(name, toolName) },
+	)
 }
 
 func firstNonEmpty(values ...string) string {

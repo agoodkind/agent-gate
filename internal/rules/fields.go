@@ -30,7 +30,9 @@ type FieldSet struct {
 	TurnID         string
 	ToolName       string
 	// ShellTool reports that the provider declares ToolName as a shell tool.
-	ShellTool            bool
+	ShellTool bool
+	// EditTool reports that the provider declares ToolName as a file edit tool.
+	EditTool             bool
 	ToolUseID            string
 	ToolInputCommand     string
 	ToolInputFilePath    string
@@ -380,6 +382,12 @@ func (fields FieldSet) CmdRedirectionsWithPolicy(policy *config.RedirectionPolic
 	}
 
 	return strings.Join(extractUnsafeShellRedirectionsWithPolicy(command, policy), "\n")
+}
+
+// RunsShell reports whether the call uses a declared shell tool, or comes from
+// a shell event that has a command and no tool name.
+func (fields FieldSet) RunsShell() bool {
+	return fields.ShellTool || fields.hasShellCommandContext()
 }
 
 func (fields FieldSet) hasShellCommandContext() bool {

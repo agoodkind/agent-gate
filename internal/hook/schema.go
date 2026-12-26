@@ -607,7 +607,7 @@ func ValidateConfig(cfg *config.Config) []error {
 		errs = append(errs, validateContinuation(&cfg.Rules[i])...)
 	}
 
-	return errs
+	return append(errs, validateFailurePolicyEvents(cfg.FailurePolicies())...)
 }
 
 func validateRuleConfig(r *config.Rule, shared map[string][]schemaEventPair) []error {
