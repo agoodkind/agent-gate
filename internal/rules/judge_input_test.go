@@ -12,6 +12,7 @@ import (
 func TestBuildJudgeInputBashCall(t *testing.T) {
 	fields := FieldSet{
 		ToolName:         "Bash",
+		ShellTool:        true,
 		ToolInputCommand: "cat go.mod",
 		CWD:              "/repo",
 	}
@@ -39,6 +40,7 @@ func TestBuildJudgeInputBashCall(t *testing.T) {
 func TestBuildJudgeInputEffectiveCwdDiffers(t *testing.T) {
 	fields := FieldSet{
 		ToolName:         "Bash",
+		ShellTool:        true,
 		ToolInputCommand: "cd sub && cat x",
 		CWD:              "/repo",
 	}
@@ -95,6 +97,7 @@ func TestBuildJudgeInputWriteCall(t *testing.T) {
 func TestBuildJudgeInputEmptyTranscript(t *testing.T) {
 	fields := FieldSet{
 		ToolName:         "Bash",
+		ShellTool:        true,
 		ToolInputCommand: "ls",
 		CWD:              "/repo",
 	}

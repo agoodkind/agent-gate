@@ -163,6 +163,7 @@ func TestComposedGuardConfigMatchesTruthSet(t *testing.T) {
 				fields := FieldSet{
 					ToolInputCommand: truthCase.Command,
 					ToolName:         "Shell",
+					ShellTool:        true,
 					CWD:              truthCase.CWD,
 				}
 				getenv := func(name string) string {

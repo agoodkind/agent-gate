@@ -1,6 +1,9 @@
 package hook
 
 import (
+	"slices"
+	"strings"
+
 	"goodkind.io/agent-gate/internal/rules"
 )
 
@@ -37,7 +40,16 @@ func (c Classification) FieldsFor(payload Payload) rules.FieldSet {
 	fields := payload.Fields()
 	fields.CWD = firstNonEmpty(fields.CWD, payload.CWD(), c.Input.Invocation.WorkingDirectory.Value)
 
-	if enrich := providerHooks[payload.System].Enrich; enrich != nil {
+	hooks := providerHooks[payload.System]
+	toolName := strings.TrimSpace(fields.ToolName)
+	fields.ShellTool = slices.ContainsFunc(
+		hooks.ShellTools,
+		func(name string) bool {
+			return strings.EqualFold(name, toolName)
+		},
+	)
+
+	if enrich := hooks.Enrich; enrich != nil {
 		return enrich(fields)
 	}
 

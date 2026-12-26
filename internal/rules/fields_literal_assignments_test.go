@@ -11,6 +11,7 @@ func TestCmdReadTargetsExpandsLiteralAssignments(t *testing.T) {
 	fields := rules.FieldSet{
 		CWD:              "/tmp",
 		ToolName:         "Bash",
+		ShellTool:        true,
 		ToolInputCommand: `R=/repo/main; grep -rn todo "$R/internal"`,
 	}
 
@@ -29,7 +30,12 @@ func TestCmdReadTargetsLeavesUnsafeAssignmentsUnresolved(t *testing.T) {
 		`R=/repo/main; grep -rn todo "${R:-/tmp}/internal"`,
 	}
 	for _, command := range tests {
-		fields := rules.FieldSet{CWD: "/tmp", ToolName: "Bash", ToolInputCommand: command}
+		fields := rules.FieldSet{
+			CWD:              "/tmp",
+			ToolName:         "Bash",
+			ShellTool:        true,
+			ToolInputCommand: command,
+		}
 		if got := fields.CmdReadTargets([]string{"grep"}, nil, nil); got != "" {
 			t.Fatalf("CmdReadTargets(%q) = %q, want empty", command, got)
 		}
@@ -40,6 +46,7 @@ func TestCmdReadTargetsUsesFinalSafeLiteralAssignment(t *testing.T) {
 	fields := rules.FieldSet{
 		CWD:              "/tmp",
 		ToolName:         "Bash",
+		ShellTool:        true,
 		ToolInputCommand: `R=/tmp; R=/repo/main; grep -rn todo "$R/internal"`,
 	}
 	if got, want := fields.CmdReadTargets(
@@ -55,6 +62,7 @@ func TestCmdReadTargetsPreservesEarlierSafeLiteralAssignment(t *testing.T) {
 	fields := rules.FieldSet{
 		CWD:              "/tmp",
 		ToolName:         "Bash",
+		ShellTool:        true,
 		ToolInputCommand: `R=/repo/main; grep todo "$R/a"; R=/tmp; grep todo "$R/b"`,
 	}
 	if got, want := fields.CmdReadTargets(
@@ -102,6 +110,7 @@ func TestCmdWriteTargetsExpandsOnlySafeLiteralAssignments(t *testing.T) {
 				fields := rules.FieldSet{
 					CWD:              filepath.Clean("/tmp"),
 					ToolName:         "Bash",
+					ShellTool:        true,
 					ToolInputCommand: test.command,
 				}
 				if got := fields.CmdWriteTargets(); got != test.want {

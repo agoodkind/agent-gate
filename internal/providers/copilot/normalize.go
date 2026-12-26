@@ -18,6 +18,7 @@ var Hooks = newHooks()
 
 func newHooks() adapter.Hooks {
 	var hooks adapter.Hooks
+	hooks.ShellTools = []string{"bash", "shell", "run_in_terminal"}
 	reply := adapter.DecisionReply(
 		"block",
 		func(fields rules.FieldSet) string {

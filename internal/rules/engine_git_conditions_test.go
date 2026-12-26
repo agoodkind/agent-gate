@@ -241,6 +241,7 @@ field_paths = ["cmd_write_targets"]
 	fields := FieldSet{
 		ToolInputCommand: `echo x > "$TARGET"`,
 		ToolName:         "Shell",
+		ShellTool:        true,
 		CWD:              "/repo/feature",
 	}
 	ctx := WithGitStateReader(context.Background(), fixture.read)
@@ -269,7 +270,7 @@ field_paths = ["tool_input.command"]
 pattern = '''\$TARGET'''
 `,
 	)
-	fields := FieldSet{ToolInputCommand: `echo x > "$TARGET"`, ToolName: "Shell"}
+	fields := FieldSet{ToolInputCommand: `echo x > "$TARGET"`, ToolName: "Shell", ShellTool: true}
 	getenv := func(name string) string {
 		if name == "TARGET" {
 			return "/repo/main/file.txt"
