@@ -24,23 +24,13 @@ func EvaluateClassifiedHotWithEventID(
 	system := input.Classification.ResolvedSystem()
 	payload, err := ParseHookPayload(system, input.NormalizedJSON)
 	if err != nil {
-		message := "agent-gate: parse typed hook JSON: "
-		if input.Classification.Result == ClassificationResultInvalid {
-			message = "agent-gate: parse stdin JSON: "
-		}
-		return HotEvaluation{
-			Stdout:                  nil,
-			Stderr:                  []byte(message + err.Error() + "\n"),
-			ExitCode:                2,
-			Deferred:                emptyDeferredAuditEvent(system),
-			Trace:                   emptyDecisionTrace(),
-			TemporalResponseOutputs: nil,
-		}
+		return PayloadFailure(input, err)
 	}
 
 	return evaluatePayloadHot(
 		ctx,
 		payload,
+		input.Classification.FieldsFor(payload),
 		input.NormalizedJSON,
 		input.WireBytes,
 		cfg,
@@ -49,13 +39,60 @@ func EvaluateClassifiedHotWithEventID(
 	)
 }
 
+// PayloadFailure distinguishes malformed JSON from unsupported input.
+//
+// Malformed JSON stops the call. Valid JSON that the provider cannot
+// decode produces a warning and allows the call without enforcement.
+//
+//   - A tool sends a list where the provider expects an object.
+//   - Agent Gate allows the call and warns that it skipped the rules.
+//   - If the input ends halfway through the list, Agent Gate rejects it.
+func PayloadFailure(input EvaluationInput, err error) HotEvaluation {
+	system := input.Classification.ResolvedSystem()
+	var outcome PayloadOutcome
+	var response Response
+	if json.Valid(input.NormalizedJSON) {
+		outcome = PayloadUnsupported
+		response = FailOpenResponse(
+			system,
+			input.Classification.Input.Payload.EventName,
+			err.Error(),
+			FailOpenReasonPayloadUnreadable,
+		)
+	} else {
+		outcome = PayloadMalformed
+		message := "agent-gate: parse typed hook JSON: "
+		if input.Classification.Result == ClassificationResultInvalid {
+			message = "agent-gate: parse stdin JSON: "
+		}
+
+		response.Stderr = []byte(message + err.Error() + "\n")
+		response.ExitCode = 2
+	}
+
+	return HotEvaluation{
+		Outcome:                 outcome,
+		Stdout:                  response.Stdout,
+		Stderr:                  response.Stderr,
+		ExitCode:                response.ExitCode,
+		Deferred:                emptyDeferredAuditEvent(system),
+		Trace:                   emptyDecisionTrace(),
+		TemporalResponseOutputs: nil,
+	}
+}
+
 func emptyDecisionTrace() rules.DecisionTrace {
 	return rules.DecisionTrace{
 		Deterministic: rules.DeterministicTrace{
-			StartedAt: time.Time{}, CompletedAt: time.Time{},
-			InputJSON: json.RawMessage(`{}`), OutputJSON: json.RawMessage(`{}`),
-			InputHash: "", OutputHash: "", ServiceName: "agent-gate",
-			ServiceVersion: "", CheckedRules: nil,
+			StartedAt:      time.Time{},
+			CompletedAt:    time.Time{},
+			InputJSON:      json.RawMessage(`{}`),
+			OutputJSON:     json.RawMessage(`{}`),
+			InputHash:      "",
+			OutputHash:     "",
+			ServiceName:    "agent-gate",
+			ServiceVersion: "",
+			CheckedRules:   nil,
 		},
 		Layers: nil,
 	}
@@ -63,6 +100,7 @@ func emptyDecisionTrace() rules.DecisionTrace {
 
 func emptyDeferredAuditEvent(system System) DeferredAuditEvent {
 	var fields rules.FieldSet
+
 	return DeferredAuditEvent{
 		Valid:               false,
 		RawBytes:            nil,
@@ -91,20 +129,23 @@ func CanBlock(system System, eventName string) bool {
 func evaluatePayloadHot(
 	ctx context.Context,
 	payload Payload,
+	fields rules.FieldSet,
 	normalizedJSON []byte,
 	wireBytes []byte,
 	cfg *config.Config,
 	getenv func(string) string,
 	eventID string,
 ) HotEvaluation {
+	fields = replyFields(ctx, payload, fields)
 	systemStr := payload.System.String()
 	eventName := payload.EventName()
-	fields := payload.Fields()
-	fields = recoverCodexExecWorkdir(payload.System, fields)
 	ruleSet := rulesForConfig(cfg)
-	ctx = rules.WithExecResponseTargetResolver(ctx, func(action string) string {
-		return responseTargetForAction(payload.System, eventName, action)
-	})
+	ctx = rules.WithExecResponseTargetResolver(
+		ctx,
+		func(action string) string {
+			return responseTargetForAction(payload.System, eventName, action)
+		},
+	)
 	staged := evaluateStagedRules(
 		ctx,
 		cfg,
@@ -115,50 +156,22 @@ func evaluatePayloadHot(
 		getenv,
 		compactTraceJSON(normalizedJSON),
 	)
-	violations := staged.violations
-	blockingViolations := blockingMatches(violations)
-	auditOnlyViolations := auditOnlyMatches(violations)
-	canBlock := CanBlock(payload.System, eventName)
-	if len(blockingViolations) > 0 && !canBlock {
-		auditOnlyViolations = append(auditOnlyViolations, blockingViolations...)
-		blockingViolations = nil
-	}
+	blockingViolations, auditOnlyViolations, instruction := selectDecision(
+		payload,
+		fields,
+		staged.violations,
+		ruleSet,
+	)
+
 	contextText, mutationText, responseEffects := composeResponseEffects(
 		payload.System,
 		eventName,
 		staged.effects,
-		len(blockingViolations) > 0 && canBlock,
+		len(blockingViolations) > 0,
 	)
-	promptText := payloadPromptText(payload)
+	promptText := fields.Prompt
 
-	decision := ResponseDecisionAllow
-	diagnostic := ""
-	if len(blockingViolations) > 0 && canBlock {
-		decision = ResponseDecisionBlock
-		diagnostic := rules.FormatViolations(blockingViolations)
-		response := RenderResponse(ResponseRequest{
-			System:         payload.System,
-			EventName:      eventName,
-			Decision:       ResponseDecisionBlock,
-			DiagnosticText: diagnostic,
-			EventID:        eventID,
-			Footer:         cfg.BlockFooter(),
-			FailOpenReason: "",
-			ContextText:    "",
-			MutationText:   "",
-			PromptText:     promptText,
-		})
-		return HotEvaluation{
-			Stdout:                  response.Stdout,
-			Stderr:                  response.Stderr,
-			ExitCode:                response.ExitCode,
-			Deferred:                newDeferredAuditEvent(wireBytes, payload, fields, ruleSet, blockingViolations, auditOnlyViolations, responseEffects, staged.trace, decision, diagnostic, eventID),
-			Trace:                   staged.trace,
-			TemporalResponseOutputs: nil,
-		}
-	}
-
-	response := RenderResponse(ResponseRequest{
+	request := ResponseRequest{
 		System:         payload.System,
 		EventName:      eventName,
 		Decision:       ResponseDecisionAllow,
@@ -169,32 +182,112 @@ func evaluatePayloadHot(
 		ContextText:    contextText,
 		MutationText:   mutationText,
 		PromptText:     promptText,
-	})
-	return HotEvaluation{
-		Stdout:                  response.Stdout,
-		Stderr:                  response.Stderr,
-		ExitCode:                response.ExitCode,
-		Deferred:                newDeferredAuditEvent(wireBytes, payload, fields, ruleSet, blockingViolations, auditOnlyViolations, responseEffects, staged.trace, decision, diagnostic, eventID),
-		Trace:                   staged.trace,
-		TemporalResponseOutputs: temporalResponseOutputs(payload.System, eventName, contextText, mutationText, promptText),
 	}
+	if instruction != "" {
+		request.Decision = ResponseDecisionContinue
+		request.DiagnosticText = instruction
+	} else if len(blockingViolations) > 0 {
+		operations := providerHooks[payload.System]
+		request.Decision = ResponseDecisionBlock
+		request.DiagnosticText = rules.FormatViolations(blockingViolations)
+		request.Footer = cfg.BlockFooter()
+		if operations.Footer != nil {
+			request.Footer = operations.Footer(eventName, request.Footer, blockingViolations)
+		}
+
+		request.ContextText = ""
+		request.MutationText = ""
+	}
+
+	response := RenderResponse(request)
+
+	return HotEvaluation{
+		Outcome:  PayloadEvaluated,
+		Stdout:   response.Stdout,
+		Stderr:   response.Stderr,
+		ExitCode: response.ExitCode,
+		Deferred: newDeferredAuditEvent(
+			wireBytes,
+			payload,
+			fields,
+			ruleSet,
+			blockingViolations,
+			auditOnlyViolations,
+			responseEffects,
+			staged.trace,
+			request.Decision,
+			request.DiagnosticText,
+			eventID,
+		),
+		Trace:                   staged.trace,
+		TemporalResponseOutputs: temporalOutputsForResponse(request),
+	}
+}
+
+func temporalOutputsForResponse(request ResponseRequest) []TemporalResponseOutput {
+	if request.Decision != ResponseDecisionAllow {
+		return nil
+	}
+
+	return temporalResponseOutputs(
+		request.System,
+		request.EventName,
+		request.ContextText,
+		request.MutationText,
+		request.PromptText,
+	)
 }
 
 func responseTargetForAction(system System, eventName string, action string) string {
 	if action == config.ActionInject {
 		capability := LookupResponseCapability(system, eventName)
-		if capability.Supports(
-			ResponseCapabilityInject | ResponseCapabilityPromptMutation,
-		) {
-			return "prompt"
+		if capability.Supports(ResponseCapabilityInject | ResponseCapabilityPromptMutation) {
+			return schemaPrompt
 		}
+
 		return "context"
 	}
+
 	if action != config.ActionMutate {
 		return ""
 	}
+
 	target, _ := responseMutationTarget(LookupResponseCapability(system, eventName))
+
 	return target
+}
+
+func promptResponseOutput(
+	capability ResponseCapability,
+	contextText string,
+	mutationText string,
+	promptText string,
+) string {
+	if !capability.Supports(ResponseCapabilityPromptMutation) {
+		return ""
+	}
+
+	if mutationText != "" {
+		return prependContext(contextText, mutationText)
+	}
+
+	if contextText == "" || !capability.Supports(ResponseCapabilityInject) {
+		return ""
+	}
+
+	return prependContext(contextText, promptText)
+}
+
+func prependContext(contextText string, prompt string) string {
+	if contextText == "" {
+		return prompt
+	}
+
+	if prompt == "" {
+		return contextText
+	}
+
+	return contextText + "\n\n" + prompt
 }
 
 func temporalResponseOutputs(
@@ -205,40 +298,46 @@ func temporalResponseOutputs(
 	promptText string,
 ) []TemporalResponseOutput {
 	capability := LookupResponseCapability(system, eventName)
-	promptOutput := copilotPromptResponseOutput(
-		capability,
-		contextText,
-		mutationText,
-		promptText,
-	)
+	promptOutput := promptResponseOutput(capability, contextText, mutationText, promptText)
 	if promptOutput != "" {
 		action := config.ActionInject
 		if mutationText != "" {
 			action = config.ActionMutate
 		}
-		return []TemporalResponseOutput{{
-			Action: action,
-			Target: "prompt",
-			Output: promptOutput,
-		}}
+
+		return []TemporalResponseOutput{
+			{
+				Action: action,
+				Target: schemaPrompt,
+				Output: promptOutput,
+			},
+		}
 	}
 
 	outputs := make([]TemporalResponseOutput, 0, 2)
 	if contextText != "" && capability.Supports(ResponseCapabilityInject) {
-		outputs = append(outputs, TemporalResponseOutput{
-			Action: config.ActionInject,
-			Target: "context",
-			Output: contextText,
-		})
+		outputs = append(
+			outputs,
+			TemporalResponseOutput{
+				Action: config.ActionInject,
+				Target: "context",
+				Output: contextText,
+			},
+		)
 	}
+
 	target, _ := responseMutationTarget(capability)
 	if mutationText != "" && target != "" {
-		outputs = append(outputs, TemporalResponseOutput{
-			Action: config.ActionMutate,
-			Target: target,
-			Output: mutationText,
-		})
+		outputs = append(
+			outputs,
+			TemporalResponseOutput{
+				Action: config.ActionMutate,
+				Target: target,
+				Output: mutationText,
+			},
+		)
 	}
+
 	return outputs
 }
 
@@ -246,6 +345,7 @@ func rulesForConfig(cfg *config.Config) []config.Rule {
 	if cfg == nil {
 		return nil
 	}
+
 	return cfg.Rules
 }
 
@@ -270,7 +370,7 @@ func newDeferredAuditEvent(
 		EventName:           payload.EventName(),
 		SessionID:           payload.SessionID(),
 		EventID:             eventID,
-		CWD:                 payload.CWD(),
+		CWD:                 fields.CWD,
 		Fields:              fields,
 		Rules:               ruleSet,
 		BlockingViolations:  blockingViolations,
@@ -291,11 +391,16 @@ func composeResponseEffects(
 	capability := LookupResponseCapability(system, eventName)
 	contextParts := make([]string, 0, len(effects))
 	var mutationText string
+
 	records := make([]ResponseEffectRecord, 0, len(effects))
 	for index := range effects {
 		effect := effects[index]
 		record := ResponseEffectRecord{
-			RuleName: effect.RuleName, EffectType: effect.Action, Target: "", ByteCount: len(effect.Output), Disposition: effect.Disposition,
+			RuleName:    effect.RuleName,
+			EffectType:  effect.Action,
+			Target:      "",
+			ByteCount:   len(effect.Output),
+			Disposition: effect.Disposition,
 		}
 		target, structured := responseMutationTarget(capability)
 		switch effect.Action {
@@ -308,15 +413,18 @@ func composeResponseEffects(
 				record.Target = target
 			}
 		}
+
 		if suppressed {
 			record.Disposition = "suppressed_by_block"
 			records = append(records, record)
 			continue
 		}
+
 		if effect.Output == "" {
 			records = append(records, record)
 			continue
 		}
+
 		switch effect.Action {
 		case config.ActionInject:
 			if !capability.Supports(ResponseCapabilityInject) {
@@ -336,28 +444,36 @@ func composeResponseEffects(
 				record.Disposition = "invalid_noop"
 			}
 		}
+
 		records = append(records, record)
 	}
+
 	return strings.Join(contextParts, "\n\n"), mutationText, records
 }
 
-func validResponseMutation(system System, target string, value string) bool {
-	if system == SystemCopilot && target == "tool_output" {
-		_, ok := validCopilotToolOutputMutation(value)
-		return ok
+func validStructuredMutation(value string) (json.RawMessage, bool) {
+	var decoded json.RawMessage
+	if json.Unmarshal([]byte(value), &decoded) != nil {
+		return nil, false
 	}
-	_, ok := validStructuredMutation(value)
-	return ok
+
+	if len(decoded) == 0 || !json.Valid(decoded) {
+		return nil, false
+	}
+
+	return decoded, true
 }
 
-func payloadPromptText(payload Payload) string {
-	if copilot, ok := payload.Event.(CopilotPayload); ok {
-		if copilot.TransformedPrompt != "" {
-			return copilot.TransformedPrompt
-		}
-		return copilot.Prompt
-	}
-	return ""
+func validResponseMutation(system System, target string, value string) bool {
+	mutation, ok := validStructuredMutation(value)
+
+	return ok && acceptsMutation(system, target, mutation)
+}
+
+func acceptsMutation(system System, target string, mutation json.RawMessage) bool {
+	validate := providerHooks[system].ValidMutation[target]
+
+	return validate == nil || validate(mutation)
 }
 
 // WriteDeferredAudit emits the original rendered decision, violations, and
@@ -370,6 +486,7 @@ func WriteDeferredAudit(ctx context.Context, event DeferredAuditEvent, sink audi
 	if shouldWriteReceivedAudit(event) {
 		auditReceivedFields(ctx, event, sink)
 	}
+
 	writeDecisionAudit(ctx, event, sink)
 }
 
@@ -379,11 +496,12 @@ func WriteDeferredFindings(ctx context.Context, event DeferredAuditEvent, sink a
 	if sink == nil || !event.Valid {
 		return
 	}
+
 	writeAuditFindings(ctx, event, sink, decisionAuditAttrs(event))
 }
 
 func shouldWriteReceivedAudit(event DeferredAuditEvent) bool {
-	return event.Decision == ResponseDecisionBlock
+	return event.Decision != ResponseDecisionAllow
 }
 
 func auditReceivedFields(ctx context.Context, event DeferredAuditEvent, sink audit.Sink) {
@@ -396,11 +514,20 @@ func auditReceivedFields(ctx context.Context, event DeferredAuditEvent, sink aud
 	}
 
 	infoAttrs := audit.AttrsFromSlog(append(base, logAttrs(event.Fields)...))
-	sink.Log(ctx, event.SystemString, event.SessionID, event.EventName, "info", "hook.received", infoAttrs)
+	sink.Log(
+		ctx,
+		event.SystemString,
+		event.SessionID,
+		event.EventName,
+		"info",
+		"hook.received",
+		infoAttrs,
+	)
 }
 
 func decisionAuditAttrs(event DeferredAuditEvent) []slog.Attr {
 	checked := rules.CheckedRuleNames(event.SystemString, event.EventName, event.Rules)
+
 	return []slog.Attr{
 		slog.String("system", event.SystemString),
 		slog.String("event", event.EventName),
@@ -417,41 +544,75 @@ func decisionAuditAttrs(event DeferredAuditEvent) []slog.Attr {
 
 func writeDecisionAudit(ctx context.Context, event DeferredAuditEvent, sink audit.Sink) {
 	base := decisionAuditAttrs(event)
-	if event.Decision == ResponseDecisionBlock {
-		attrs := audit.AttrsFromSlog(append(
-			base,
-			slog.String("decision", "block"),
-			slog.Any("blocking_rules", matchRuleNames(event.BlockingViolations)),
-			slog.String("violation_message", event.DiagnosticText),
-		))
-		sink.Log(ctx, event.SystemString, event.SessionID, event.EventName, "info", "hook.blocked", attrs)
+	if event.Decision != ResponseDecisionAllow {
+		message := "hook.blocked"
+		if event.Decision == ResponseDecisionContinue {
+			message = "hook.continue_requested"
+		}
+
+		attrs := audit.AttrsFromSlog(
+			append(
+				base,
+				slog.String("decision", string(event.Decision)),
+				slog.Any("blocking_rules", matchRuleNames(event.BlockingViolations)),
+				slog.String("violation_message", event.DiagnosticText),
+			),
+		)
+		sink.Log(ctx, event.SystemString, event.SessionID, event.EventName, "info", message, attrs)
 		writeResponseEffectAudit(ctx, event, sink)
+
 		return
 	}
 
 	writeAuditFindings(ctx, event, sink, base)
 	writeResponseEffectAudit(ctx, event, sink)
 
-	allowAttrs := audit.AttrsFromSlog(append(
-		base,
-		slog.String("decision", "allow"),
-		slog.String("blocking_rule", ""),
-		slog.String("violation_message", ""),
-	))
-	sink.Log(ctx, event.SystemString, event.SessionID, event.EventName, "info", "hook.allowed", allowAttrs)
+	allowAttrs := audit.AttrsFromSlog(
+		append(
+			base,
+			slog.String("decision", "allow"),
+			slog.String("blocking_rule", ""),
+			slog.String("violation_message", ""),
+		),
+	)
+	sink.Log(
+		ctx,
+		event.SystemString,
+		event.SessionID,
+		event.EventName,
+		"info",
+		"hook.allowed",
+		allowAttrs,
+	)
 }
 
-func writeAuditFindings(ctx context.Context, event DeferredAuditEvent, sink audit.Sink, base []slog.Attr) {
+func writeAuditFindings(
+	ctx context.Context,
+	event DeferredAuditEvent,
+	sink audit.Sink,
+	base []slog.Attr,
+) {
 	if len(event.AuditOnlyViolations) == 0 {
 		return
 	}
-	attrs := audit.AttrsFromSlog(append(
-		base,
-		slog.String("decision", "audit_only"),
-		slog.Any("blocking_rules", matchRuleNames(event.AuditOnlyViolations)),
-		slog.String("violation_message", rules.FormatViolations(event.AuditOnlyViolations)),
-	))
-	sink.Log(ctx, event.SystemString, event.SessionID, event.EventName, "info", "hook.audit_violation", attrs)
+
+	attrs := audit.AttrsFromSlog(
+		append(
+			base,
+			slog.String("decision", "audit_only"),
+			slog.Any("blocking_rules", matchRuleNames(event.AuditOnlyViolations)),
+			slog.String("violation_message", rules.FormatViolations(event.AuditOnlyViolations)),
+		),
+	)
+	sink.Log(
+		ctx,
+		event.SystemString,
+		event.SessionID,
+		event.EventName,
+		"info",
+		"hook.audit_violation",
+		attrs,
+	)
 }
 
 func writeResponseEffectAudit(ctx context.Context, event DeferredAuditEvent, sink audit.Sink) {
@@ -467,7 +628,15 @@ func writeResponseEffectAudit(ctx context.Context, event DeferredAuditEvent, sin
 			slog.Int("byte_count", effect.ByteCount),
 			slog.String("disposition", effect.Disposition),
 		})
-		sink.Log(ctx, event.SystemString, event.SessionID, event.EventName, "info", "hook.response_effect", attrs)
+		sink.Log(
+			ctx,
+			event.SystemString,
+			event.SessionID,
+			event.EventName,
+			"info",
+			"hook.response_effect",
+			attrs,
+		)
 	}
 }
 
@@ -478,6 +647,7 @@ func blockingMatches(violations []rules.Violation) []rules.Violation {
 			out = append(out, violation)
 		}
 	}
+
 	return out
 }
 
@@ -488,19 +658,23 @@ func auditOnlyMatches(violations []rules.Violation) []rules.Violation {
 			out = append(out, violation)
 		}
 	}
+
 	return out
 }
 
 func matchRuleNames(violations []rules.Violation) []string {
 	seen := make(map[string]bool)
 	var names []string
+
 	for _, violation := range violations {
 		if seen[violation.RuleName] {
 			continue
 		}
+
 		seen[violation.RuleName] = true
 		names = append(names, violation.RuleName)
 	}
+
 	return names
 }
 

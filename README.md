@@ -1,6 +1,6 @@
 # agent-gate
 
-Agent Gate applies one daemon-owned rule set to Claude Code, Codex, Cursor, Gemini CLI, and GitHub Copilot Chat hooks. Provider hook processes transport JSON. The supervised daemon evaluates policy and records durable state.
+Agent Gate applies one daemon-owned rule set to Claude Code, Codex, Cursor, Antigravity, Gemini CLI, and GitHub Copilot Chat hooks. Provider hook processes transport JSON. The supervised daemon evaluates policy and records durable state.
 
 <!-- doc-test: skip reason=requires-release-network -->
 ```sh

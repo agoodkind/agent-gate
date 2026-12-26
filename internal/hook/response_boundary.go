@@ -4,12 +4,15 @@ package hook
 // renderer must encode for the invoking agent host.
 type ResponseDecision string
 
+const permissionDeny = "deny"
+
 // ResponseDecision variants.
 const (
 	// ResponseDecisionAllow lets the provider continue the hook event.
 	ResponseDecisionAllow ResponseDecision = "allow"
 	// ResponseDecisionBlock asks the provider to block the hook event.
-	ResponseDecisionBlock ResponseDecision = "block"
+	ResponseDecisionBlock    ResponseDecision = "block"
+	ResponseDecisionContinue ResponseDecision = "continue"
 )
 
 // FailOpenReason identifies why agent-gate emitted an allow response without
@@ -57,9 +60,7 @@ type ResponseRequest struct {
 	Decision       ResponseDecision
 	DiagnosticText string
 	EventID        string
-	// Footer is an operator-configured line appended after the event_id line on a
-	// block, so the agent reads the id first and then the instruction that refers
-	// to it. Empty appends nothing.
+	// Footer adds an instruction after the event ID on a block.
 	Footer         string
 	FailOpenReason FailOpenReason
 	// ContextText is model-facing text supplied by matching inject rules.
@@ -92,6 +93,20 @@ func RenderResponse(request ResponseRequest) Response {
 			request.DiagnosticText = request.DiagnosticText + "\n" + request.Footer
 		}
 	}
+
+	operations := providerHooks[request.System]
+	if request.Decision == ResponseDecisionContinue {
+		if render := operations.Reply[request.EventName].Render; render != nil {
+			return Response{Stdout: render(request.DiagnosticText), Stderr: nil, ExitCode: 0}
+		}
+	}
+
+	if request.Decision == ResponseDecisionBlock {
+		if render := operations.Deny[request.EventName]; render != nil {
+			return Response{Stdout: render(request.DiagnosticText), Stderr: nil, ExitCode: 0}
+		}
+	}
+
 	rendered := renderForSystem(request)
 	// Every provider says on stderr that the call went unevaluated. Claude and
 	// the unknown renderer already carry it, and stdout keeps each provider's
@@ -102,11 +117,14 @@ func RenderResponse(request ResponseRequest) Response {
 	if request.FailOpenReason != "" && len(rendered.Stderr) == 0 {
 		rendered.Stderr = failOpenStderr(request.FailOpenReason, request.DiagnosticText)
 	}
+
 	return rendered
 }
 
 func renderForSystem(request ResponseRequest) Response {
 	switch request.System {
+	case SystemAntigravity:
+		return renderAntigravityResponse(request)
 	case SystemCursor:
 		return renderCursorResponse(request)
 	case SystemCodex:
@@ -130,16 +148,23 @@ func diagnosticWithEventID(text, eventID string) string {
 	if eventID == "" {
 		return text
 	}
+
 	if text == "" {
 		return "agent-gate event_id: " + eventID
 	}
+
 	return text + "\n\nagent-gate event_id: " + eventID
 }
 
 // FailOpenResponse emits a non-blocking response for hook transport,
 // availability, or internal failures. Policy decisions from the daemon should
 // not use this path.
-func FailOpenResponse(system System, eventName string, diagnosticText string, reason FailOpenReason) Response {
+func FailOpenResponse(
+	system System,
+	eventName string,
+	diagnosticText string,
+	reason FailOpenReason,
+) Response {
 	return RenderResponse(ResponseRequest{
 		System:         system,
 		EventName:      eventName,
@@ -166,6 +191,7 @@ func renderUnknownResponse(request ResponseRequest) Response {
 			ExitCode: 2,
 		}
 	}
+
 	// A provider with no known response schema still gets the fail-open warning
 	// on stderr, so a call nobody evaluated is visible in the transcript rather
 	// than indistinguishable from one that passed every rule.

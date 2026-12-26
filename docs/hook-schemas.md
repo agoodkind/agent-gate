@@ -308,6 +308,35 @@ also accepts `updated_mcp_tool_output`. Cursor `beforeSubmitPrompt` accepts
 submission control and a user-visible message only, so injection and mutation
 rules for it render an audited no-op.
 
+## Antigravity
+
+Agent Gate reads `hookEventName` and uses `conversationId` as the session ID.
+The payload supplies the agent's working directory in `cwd`. Tool events
+include `toolCall.id`, `toolCall.name`, and `toolCall.args`. For example,
+Agent Gate reads `run_command` arguments from `CommandLine` and exposes the
+command to rules as `tool_input.command`.
+
+Antigravity calls `PreInvocation` before each model request. The first request
+of each user turn has `invocation_num` equal to `0`. Subsequent requests after
+tool calls increment that number. Agent Gate uses `lastUserInput` from the
+first request to record a new user prompt.
+
+Antigravity reads context from `injectSteps[].systemMessage.systemMessage`.
+A block on either invocation event sets `terminationBehavior` to `terminate`
+and supplies an error message. A tool denial sets `decision` to `deny`
+with a reason.
+
+On normal completion, Agent Gate reads the final model reply from the
+transcript and saves it as `last_assistant_message` for `Stop` rules and
+audit replay. If a blocking rule matches the reply, Agent Gate asks the
+agent to rewrite it and includes the violation details in `reason`.
+The rewrite instruction replaces `block_footer` for these corrections.
+Antigravity keeps the original reply visible. Agent Gate requests at most
+one correction per turn.
+
+If Agent Gate cannot identify a complete final reply, it logs a warning
+and skips the reply check.
+
 ## Gemini
 
 Gemini payloads share this envelope:
@@ -353,6 +382,34 @@ The typed payload fields above can be combined with daemon-computed selectors:
 - `cmd_comments` and `cmd_double_hyphen_prose` isolate prose-like command text.
 - `cmd_redirections` exposes direct output redirections.
 - `cmd_write_targets` exposes parsed local write targets.
+- `patch_write_targets` exposes file targets from patch envelopes.
+- `authored_command_text` keeps added patch lines and command text outside patch envelopes.
+- `credential_read_targets` exposes native read paths, shell and interpreter
+  read targets, explicit Git diff and show sources, copy and archive sources,
+  container commands, and reads in supplied script content. It also inspects
+  bounded local helper source and reports markers for unresolved file reads
+  and remote or unreadable helpers.
+
+The [credential read rule](../examples/rules/no-credential-file-reads.toml)
+rejects environment files, runtime secret paths, credential stores, and
+uninspected script execution before a tool runs. The selector checks source
+paths and symlinks before opening helper code. Applicable, enabled rules that
+select `credential_read_targets` provide the protected path patterns. The
+selector checks their compiled `pattern` and `not_pattern` against each helper
+path without evaluating virtual selectors again. Regex conditions supply these
+patterns too; other conditions still govern the final rule verdict. The engine
+does not define protected path categories. Without evaluation policy, the
+selector reports helper source as uninspected. Template reads and ordinary
+variable references remain available. Rule diagnostics omit source text.
+
+This check covers the reads the parser identifies. Dynamically constructed
+paths, recursive archives without explicit credential operands, unsupported
+interpreters, imported modules, compiled executables, and changes after helper inspection can
+conceal other reads. Interactive input after an allowed process starts also
+requires a provider hook that exposes that input. Hooks depend on provider
+enforcement and daemon availability. This rule does not establish
+operating-system isolation or constrain a privileged process outside the hook
+boundary.
 
 The annotated [../config.toml.example](../config.toml.example) shows how these
 selectors participate in deterministic, external-validator, and inference

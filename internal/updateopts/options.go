@@ -27,13 +27,24 @@ func Options(cfg *config.Config, overrides Overrides) selfupdate.Options {
 	if cfg != nil {
 		allowPrerelease = cfg.UpdateAllowPrerelease()
 	}
+
 	return selfupdate.Options{
 		Config: selfupdate.Config{
-			Repo:             updateRepo(cfg),
-			Binary:           "agent-gate",
-			CurrentVersion:   gkversion.Version,
-			CurrentCommit:    gkversion.Commit,
-			CurrentBuildHash: version.BuildHash(),
+			Repo:              updateRepo(cfg),
+			Binary:            "agent-gate",
+			CurrentVersion:    gkversion.Version,
+			CurrentCommit:     gkversion.Commit,
+			CurrentBuildHash:  version.BuildHash(),
+			SignerWorkflowURI: "",
+			APIBaseURL:        "",
+			APIBaseURLEnv:     "",
+			AuthToken:         "",
+			WebBaseURL:        "",
+			ValidateArgs:      nil,
+			ValidateMatch:     "",
+			ValidateEnv:       nil,
+			MaxDownloadBytes:  0,
+			MaxBinaryBytes:    0,
 			// CurrentDirty is the updater's never-auto-replace flag. It carries
 			// every locally built binary, not only one built from a dirty
 			// worktree, because a clean local build is equally not a release
@@ -41,14 +52,15 @@ func Options(cfg *config.Config, overrides Overrides) selfupdate.Options {
 			CurrentDirty:    isLocalBuild(gkversion.Version, gkversion.Dirty == "true"),
 			AllowPrerelease: &allowPrerelease,
 			Interval:        updateInterval(cfg),
-			APIBaseURLEnv:   "AGENT_GATE_UPDATE_API_BASE_URL",
+			WebBaseURLEnv:   "AGENT_GATE_UPDATE_WEB_BASE_URL",
 		},
-		Client:      overrides.Client,
-		InstallPath: overrides.InstallPath,
-		CacheDir:    filepath.Join(config.DefaultCacheDir(), "update"),
-		StatePath:   config.DefaultUpdateStatePath(),
-		DryRun:      overrides.DryRun,
-		Log:         overrides.Log,
+		Client:         overrides.Client,
+		InstallPath:    overrides.InstallPath,
+		CacheDir:       filepath.Join(config.DefaultCacheDir(), "update"),
+		StatePath:      config.DefaultUpdateStatePath(),
+		DryRun:         overrides.DryRun,
+		Log:            overrides.Log,
+		RequiredAssets: nil,
 	}
 }
 
@@ -56,6 +68,7 @@ func updateRepo(cfg *config.Config) string {
 	if cfg == nil {
 		return config.DefaultUpdateRepo
 	}
+
 	return cfg.UpdateRepo()
 }
 
@@ -63,5 +76,6 @@ func updateInterval(cfg *config.Config) time.Duration {
 	if cfg == nil {
 		return 24 * time.Hour
 	}
+
 	return cfg.UpdateInterval()
 }

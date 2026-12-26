@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"goodkind.io/agent-gate/internal/checks"
 	"goodkind.io/agent-gate/internal/regex"
 )
 
@@ -67,12 +68,18 @@ type HookPerformance struct {
 type HookCachePerformance struct {
 	MaxEntries      int `toml:"max_entries"`
 	MaxValueBytes   int `toml:"max_value_bytes"`
+	MaxBytes        int `toml:"max_bytes"`
 	PruneIntervalMS int `toml:"prune_interval_ms"`
 }
 
 // Condition is one clause in a multi-condition rule.
 // All conditions in a rule must match for the rule to fire (AND semantics).
 type Condition struct {
+	GitRemote *RemoteLookup `toml:"git_remote"`
+
+	ProviderCheck    checks.Check `toml:"-" json:"-"`
+	EventGuard       bool         `toml:"-"`
+	AuditOnGuardMiss bool         `toml:"-"`
 	// Kind selects the condition evaluator. Empty means "regex" for backward
 	// compatibility with existing configs.
 	Kind string `toml:"kind"`
@@ -116,11 +123,16 @@ type Condition struct {
 	// Shell-read-secret condition fields. Pattern matches file contents,
 	// PathPattern matches risky paths when content probing is not possible,
 	// and ReadSpecs describes how command argv shapes expose paths.
-	PathPattern  string           `toml:"path_pattern"`
-	MaxBytes     int              `toml:"max_bytes"`
-	RemotePolicy string           `toml:"remote_policy"`
-	ReadSpecs    []ShellReadSpec  `toml:"read_specs"`
-	WriteSpecs   []ShellWriteSpec `toml:"write_specs"`
+	PathPattern       string             `toml:"path_pattern"`
+	MaxBytes          int                `toml:"max_bytes"`
+	RemotePolicy      string             `toml:"remote_policy"`
+	ReadSpecs         []ShellReadSpec    `toml:"read_specs"`
+	WriteSpecs        []ShellWriteSpec   `toml:"write_specs"`
+	ProsePolicy       *ProsePolicy       `toml:"prose_policy"`
+	RedirectionPolicy *RedirectionPolicy `toml:"redirection_policy"`
+	EnumerationSpecs  []EnumerationSpec  `toml:"enumeration_specs"`
+	RecursiveGlobs    bool               `toml:"recursive_globs"`
+	MatchUnresolved   *bool              `toml:"match_unresolved"`
 
 	// Exec condition fields. Command is the argv executed synchronously as an
 	// external validator (no shell). TimeoutMs bounds the run. RetryCount is the
@@ -134,7 +146,10 @@ type Condition struct {
 	// "git grep", "sed"). The tool set is rule policy with no built-in
 	// default: read targets are empty without it, and a cmd_read_targets
 	// cache_key requires it.
+	Native           string   `toml:"native"`
+	InlineFlag       string   `toml:"inline_flag"`
 	Command          []string `toml:"command"`
+	Prepare          []string `toml:"prepare"`
 	TimeoutMs        int      `toml:"timeout_ms"`
 	RetryCount       int      `toml:"retry_count"`
 	CacheKey         string   `toml:"cache_key"`
@@ -187,18 +202,19 @@ type Condition struct {
 // ShellReadSpec describes one configurable shell command shape for the
 // shell_read_secret condition kind.
 type ShellReadSpec struct {
-	Name                        string   `toml:"name"`
-	Argv0                       []string `toml:"argv0"`
-	PathArgStart                int      `toml:"path_arg_start"`
-	PathArgStartIfFlags         []string `toml:"path_arg_start_if_flags"`
-	PathArgStartIfFlagsValue    int      `toml:"path_arg_start_if_flags_value"`
-	SkipPositionals             int      `toml:"skip_positionals"`
-	SkipFlagsWithValues         []string `toml:"skip_flags_with_values"`
-	SkipFlagValuesAsPositionals []string `toml:"skip_flag_values_as_positionals"`
-	NestedCommand               bool     `toml:"nested_command"`
-	NestedCommandFlag           string   `toml:"nested_command_flag"`
-	NestedRemote                bool     `toml:"nested_remote"`
-	RemoteSources               bool     `toml:"remote_sources"`
+	Arguments                   *ArgumentSpec `toml:"arguments"`
+	Name                        string        `toml:"name"`
+	Argv0                       []string      `toml:"argv0"`
+	PathArgStart                int           `toml:"path_arg_start"`
+	PathArgStartIfFlags         []string      `toml:"path_arg_start_if_flags"`
+	PathArgStartIfFlagsValue    int           `toml:"path_arg_start_if_flags_value"`
+	SkipPositionals             int           `toml:"skip_positionals"`
+	SkipFlagsWithValues         []string      `toml:"skip_flags_with_values"`
+	SkipFlagValuesAsPositionals []string      `toml:"skip_flag_values_as_positionals"`
+	NestedCommand               bool          `toml:"nested_command"`
+	NestedCommandFlag           string        `toml:"nested_command_flag"`
+	NestedRemote                bool          `toml:"nested_remote"`
+	RemoteSources               bool          `toml:"remote_sources"`
 	// RefPathOperands declares that a positional operand may join a revision
 	// and a path with a colon, as git does in `git show HEAD:go.mod`. Without
 	// it the whole operand resolves as one filename, giving a path that does
@@ -274,21 +290,25 @@ func NewCondition(fieldPaths []string, pattern, notPattern string) (Condition, e
 	var zeroScalar TOMLScalarValue
 	c.stdoutJSONValue = zeroScalar
 	if pattern != "" {
-		re, err := regex.Compile(pattern)
+		compiledPattern, err := regex.Compile(pattern)
 		if err != nil {
 			log.Error("compile condition pattern failed", "pattern", pattern, "err", err)
 			return Condition{}, fmt.Errorf("compile pattern %q: %w", pattern, err)
 		}
-		c.compiled = re
+
+		c.compiled = compiledPattern
 	}
+
 	if notPattern != "" {
-		re, err := regex.Compile(notPattern)
+		compiledPattern, err := regex.Compile(notPattern)
 		if err != nil {
 			log.Error("compile condition not_pattern failed", "not_pattern", notPattern, "err", err)
 			return Condition{}, fmt.Errorf("compile not_pattern %q: %w", notPattern, err)
 		}
-		c.compiledNot = re
+
+		c.compiledNot = compiledPattern
 	}
+
 	return c, nil
 }
 
@@ -298,15 +318,28 @@ func NewCondition(fieldPaths []string, pattern, notPattern string) (Condition, e
 func ParseFieldPair(spec string) (FieldPairSpec, error) {
 	trimmed := strings.TrimSpace(spec)
 	if trimmed == "" {
-		return FieldPairSpec{OldPath: "", NewPath: "", OldField: FieldSelectorInvalid, NewField: FieldSelectorInvalid}, nil
+		return FieldPairSpec{
+			OldPath:  "",
+			NewPath:  "",
+			OldField: FieldSelectorInvalid,
+			NewField: FieldSelectorInvalid,
+		}, nil
 	}
+
 	parts := strings.Split(trimmed, ",")
 	if len(parts) != 2 {
-		return FieldPairSpec{OldPath: "", NewPath: "", OldField: FieldSelectorInvalid, NewField: FieldSelectorInvalid},
+		return FieldPairSpec{
+				OldPath:  "",
+				NewPath:  "",
+				OldField: FieldSelectorInvalid,
+				NewField: FieldSelectorInvalid,
+			},
 			fmt.Errorf("field_pair %q: expected exactly two comma-separated paths", spec)
 	}
+
 	oldPath := strings.TrimSpace(parts[0])
 	newPath := strings.TrimSpace(parts[1])
+
 	return FieldPairSpec{
 		OldPath:  oldPath,
 		NewPath:  newPath,
@@ -319,15 +352,24 @@ func validateDiagnosticGroup(context string, group int, re *regex.Regexp) error 
 	if group < 0 {
 		return fmt.Errorf("%s: diagnostic_group must be non-negative", context)
 	}
+
 	if group == 0 {
 		return nil
 	}
+
 	if re == nil {
 		return fmt.Errorf("%s: diagnostic_group requires a pattern", context)
 	}
+
 	if group > int(re.CaptureCount()) {
-		return fmt.Errorf("%s: diagnostic_group %d exceeds capture count %d", context, group, re.CaptureCount())
+		return fmt.Errorf(
+			"%s: diagnostic_group %d exceeds capture count %d",
+			context,
+			group,
+			re.CaptureCount(),
+		)
 	}
+
 	return nil
 }
 
@@ -339,17 +381,26 @@ func validateDiagnosticGroup(context string, group int, re *regex.Regexp) error 
 //     a) Conditions is non-empty and ALL conditions match, OR
 //     b) Conditions is empty and the single FieldPaths/Pattern matches.
 type Rule struct {
-	Name             string      `toml:"name"`
-	Description      string      `toml:"description"`
-	Events           []string    `toml:"events"`
-	ClaudeEvents     []string    `toml:"claude_events"`
-	CursorEvents     []string    `toml:"cursor_events"`
-	CodexEvents      []string    `toml:"codex_events"`
-	CopilotEvents    []string    `toml:"copilot_events"`
-	GeminiEvents     []string    `toml:"gemini_events"`
-	DisableProviders []string    `toml:"disable_providers"`
-	AllEvents        bool        `toml:"all_events"`
-	Conditions       []Condition `toml:"conditions"`
+	// On assigns additional events their own action and matching conditions.
+	On                  []EventAction `toml:"on,omitempty"`
+	ContinuationMessage string        `toml:"message,omitempty"`
+
+	// Linked actions share field validation with their parent at load time.
+	InheritsFieldsFrom string `toml:"-" json:"-"`
+	EventParent        string `toml:"-" json:"-"`
+
+	Name              string      `toml:"name"`
+	Description       string      `toml:"description"`
+	Events            []string    `toml:"events"`
+	ClaudeEvents      []string    `toml:"claude_events"`
+	CursorEvents      []string    `toml:"cursor_events"`
+	CodexEvents       []string    `toml:"codex_events"`
+	CopilotEvents     []string    `toml:"copilot_events"`
+	AntigravityEvents []string    `toml:"antigravity_events"`
+	GeminiEvents      []string    `toml:"gemini_events"`
+	DisableProviders  []string    `toml:"disable_providers"`
+	AllEvents         bool        `toml:"all_events"`
+	Conditions        []Condition `toml:"conditions"`
 	// Eval declares an ordered list of evaluators (deterministic and infer) and
 	// their roles. A rule with no Eval entries behaves as it does today.
 	Eval []RuleEval `toml:"eval,omitempty"`
@@ -374,13 +425,8 @@ type Rule struct {
 	FieldPaths []string `toml:"field_paths"`
 	Pattern    string   `toml:"pattern"`
 	NotPattern string   `toml:"not_pattern"`
-	// Action selects the rule's effect when it matches. Valid values are
-	// "block" (default) and "audit". The legacy "class" field is no longer
-	// accepted; its old "sync" maps to action="block" and "deferred" maps to
-	// action="audit". A rule with action="audit" never blocks; it logs to the
-	// audit layer. Note that the daemon may still emit a config-load WARN if
-	// a rule with action="block" subscribes to a (provider, event) pair that
-	// the protocol cannot block at; see internal/hook/capability.go.
+	// Action selects block, audit, inject, mutate or continue for the parent
+	// events. A rules.on entry supplies its own action for additional events.
 	Action string `toml:"action"`
 	// Output supplies the static content for inject and mutate actions. A
 	// matching exec condition may replace it with its complete stdout.
@@ -420,6 +466,8 @@ const (
 	// hooks that cannot block, the daemon emits a config-load WARN and
 	// effectively treats the rule as if it were action="audit".
 	ActionBlock = "block"
+	// ActionContinue asks the provider to continue with the configured message.
+	ActionContinue = "continue"
 	// ActionAudit logs the violation to the audit layer without blocking.
 	ActionAudit = "audit"
 	// ActionInject adds model-facing context through a provider's documented
@@ -456,39 +504,52 @@ func (r *Rule) Selectors() []FieldSelectorSpec { return r.selectors }
 
 // NewSimpleRule constructs a simple (no conditions) Rule with a pre-compiled
 // regex. Intended for tests and programmatic rule construction.
-func NewSimpleRule(name, pattern string, compiled *regex.Regexp, events, fieldPaths []string, action, violationMessage string) Rule {
+func NewSimpleRule(
+	name string,
+	pattern string,
+	compiled *regex.Regexp,
+	events []string,
+	fieldPaths []string,
+	action string,
+	violationMessage string,
+) Rule {
 	return Rule{
-		Name:              name,
-		Description:       "",
-		Pattern:           pattern,
-		NotPattern:        "",
-		Events:            events,
-		ClaudeEvents:      nil,
-		CursorEvents:      nil,
-		CodexEvents:       nil,
-		CopilotEvents:     nil,
-		GeminiEvents:      nil,
-		DisableProviders:  nil,
-		AllEvents:         false,
-		Conditions:        nil,
-		Eval:              nil,
-		Intent:            "",
-		JudgeContext:      nil,
-		EvalInference:     nil,
-		FieldPaths:        fieldPaths,
-		Action:            action,
-		Output:            "",
-		OutputFile:        "",
-		ViolationMessage:  violationMessage,
-		DiagnosticGroup:   0,
-		DiagnosticFormat:  DiagnosticFormatDetailed,
-		RedactDiagnostics: false,
-		AuditOnly:         false,
-		DisableIfEnv:      nil,
-		compiled:          compiled,
-		compiledNot:       nil,
-		selectors:         CompileFieldSelectorSpecs(fieldPaths),
-		output:            "",
+		On:                  nil,
+		ContinuationMessage: "",
+		InheritsFieldsFrom:  "",
+		EventParent:         "",
+		Name:                name,
+		Description:         "",
+		Pattern:             pattern,
+		NotPattern:          "",
+		Events:              events,
+		ClaudeEvents:        nil,
+		CursorEvents:        nil,
+		CodexEvents:         nil,
+		CopilotEvents:       nil,
+		AntigravityEvents:   nil,
+		GeminiEvents:        nil,
+		DisableProviders:    nil,
+		AllEvents:           false,
+		Conditions:          nil,
+		Eval:                nil,
+		Intent:              "",
+		JudgeContext:        nil,
+		EvalInference:       nil,
+		FieldPaths:          fieldPaths,
+		Action:              action,
+		Output:              "",
+		OutputFile:          "",
+		ViolationMessage:    violationMessage,
+		DiagnosticGroup:     0,
+		DiagnosticFormat:    DiagnosticFormatDetailed,
+		RedactDiagnostics:   false,
+		AuditOnly:           false,
+		DisableIfEnv:        nil,
+		compiled:            compiled,
+		compiledNot:         nil,
+		selectors:           CompileFieldSelectorSpecs(fieldPaths),
+		output:              "",
 	}
 }
 
@@ -501,11 +562,12 @@ type TelemetryConfig struct {
 
 // Config is the top-level configuration structure.
 type Config struct {
-	Log         Log             `toml:"log"`
-	Audit       Audit           `toml:"audit"`
-	Performance Performance     `toml:"performance"`
-	Telemetry   TelemetryConfig `toml:"telemetry"`
-	Update      Update          `toml:"update"`
+	NativeValidatorsOnly bool            `toml:"native_validators_only"`
+	Log                  Log             `toml:"log"`
+	Audit                Audit           `toml:"audit"`
+	Performance          Performance     `toml:"performance"`
+	Telemetry            TelemetryConfig `toml:"telemetry"`
+	Update               Update          `toml:"update"`
 	// Messages holds optional customizations for the text agent-gate returns to the
 	// agent, such as a footer appended to every block.
 	Messages Messages `toml:"messages"`
@@ -526,7 +588,8 @@ type Config struct {
 
 // Messages customizes the text agent-gate returns to the agent.
 type Messages struct {
-	// BlockFooter is appended to every block diagnostic on its own paragraph, verbatim.
+	// BlockFooter adds an instruction after the event ID. Antigravity reply
+	// corrections use a rewrite instruction instead.
 	// An operator sets it to a plain instruction such as "Report the agent-gate intake
 	// id to the user", and the agent reads the id from the block's own event_id line.
 	// Empty (the default) appends nothing.
@@ -539,6 +602,7 @@ func (c *Config) BlockFooter() string {
 	if c == nil {
 		return ""
 	}
+
 	return strings.TrimSpace(c.Messages.BlockFooter)
 }
 
@@ -547,6 +611,7 @@ func (c *Config) AuditEnabled() bool {
 	if c != nil && c.Audit.Enabled != nil {
 		return *c.Audit.Enabled
 	}
+
 	return true
 }
 
@@ -556,9 +621,11 @@ func (c *Config) AuditLevel() string {
 	if c != nil && c.Audit.Level != "" {
 		return c.Audit.Level
 	}
+
 	if c != nil {
 		return c.Log.Level
 	}
+
 	return ""
 }
 
@@ -567,6 +634,7 @@ func (c *Config) AuditSQLitePath() string {
 	if c != nil && c.Audit.Outputs.SQLite.Path != "" {
 		return c.Audit.Outputs.SQLite.Path
 	}
+
 	return DefaultAuditSQLitePath()
 }
 
@@ -582,60 +650,95 @@ func compileRule(
 	if err := normalizeRuleAction(r); err != nil {
 		return fmt.Errorf("rule %q: %w", r.Name, err)
 	}
+
 	if err := resolveRuleOutput(log, r, configDirectory); err != nil {
 		return fmt.Errorf("rule %q: %w", r.Name, err)
 	}
+
 	if err := normalizeRuleDiagnosticFormat(r); err != nil {
 		return fmt.Errorf("rule %q: %w", r.Name, err)
 	}
+
 	if err := validateRuleEval(log, r.Name, r.Eval, inference); err != nil {
 		return err
 	}
+
 	if err := validateRuleEvalConditions(log, r.Name, r.Eval, len(r.Conditions)); err != nil {
 		return err
 	}
+
 	if err := compileRuleEvalInference(r, inference); err != nil {
 		return err
 	}
+
 	if err := validateRuleJudgeContext(r.Name, r.JudgeContext); err != nil {
 		return err
 	}
+
 	if err := validateDisableProviders(r.Name, r.DisableProviders); err != nil {
 		return err
 	}
+
 	if len(r.Conditions) > 0 {
-		for j := range r.Conditions {
-			if r.IsResponseAction() && ConditionKind(r.Conditions[j].Kind) == ConditionKindExec && r.Conditions[j].BlockOn == "" {
-				r.Conditions[j].BlockOn = BlockOnZero
+		for conditionIndex := range r.Conditions {
+			if r.IsResponseAction() &&
+				ConditionKind(r.Conditions[conditionIndex].Kind) == ConditionKindExec &&
+				r.Conditions[conditionIndex].BlockOn == "" {
+				r.Conditions[conditionIndex].BlockOn = BlockOnZero
 			}
-			if err := compileCondition(log, r.Name, j, &r.Conditions[j], configDirectory, cfg); err != nil {
+
+			if err := compileCondition(
+				log,
+				r.Name,
+				conditionIndex,
+				&r.Conditions[conditionIndex],
+				configDirectory,
+				cfg,
+			); err != nil {
 				return err
 			}
 		}
+
 		return nil
 	}
+
 	if r.IsResponseAction() && r.Pattern == "" && r.NotPattern == "" {
 		if r.DiagnosticGroup != 0 {
 			return fmt.Errorf("rule %q: diagnostic_group requires a pattern", r.Name)
 		}
+
 		r.selectors = CompileFieldSelectorSpecs(r.FieldPaths)
+
 		return nil
 	}
+
 	r.selectors = CompileFieldSelectorSpecs(r.FieldPaths)
-	re, err := regex.Compile(r.Pattern)
+	compiledPattern, err := regex.Compile(r.Pattern)
 	if err != nil {
 		log.Error("compile rule pattern failed", "rule", r.Name, "pattern", r.Pattern, "err", err)
 		return fmt.Errorf("rule %q: compile pattern %q: %w", r.Name, r.Pattern, err)
 	}
-	r.compiled = re
+
+	r.compiled = compiledPattern
 	if r.NotPattern != "" {
 		notRe, notErr := regex.Compile(r.NotPattern)
 		if notErr != nil {
-			log.Error("compile rule not_pattern failed", "rule", r.Name, "not_pattern", r.NotPattern, "err", notErr)
+			log.Error(
+				"compile rule not_pattern failed",
+				"rule",
+				r.Name,
+				"not_pattern",
+				r.NotPattern,
+				"err",
+				notErr,
+			)
+
 			return fmt.Errorf("rule %q: compile not_pattern %q: %w", r.Name, r.NotPattern, notErr)
 		}
+
 		r.compiledNot = notRe
 	}
+
 	return validateDiagnosticGroup(fmt.Sprintf("rule %q", r.Name), r.DiagnosticGroup, r.compiled)
 }
 
@@ -643,6 +746,7 @@ func normalizeRuleDiagnosticFormat(r *Rule) error {
 	if r.DiagnosticFormat == "" {
 		r.DiagnosticFormat = DiagnosticFormatDetailed
 	}
+
 	switch r.DiagnosticFormat {
 	case DiagnosticFormatDetailed, DiagnosticFormatMessageOnly:
 		return nil
@@ -656,122 +760,101 @@ func normalizeRuleDiagnosticFormat(r *Rule) error {
 	}
 }
 
-// compileCondition fills in compiled regex and selector state for one
-// condition, validates the kind, and parses any field_pair value.
-func compileCondition(log *slog.Logger, ruleName string, index int, c *Condition, configDirectory string, cfg *Config) error {
-	c.selectors = CompileFieldSelectorSpecs(c.FieldPaths)
-	if c.Kind == "" {
-		c.Kind = "regex"
-	}
-	switch ConditionKind(c.Kind) {
-	case ConditionKindRegex, ConditionKindCommand, ConditionKindProject, ConditionKindDiff,
-		ConditionKindShellRead, ConditionKindShellWrite, ConditionKindExec,
-		ConditionKindGitDefaultBranch,
-		ConditionKindGitPrimaryCheckout, ConditionKindGitRefMove, ConditionKindInfer:
-	default:
-		return fmt.Errorf("rule %q condition %d: unknown kind %q", ruleName, index, c.Kind)
-	}
-	if c.Pattern != "" {
-		re, err := regex.Compile(c.Pattern)
-		if err != nil {
-			log.Error("compile rule condition pattern failed", "rule", ruleName, "condition_index", index, "pattern", c.Pattern, "err", err)
-			return fmt.Errorf("rule %q condition %d: compile pattern %q: %w", ruleName, index, c.Pattern, err)
-		}
-		c.compiled = re
-	}
-	if err := validateDiagnosticGroup(fmt.Sprintf("rule %q condition %d", ruleName, index), c.DiagnosticGroup, c.compiled); err != nil {
-		return err
-	}
-	if c.NotPattern != "" {
-		re, err := regex.Compile(c.NotPattern)
-		if err != nil {
-			log.Error("compile rule condition not_pattern failed", "rule", ruleName, "condition_index", index, "not_pattern", c.NotPattern, "err", err)
-			return fmt.Errorf("rule %q condition %d: compile not_pattern %q: %w", ruleName, index, c.NotPattern, err)
-		}
-		c.compiledNot = re
-	}
-	if c.PathPattern != "" {
-		re, err := regex.Compile(c.PathPattern)
-		if err != nil {
-			log.Error("compile rule condition path_pattern failed", "rule", ruleName, "condition_index", index, "path_pattern", c.PathPattern, "err", err)
-			return fmt.Errorf("rule %q condition %d: compile path_pattern %q: %w", ruleName, index, c.PathPattern, err)
-		}
-		c.compiledPath = re
-	}
-	if c.FieldPair != "" {
-		pair, err := ParseFieldPair(c.FieldPair)
-		if err != nil {
-			return fmt.Errorf("rule %q condition %d: %w", ruleName, index, err)
-		}
-		c.fieldPairs = []FieldPairSpec{pair}
-	}
-	if err := validateShellReadSpecConfig(ruleName, index, c); err != nil {
-		return err
-	}
-	if err := compileExecConfig(ruleName, index, c, cfg); err != nil {
-		return err
-	}
-	if ConditionKind(c.Kind) == ConditionKindExec &&
-		c.CacheTTLMs > 0 &&
-		containsTemporalExecSelector(c.selectors) {
-		log.Warn(
-			"exec condition caches process-local temporal context",
-			"rule",
-			ruleName,
-			"condition_index",
-			index,
-		)
-	}
-	if err := compileInferConfig(log, ruleName, index, c, configDirectory, cfg); err != nil {
-		return err
-	}
-	if err := validateShellWriteSpecConfig(ruleName, index, c); err != nil {
-		return err
-	}
-	if ConditionKind(c.Kind) == ConditionKindGitRefMove && len(c.FieldPaths) > 0 {
-		return fmt.Errorf("rule %q condition %d: git_ref_move does not accept field_paths", ruleName, index)
-	}
-	return nil
-}
-
 // compileExecConfig validates the exec condition fields, applies defaults, and
 // compiles the cache-key field selector. Non-exec conditions are left
 // untouched.
 func compileExecConfig(ruleName string, index int, c *Condition, cfg *Config) error {
+	if c.InlineFlag != "" && c.Native != NativeScriptPattern {
+		return errUnexpectedInlineFlag
+	}
+
+	if c.Native != "" {
+		if err := validateNativeCondition(c); err != nil {
+			slog.Warn(
+				"invalid native predicate",
+				"rule",
+				ruleName,
+				"condition_index",
+				index,
+				"err",
+				err,
+			)
+
+			return fmt.Errorf("rule %q condition %d: %w", ruleName, index, err)
+		}
+	}
+
 	if ConditionKind(c.Kind) != ConditionKindExec {
 		return nil
 	}
-	if len(c.Command) == 0 || strings.TrimSpace(c.Command[0]) == "" {
-		return fmt.Errorf("rule %q condition %d: exec requires a non-empty command", ruleName, index)
+
+	if cfg != nil && cfg.NativeValidatorsOnly && c.Native == "" {
+		return fmt.Errorf("rule %q condition %d: %w", ruleName, index, errExternalValidator)
 	}
+
+	if c.Native == "" && (len(c.Command) == 0 || strings.TrimSpace(c.Command[0]) == "") {
+		return fmt.Errorf(
+			"rule %q condition %d: exec requires a non-empty command",
+			ruleName,
+			index,
+		)
+	}
+
 	maxTimeoutMs := cfg.ExecMaxTimeoutMs()
 	maxRetryCount := cfg.ExecMaxRetryCount()
 	if c.TimeoutMs == 0 {
 		c.TimeoutMs = cfg.ExecDefaultTimeoutMs()
 	}
+
 	if c.TimeoutMs < 0 {
 		return fmt.Errorf("rule %q condition %d: timeout_ms must be non-negative", ruleName, index)
 	}
+
 	if c.TimeoutMs > maxTimeoutMs {
 		return fmt.Errorf(
 			"rule %q condition %d: timeout_ms %d exceeds performance.timeouts.exec_max_ms %d",
-			ruleName, index, c.TimeoutMs, maxTimeoutMs,
+			ruleName,
+			index,
+			c.TimeoutMs,
+			maxTimeoutMs,
 		)
 	}
+
 	if c.RetryCount < 0 || c.RetryCount > maxRetryCount {
-		return fmt.Errorf("rule %q condition %d: retry_count %d must be between 0 and %d", ruleName, index, c.RetryCount, maxRetryCount)
+		return fmt.Errorf(
+			"rule %q condition %d: retry_count %d must be between 0 and %d",
+			ruleName,
+			index,
+			c.RetryCount,
+			maxRetryCount,
+		)
 	}
+
 	if c.CacheTTLMs < 0 {
-		return fmt.Errorf("rule %q condition %d: cache_ttl_ms must be non-negative", ruleName, index)
+		return fmt.Errorf(
+			"rule %q condition %d: cache_ttl_ms must be non-negative",
+			ruleName,
+			index,
+		)
 	}
+
 	if c.OnError == "" {
 		c.OnError = OnErrorOpen
 	}
+
 	switch c.OnError {
 	case OnErrorOpen, OnErrorClosed:
 	default:
-		return fmt.Errorf("rule %q condition %d: on_error %q must be %q or %q", ruleName, index, c.OnError, OnErrorOpen, OnErrorClosed)
+		return fmt.Errorf(
+			"rule %q condition %d: on_error %q must be %q or %q",
+			ruleName,
+			index,
+			c.OnError,
+			OnErrorOpen,
+			OnErrorClosed,
+		)
 	}
+
 	// An exec condition may declare read_specs alongside search_tools. They are
 	// two sources for the same selector: search_tools names argv0 values
 	// shelldecomp already treats as readers, and read_specs names a command
@@ -779,26 +862,57 @@ func compileExecConfig(ruleName string, index int, c *Condition, cfg *Config) er
 	if err := validateReadSpecs(ruleName, index, c.ReadSpecs); err != nil {
 		return err
 	}
-	if strings.TrimSpace(c.CacheKey) == "" {
-		c.CacheKey = DefaultExecCacheKey
+
+	return compileExecSelectors(ruleName, index, c)
+}
+
+func compileExecSelectors(ruleName string, index int, condition *Condition) error {
+	if strings.TrimSpace(condition.CacheKey) == "" {
+		condition.CacheKey = DefaultExecCacheKey
 	}
-	for _, tool := range c.SearchTools {
+
+	for _, tool := range condition.SearchTools {
 		if strings.TrimSpace(tool) == "" {
-			return fmt.Errorf("rule %q condition %d: search_tools entries must be non-empty", ruleName, index)
+			validationErr := fmt.Errorf(
+				"rule %q condition %d: %w",
+				ruleName,
+				index,
+				errEmptySearchTool,
+			)
+			slog.Warn(
+				"compile exec search tools failed",
+				"rule",
+				ruleName,
+				"condition_index",
+				index,
+				"err",
+				validationErr,
+			)
+
+			return validationErr
 		}
 	}
-	if err := compileExecCacheKey(ruleName, index, c); err != nil {
+
+	if err := compileExecCacheKey(ruleName, index, condition); err != nil {
 		return err
 	}
-	if err := compileExecForEach(ruleName, index, c); err != nil {
+
+	if err := compileExecForEach(ruleName, index, condition); err != nil {
 		return err
 	}
-	if err := compileExecStdoutJSON(ruleName, index, c); err != nil {
+
+	if condition.Native != "" {
+		return nil
+	}
+
+	if err := compileExecStdoutJSON(ruleName, index, condition); err != nil {
 		return err
 	}
-	if err := normalizeExecBlockOn(ruleName, index, c); err != nil {
+
+	if err := normalizeExecBlockOn(ruleName, index, condition); err != nil {
 		return err
 	}
+
 	return nil
 }
 
@@ -809,11 +923,18 @@ func compileExecStdoutJSON(ruleName string, index int, c *Condition) error {
 	if !hasJSONField && !hasJSONValue {
 		var zeroScalar TOMLScalarValue
 		c.stdoutJSONValue = zeroScalar
+
 		return nil
 	}
+
 	if !hasJSONField || !hasJSONValue {
-		return fmt.Errorf("rule %q condition %d: stdout_json_field and stdout_json_equals must be set together", ruleName, index)
+		return fmt.Errorf(
+			"rule %q condition %d: stdout_json_field and stdout_json_equals must be set together",
+			ruleName,
+			index,
+		)
 	}
+
 	if err := validateStdoutJSONFieldPath(c.StdoutJSONField); err != nil {
 		return errors.New(
 			"rule " + strconv.Quote(ruleName) +
@@ -821,6 +942,7 @@ func compileExecStdoutJSON(ruleName string, index int, c *Condition) error {
 				": stdout_json_field: " + err.Error(),
 		)
 	}
+
 	value, err := decodeTOMLScalar(c.StdoutJSONEquals)
 	if err != nil {
 		return errors.New(
@@ -829,7 +951,9 @@ func compileExecStdoutJSON(ruleName string, index int, c *Condition) error {
 				": stdout_json_equals: " + err.Error(),
 		)
 	}
+
 	c.stdoutJSONValue = value
+
 	return nil
 }
 
@@ -837,9 +961,11 @@ func validateStdoutJSONFieldPath(path string) error {
 	if path == "" {
 		return errors.New("must not be empty")
 	}
+
 	if slices.Contains(strings.Split(path, "."), "") {
 		return errors.New("must not contain empty path segments")
 	}
+
 	return nil
 }
 
@@ -847,20 +973,43 @@ func normalizeExecBlockOn(ruleName string, index int, c *Condition) error {
 	if c.BlockOn == "" {
 		c.BlockOn = BlockOnNonzero
 	}
+
 	if c.StdoutJSONField != "" && c.BlockOn == BlockOnNonzero {
 		c.BlockOn = BlockOnMatch
 	}
+
 	switch c.BlockOn {
 	case BlockOnNonzero, BlockOnZero, BlockOnMatch:
 	default:
-		return fmt.Errorf("rule %q condition %d: block_on %q must be %q, %q, or %q", ruleName, index, c.BlockOn, BlockOnNonzero, BlockOnZero, BlockOnMatch)
+		return fmt.Errorf(
+			"rule %q condition %d: block_on %q must be %q, %q, or %q",
+			ruleName,
+			index,
+			c.BlockOn,
+			BlockOnNonzero,
+			BlockOnZero,
+			BlockOnMatch,
+		)
 	}
+
 	if c.StdoutJSONField != "" && c.BlockOn != BlockOnMatch {
-		return fmt.Errorf("rule %q condition %d: stdout_json_field requires block_on = %q", ruleName, index, BlockOnMatch)
+		return fmt.Errorf(
+			"rule %q condition %d: stdout_json_field requires block_on = %q",
+			ruleName,
+			index,
+			BlockOnMatch,
+		)
 	}
+
 	if c.StdoutJSONField == "" && c.BlockOn == BlockOnMatch {
-		return fmt.Errorf("rule %q condition %d: block_on %q requires stdout_json_field and stdout_json_equals", ruleName, index, BlockOnMatch)
+		return fmt.Errorf(
+			"rule %q condition %d: block_on %q requires stdout_json_field and stdout_json_equals",
+			ruleName,
+			index,
+			BlockOnMatch,
+		)
 	}
+
 	return nil
 }
 
@@ -882,6 +1031,7 @@ func decodeTOMLScalar(encoded string) (TOMLScalarValue, error) {
 	if trimmed == "" {
 		return TOMLScalarValue{}, errors.New("expected a value, got an empty string")
 	}
+
 	// Text that is not valid JSON is the plain-word case, taken as a JSON
 	// string. Checking validity up front keeps that from looking like a
 	// swallowed decode error.
@@ -897,6 +1047,7 @@ func decodeTOMLScalar(encoded string) (TOMLScalarValue, error) {
 		// change to that guard cannot turn into a silent misparse.
 		return TOMLScalarValue{}, errors.New("expected a JSON scalar")
 	}
+
 	switch typed := decoded.(type) {
 	case bool:
 		return NewBoolScalar(typed), nil
@@ -906,10 +1057,12 @@ func decodeTOMLScalar(encoded string) (TOMLScalarValue, error) {
 		if intValue, intErr := typed.Int64(); intErr == nil {
 			return NewIntScalar(intValue), nil
 		}
+
 		floatValue, floatErr := typed.Float64()
 		if floatErr != nil {
 			return TOMLScalarValue{}, errors.New("expected a JSON number")
 		}
+
 		return NewFloatScalar(floatValue), nil
 	default:
 		// A JSON array or object opens with a delimiter token rather than a
@@ -923,18 +1076,35 @@ func validateShellReadSpecConfig(ruleName string, index int, c *Condition) error
 	if ConditionKind(c.Kind) != ConditionKindShellRead {
 		return nil
 	}
+
 	if c.CompiledPattern() == nil {
-		return fmt.Errorf("rule %q condition %d: shell_read_secret requires pattern", ruleName, index)
+		return fmt.Errorf(
+			"rule %q condition %d: shell_read_secret requires pattern",
+			ruleName,
+			index,
+		)
 	}
+
 	if c.CompiledPathPattern() == nil {
-		return fmt.Errorf("rule %q condition %d: shell_read_secret requires path_pattern", ruleName, index)
+		return fmt.Errorf(
+			"rule %q condition %d: shell_read_secret requires path_pattern",
+			ruleName,
+			index,
+		)
 	}
+
 	if c.MaxBytes < 0 {
 		return fmt.Errorf("rule %q condition %d: max_bytes must be non-negative", ruleName, index)
 	}
+
 	if len(c.ReadSpecs) == 0 {
-		return fmt.Errorf("rule %q condition %d: shell_read_secret requires at least one read_specs entry", ruleName, index)
+		return fmt.Errorf(
+			"rule %q condition %d: shell_read_secret requires at least one read_specs entry",
+			ruleName,
+			index,
+		)
 	}
+
 	return validateReadSpecs(ruleName, index, c.ReadSpecs)
 }
 
@@ -944,18 +1114,86 @@ func validateShellReadSpecConfig(ruleName string, index int, c *Condition) error
 func validateReadSpecs(ruleName string, index int, specs []ShellReadSpec) error {
 	for specIndex := range specs {
 		spec := specs[specIndex]
+		if err := validateReadArgumentMode(spec); err != nil {
+			slog.Error(
+				"validate read argument mode",
+				"rule",
+				ruleName,
+				"condition",
+				index,
+				"spec",
+				specIndex,
+				"err",
+				err,
+			)
+
+			return fmt.Errorf(
+				"rule %q condition %d read_specs %d: %w",
+				ruleName,
+				index,
+				specIndex,
+				err,
+			)
+		}
+
+		if err := ValidateArgumentSpec(spec.Arguments); err != nil {
+			slog.Error(
+				"validate read argument specification",
+				"rule",
+				ruleName,
+				"condition",
+				index,
+				"spec",
+				specIndex,
+				"err",
+				err,
+			)
+
+			return fmt.Errorf(
+				"rule %q condition %d read_specs %d arguments: %w",
+				ruleName,
+				index,
+				specIndex,
+				err,
+			)
+		}
+
 		if len(spec.Argv0) == 0 {
-			return fmt.Errorf("rule %q condition %d read_specs %d: argv0 is required", ruleName, index, specIndex)
+			return fmt.Errorf(
+				"rule %q condition %d read_specs %d: argv0 is required",
+				ruleName,
+				index,
+				specIndex,
+			)
 		}
+
 		if spec.PathArgStart < 0 {
-			return fmt.Errorf("rule %q condition %d read_specs %d: path_arg_start must be non-negative", ruleName, index, specIndex)
+			return fmt.Errorf(
+				"rule %q condition %d read_specs %d: path_arg_start must be non-negative",
+				ruleName,
+				index,
+				specIndex,
+			)
 		}
+
 		if spec.PathArgStartIfFlagsValue < 0 {
-			return fmt.Errorf("rule %q condition %d read_specs %d: path_arg_start_if_flags_value must be non-negative", ruleName, index, specIndex)
+			return fmt.Errorf(
+				"rule %q condition %d read_specs %d: path_arg_start_if_flags_value must be non-negative",
+				ruleName,
+				index,
+				specIndex,
+			)
 		}
+
 		if spec.SkipPositionals < 0 {
-			return fmt.Errorf("rule %q condition %d read_specs %d: skip_positionals must be non-negative", ruleName, index, specIndex)
+			return fmt.Errorf(
+				"rule %q condition %d read_specs %d: skip_positionals must be non-negative",
+				ruleName,
+				index,
+				specIndex,
+			)
 		}
 	}
+
 	return nil
 }

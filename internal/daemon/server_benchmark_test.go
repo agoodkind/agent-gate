@@ -1,8 +1,8 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,7 +13,9 @@ import (
 
 	"goodkind.io/agent-gate/api/daemonpb"
 	"goodkind.io/agent-gate/api/inferencepb"
+	"goodkind.io/agent-gate/internal/auditstorage"
 	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/intake"
 )
 
 func BenchmarkAuditTrace(b *testing.B) {
@@ -22,24 +24,27 @@ func BenchmarkAuditTrace(b *testing.B) {
 		endpoint := startAuditTraceInferenceServer(b, fake)
 		cfg := auditTraceConfig(b, endpoint)
 		srv := newAuditTraceServer(b, cfg)
-		databasePath := srv.runtime.Load().bucket.Path
 		requests := auditPerformanceTrace()
 
 		b.ResetTimer()
+
 		for index, request := range requests {
 			response, err := srv.EvaluateHook(context.Background(), request)
 			if err != nil {
 				b.Fatalf("EvaluateHook: %v", err)
 			}
+
 			assertAuditTraceResponse(b, index, response)
 		}
+
 		flushAuditTrace(b, srv)
 		srv.Close()
 		b.StopTimer()
 		if got := fake.callCount(); got != auditTraceDeferredRequests {
 			b.Fatalf("inference calls = %d, want %d", got, auditTraceDeferredRequests)
 		}
-		b.ReportMetric(float64(auditTraceStoredBytes(b, databasePath)), "stored-bytes")
+
+		b.ReportMetric(float64(auditTraceStoredBytes(b, cfg)), "stored-bytes")
 	}
 }
 
@@ -52,10 +57,8 @@ func assertAuditTraceResponse(
 	if response.GetExitCode() != 0 {
 		b.Fatalf("request %d exit_code = %d, want 0", index, response.GetExitCode())
 	}
-	denied := bytes.Contains(
-		response.GetStdoutData(),
-		[]byte(`"permissionDecision":"deny"`),
-	)
+
+	denied := commandFixture.Denied(response.GetStdoutData())
 	wantDenied := index >= auditTraceAllowRequests &&
 		index < auditTraceAllowRequests+auditTraceBlockRequests
 	if denied != wantDenied {
@@ -73,26 +76,34 @@ func newAuditTraceServer(b *testing.B, cfg *config.Config) *Server {
 	b.Helper()
 	srv := newBenchmarkServer(b, cfg)
 	<-srv.auditStarted
+
 	return srv
 }
 
 func flushAuditTrace(b *testing.B, srv *Server) {
 	b.Helper()
-	snapshot := srv.runtime.Load()
-	if snapshot == nil || snapshot.deferredProcessor == nil {
-		b.Fatal("runtime snapshot has no deferred processor")
-	}
+
 	deadline := time.Now().Add(2 * time.Minute)
 	for time.Now().Before(deadline) {
-		pending, err := snapshot.intakeStore.ListPending(context.Background())
+		pending, err := intake.Query(
+			context.Background(),
+			srv.runtime.Load().cfg,
+			intake.QueryFilter{
+				DeferredState: string(intake.DeferredStatePending),
+				Limit:         1,
+			},
+		)
 		if err != nil {
 			b.Fatalf("ListPending: %v", err)
 		}
-		if len(pending) == 0 {
+
+		if len(pending.Records) == 0 {
 			return
 		}
+
 		time.Sleep(10 * time.Millisecond)
 	}
+
 	b.Fatal("timed out flushing audit trace")
 }
 
@@ -105,12 +116,14 @@ func startAuditTraceInferenceServer(
 	if err != nil {
 		b.Fatalf("Listen: %v", err)
 	}
+
 	server := grpc.NewServer()
 	inferencepb.RegisterInferenceServer(server, fake)
 	go func() {
 		_ = server.Serve(listener)
 	}()
 	b.Cleanup(server.Stop)
+
 	return listener.Addr().String()
 }
 
@@ -127,27 +140,27 @@ path = "` + filepath.Join(directory, "audit.db") + `"
 
 [[rules]]
 name = "performance-block"
-events = ["PreToolUse"]
-field_paths = ["tool_input.command"]
+events = ["` + commandFixture.Event + `"]
+field_paths = ["` + commandFixture.Selector + `"]
 pattern = "performance-block"
 action = "block"
 violation_message = "blocked"
 
 [[rules]]
 name = "performance-deferred"
-events = ["PreToolUse"]
+events = ["` + commandFixture.Event + `"]
 action = "audit"
 violation_message = "deferred"
 [[rules.conditions]]
 kind = "regex"
-field_paths = ["tool_input.command"]
+field_paths = ["` + commandFixture.Selector + `"]
 pattern = "performance-deferred"
 [[rules.conditions]]
 kind = "infer"
 endpoint = "` + endpoint + `"
 layer_name = "performance-inference"
 prompt = "Classify"
-input_field = "tool_input.command"
+input_field = "` + commandFixture.Selector + `"
 output_schema = '{"type":"object"}'
 response_json_field = "decision"
 response_json_equals = "block"
@@ -156,44 +169,56 @@ cache_ttl_ms = 0
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		b.Fatalf("WriteFile: %v", err)
 	}
+
 	cfg, err := config.LoadExisting(path)
 	if err != nil {
 		b.Fatalf("LoadExisting: %v", err)
 	}
+
 	cfg.Performance.Hook.DeferredQueueLimit = auditTraceAllowRequests +
 		auditTraceBlockRequests + auditTraceDeferredRequests
 	cfg.Performance.Hook.DeferredWorkers = 1
 	cfg.Performance.Limits.AuditQueueLimit = 5000
+
 	return cfg
 }
 
-func auditTraceStoredBytes(b *testing.B, databasePath string) int64 {
+func auditTraceStoredBytes(b *testing.B, cfg *config.Config) int64 {
 	b.Helper()
-	var total int64
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		info, err := os.Stat(databasePath + suffix)
-		if err == nil {
-			total += info.Size()
-			continue
-		}
-		if !os.IsNotExist(err) {
-			b.Fatalf("Stat %s: %v", databasePath+suffix, err)
-		}
+	catalog, err := auditstorage.NewCatalog(cfg.AuditCatalogOptions())
+	if err != nil {
+		b.Fatal(err)
 	}
-	return total
+
+	status, err := catalog.Status(cfg.AuditStoragePolicy().Rotation(), time.Now())
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	return status.TotalBytes
 }
 
 func BenchmarkEvaluateHookAllowParallel(b *testing.B) {
-	srv := newBenchmarkServer(b, daemonTestConfig(b))
-	cwd := b.TempDir()
-	req := &daemonpb.EvaluateHookRequest{
-		RawJson:      []byte(`{"session_id":"bench","hook_event_name":"PreToolUse","tool_name":"Shell","tool_input":{"command":"echo ok"}}`),
-		ProviderHint: "codex",
-		Cwd:          cwd,
-		EnvFingerprint: map[string]string{
-			"CODEX_THREAD_ID": "bench-thread",
-		},
+	benchmarkAllowedCommand(b, daemonTestConfig(b))
+}
+
+func BenchmarkEvaluateHookManyRules(b *testing.B) {
+	cfg := daemonTestConfig(b)
+
+	for index := 1; index < 100; index++ {
+		rule := cfg.Rules[0]
+		rule.Name = fmt.Sprintf("rule-%d", index)
+		rule.AuditOnly = index%2 == 0
+		cfg.Rules = append(cfg.Rules, rule)
 	}
+
+	benchmarkAllowedCommand(b, cfg)
+}
+
+func benchmarkAllowedCommand(b *testing.B, cfg *config.Config) {
+	b.Helper()
+	srv := newBenchmarkServer(b, cfg)
+	req := commandFixture.Parallel(b.TempDir(), "echo ok")
 
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
@@ -202,6 +227,7 @@ func BenchmarkEvaluateHookAllowParallel(b *testing.B) {
 			if err != nil {
 				b.Fatalf("EvaluateHook: %v", err)
 			}
+
 			if resp.ExitCode != 0 {
 				b.Fatalf("exit_code = %d, want 0", resp.ExitCode)
 			}
@@ -211,15 +237,7 @@ func BenchmarkEvaluateHookAllowParallel(b *testing.B) {
 
 func BenchmarkEvaluateHookBlockParallel(b *testing.B) {
 	srv := newBenchmarkServer(b, daemonTestConfig(b))
-	cwd := b.TempDir()
-	req := &daemonpb.EvaluateHookRequest{
-		RawJson:      []byte(`{"session_id":"bench","hook_event_name":"PreToolUse","tool_name":"Shell","tool_input":{"command":"go test ./..."}}`),
-		ProviderHint: "codex",
-		Cwd:          cwd,
-		EnvFingerprint: map[string]string{
-			"CODEX_THREAD_ID": "bench-thread",
-		},
-	}
+	req := commandFixture.Parallel(b.TempDir(), "go test ./...")
 
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
@@ -228,8 +246,13 @@ func BenchmarkEvaluateHookBlockParallel(b *testing.B) {
 			if err != nil {
 				b.Fatalf("EvaluateHook: %v", err)
 			}
+
 			if resp.ExitCode != 0 || len(resp.StdoutData) == 0 {
-				b.Fatalf("unexpected block response: exit=%d stdout=%q", resp.ExitCode, string(resp.StdoutData))
+				b.Fatalf(
+					"unexpected block response: exit=%d stdout=%q",
+					resp.ExitCode,
+					string(resp.StdoutData),
+				)
 			}
 		}
 	})
@@ -241,19 +264,13 @@ func BenchmarkEvaluateHookAuditEnabledParallel(b *testing.B) {
 		Enabled: boolPtr(true),
 		Level:   "",
 		Outputs: config.AuditOutput{
-			SQLite: config.AuditSQLiteOutput{Path: filepath.Join(b.TempDir(), "sqlite", "audit.db")},
+			SQLite: config.AuditSQLiteOutput{
+				Path: filepath.Join(b.TempDir(), "sqlite", "audit.db"),
+			},
 		},
 	}
 	srv := newBenchmarkServer(b, cfg)
-	cwd := b.TempDir()
-	req := &daemonpb.EvaluateHookRequest{
-		RawJson:      []byte(`{"session_id":"bench","hook_event_name":"PreToolUse","tool_name":"Shell","tool_input":{"command":"echo ok"}}`),
-		ProviderHint: "codex",
-		Cwd:          cwd,
-		EnvFingerprint: map[string]string{
-			"CODEX_THREAD_ID": "bench-thread",
-		},
-	}
+	req := commandFixture.Parallel(b.TempDir(), "echo ok")
 
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
@@ -262,6 +279,7 @@ func BenchmarkEvaluateHookAuditEnabledParallel(b *testing.B) {
 			if err != nil {
 				b.Fatalf("EvaluateHook: %v", err)
 			}
+
 			if resp.ExitCode != 0 {
 				b.Fatalf("exit_code = %d, want 0", resp.ExitCode)
 			}
@@ -273,15 +291,7 @@ func BenchmarkEvaluateHookFullDeferredQueueParallel(b *testing.B) {
 	srv := newBenchmarkServer(b, daemonTestConfig(b))
 	replaceDeferredProcessorForTest(b, srv, 1, 0)
 	fillDeferredProcessorQueue(b, srv)
-	cwd := b.TempDir()
-	req := &daemonpb.EvaluateHookRequest{
-		RawJson:      []byte(`{"session_id":"bench","hook_event_name":"PreToolUse","tool_name":"Shell","tool_input":{"command":"echo ok"}}`),
-		ProviderHint: "codex",
-		Cwd:          cwd,
-		EnvFingerprint: map[string]string{
-			"CODEX_THREAD_ID": "bench-thread",
-		},
-	}
+	req := commandFixture.Parallel(b.TempDir(), "echo ok")
 
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
@@ -290,6 +300,7 @@ func BenchmarkEvaluateHookFullDeferredQueueParallel(b *testing.B) {
 			if err != nil {
 				b.Fatalf("EvaluateHook: %v", err)
 			}
+
 			if resp.ExitCode != 0 {
 				b.Fatalf("exit_code = %d, want 0", resp.ExitCode)
 			}
@@ -307,6 +318,8 @@ func newBenchmarkServer(b *testing.B, cfg *config.Config) *Server {
 	if err != nil {
 		b.Fatalf("New: %v", err)
 	}
+
 	b.Cleanup(srv.Close)
+
 	return srv
 }

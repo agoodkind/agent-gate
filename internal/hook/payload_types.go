@@ -1,6 +1,9 @@
 package hook
 
-import "goodkind.io/agent-gate/internal/rules"
+import (
+	"goodkind.io/agent-gate/internal/hook/adapter"
+	"goodkind.io/agent-gate/internal/rules"
+)
 
 // Payload is the demultiplexed pair of agent host plus event payload.
 type Payload struct {
@@ -8,15 +11,8 @@ type Payload struct {
 	Event  Event
 }
 
-// Event is the closed interface implemented by every concrete hook
-// payload. Implementations expose the canonical event name, session id,
-// working directory, and a flattened [rules.FieldSet] for rule evaluation.
-type Event interface {
-	EventName() string
-	SessionID() string
-	CWD() string
-	Fields() rules.FieldSet
-}
+// Event exposes the fields that the registered provider decoded.
+type Event = adapter.Event
 
 // UnknownPayload is the fallback shape used when an event cannot be matched
 // against any known agent host schema.
@@ -46,6 +42,7 @@ func (p UnknownPayload) Fields() rules.FieldSet {
 	fields.SessionID = p.Session
 	fields.ConversationID = p.Conversation
 	fields.CWD = p.WorkingDir
+
 	return fields
 }
 
@@ -55,6 +52,7 @@ func (p Payload) EventName() string {
 	if p.Event == nil {
 		return ""
 	}
+
 	return p.Event.EventName()
 }
 
@@ -64,6 +62,7 @@ func (p Payload) SessionID() string {
 	if p.Event == nil {
 		return ""
 	}
+
 	return p.Event.SessionID()
 }
 
@@ -73,6 +72,7 @@ func (p Payload) CWD() string {
 	if p.Event == nil {
 		return ""
 	}
+
 	return p.Event.CWD()
 }
 
@@ -83,5 +83,6 @@ func (p Payload) Fields() rules.FieldSet {
 		var empty rules.FieldSet
 		return empty
 	}
+
 	return p.Event.Fields()
 }

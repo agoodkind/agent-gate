@@ -6,22 +6,15 @@ REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 DOC_TEST_ROOT=$(mktemp -d /tmp/agent-gate-docs.XXXXXX)
 AGENT_GATE_BIN="$DOC_TEST_ROOT/agent-gate"
 DOC_DAEMON_PID=
-CHILD_PIDS=("")
+DOC_QUERY_PID=
 
 cleanup() {
-    local pid
-    for pid in "${CHILD_PIDS[@]}"; do
-        if [[ -z "$pid" ]]; then
-            continue
-        fi
-        kill -TERM "$pid" 2>/dev/null || true
-        wait "$pid" 2>/dev/null || true
-    done
+    stop_doc_daemon "$DOC_DAEMON_PID"
+    stop_doc_daemon "$DOC_QUERY_PID"
     rm -rf "$DOC_TEST_ROOT"
 }
 
 handle_interrupt() {
-    cleanup
     exit 130
 }
 
@@ -31,7 +24,10 @@ trap handle_interrupt INT TERM
 source "$REPO_ROOT/scripts/testdata/doc-command-environment.sh"
 
 cd "$REPO_ROOT"
-go build -o "$AGENT_GATE_BIN" ./cmd/agent-gate
+TIMEFORMAT='Agent Gate documentation CLI build: %3R s'
+time go build -ldflags=-w -o "$AGENT_GATE_BIN" ./cmd/agent-gate
+TIMEFORMAT='Agent Gate documentation CLI first launch: %3R s'
+time "$AGENT_GATE_BIN" help >/dev/null
 export PATH="$DOC_TEST_ROOT:$PATH"
 
 run_block() {
@@ -42,7 +38,11 @@ run_block() {
     if [[ "$tag" == *"skip reason="* ]]; then
         return
     fi
-    prepare_doc_fixture
+    if [[ "$tag" == *"fixture=query"* ]]; then
+        prepare_doc_query_fixture
+    else
+        prepare_doc_fixture
+    fi
     if bash -euo pipefail -c "$command_text"; then
         return
     else

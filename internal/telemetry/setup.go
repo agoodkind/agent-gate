@@ -27,9 +27,14 @@ func Setup(opts Options) (io.Closer, error) {
 	if opts.SlowOpThresholdMs > 0 {
 		trace.SlowOpThreshold = time.Duration(opts.SlowOpThresholdMs) * time.Millisecond
 	}
+
 	traceCloser, err := trace.Setup(trace.Options{
-		ServiceName: "agent-gate",
-		Endpoint:    opts.OTLPEndpoint,
+		ServiceName:         "agent-gate",
+		ServiceNamespace:    "",
+		InstrumentationName: "",
+		Endpoint:            opts.OTLPEndpoint,
+		Sampler:             nil,
+		WrapTracerProvider:  nil,
 	})
 	if err != nil {
 		slog.Error("trace setup failed", "err", err)
@@ -64,5 +69,6 @@ func (c *telemetryCloser) Close() error {
 	if mpErr != nil || traceErr != nil {
 		return fmt.Errorf("telemetry close: meter=%w trace=%w", mpErr, traceErr)
 	}
+
 	return nil
 }

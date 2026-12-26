@@ -5,8 +5,21 @@ import (
 	"goodkind.io/agent-gate/internal/rules"
 )
 
+// PayloadOutcome distinguishes rule evaluation from input validation failures.
+type PayloadOutcome uint8
+
+const (
+	// PayloadEvaluated means the rule engine evaluated the event.
+	PayloadEvaluated PayloadOutcome = iota
+	// PayloadMalformed means the input contains invalid JSON.
+	PayloadMalformed
+	// PayloadUnsupported means the provider cannot decode valid JSON.
+	PayloadUnsupported
+)
+
 // HotEvaluation contains a rendered hook response and its audit evidence.
 type HotEvaluation struct {
+	Outcome                 PayloadOutcome
 	Stdout                  []byte
 	Stderr                  []byte
 	ExitCode                int

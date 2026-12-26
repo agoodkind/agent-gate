@@ -30,6 +30,8 @@ const (
 	FieldTranscriptPath
 	// FieldCWD selects the literal current working directory.
 	FieldCWD
+	// FieldBaseCWD selects the tool directory before shell directory changes.
+	FieldBaseCWD
 	// FieldEffectiveCWD selects the cd-chain-aware working directory.
 	FieldEffectiveCWD
 	// FieldCmdSegments selects the chained command segments.
@@ -45,6 +47,8 @@ const (
 	// FieldCmdReadTargets selects the effective filesystem targets of a
 	// grep/rg-style command (the paths it reads), newline-joined.
 	FieldCmdReadTargets
+	// FieldCredentialReadTargets selects file reads and uninspected helper executions.
+	FieldCredentialReadTargets
 	// FieldCmdWriteTargets selects the effective filesystem targets a command
 	// writes (redirects, tee, sed -i, patch, git apply), newline-joined.
 	FieldCmdWriteTargets
@@ -53,6 +57,7 @@ const (
 	// body rather than in a path field, so a rule keyed on tool_input.file_path
 	// cannot see them and every path-based write rule is blind to those writes.
 	FieldPatchWriteTargets
+	FieldAuthoredCommandText
 	// FieldExecTargets selects code-search read targets when available, then
 	// file path, then effective cwd. It is intended for exec validator cache keys.
 	FieldExecTargets
@@ -224,6 +229,10 @@ const (
 	FieldLastResponseOutput
 	// FieldResponseOutput selects the current rule's configured response fallback.
 	FieldResponseOutput
+	// FieldInvocationNum selects the zero-based model call index within a turn.
+	FieldInvocationNum
+	// FieldReplyText selects the provider's completed assistant reply.
+	FieldReplyText
 )
 
 // FieldSelectorSpec preserves the user-facing path for diagnostics while using
@@ -240,6 +249,7 @@ var fieldSelectorByPath = map[string]FieldSelector{
 	"hook_event_name":              FieldHookEventName,
 	"session_id":                   FieldSessionID,
 	"conversation_id":              FieldConversationID,
+	"invocation_num":               FieldInvocationNum,
 	"generation_id":                FieldGenerationID,
 	"model":                        FieldModel,
 	"cursor_version":               FieldCursorVersion,
@@ -247,14 +257,17 @@ var fieldSelectorByPath = map[string]FieldSelector{
 	"user_email":                   FieldUserEmail,
 	"transcript_path":              FieldTranscriptPath,
 	"cwd":                          FieldCWD,
+	"base_cwd":                     FieldBaseCWD,
 	"effective_cwd":                FieldEffectiveCWD,
 	"cmd_segments":                 FieldCmdSegments,
 	"cmd_comments":                 FieldCmdComments,
 	"cmd_double_hyphen_prose":      FieldCmdDoubleHyphenProse,
 	"cmd_redirections":             FieldCmdRedirections,
 	"cmd_read_targets":             FieldCmdReadTargets,
+	"credential_read_targets":      FieldCredentialReadTargets,
 	"cmd_write_targets":            FieldCmdWriteTargets,
 	"patch_write_targets":          FieldPatchWriteTargets,
+	"authored_command_text":        FieldAuthoredCommandText,
 	"exec_targets":                 FieldExecTargets,
 	"permission_mode":              FieldPermissionMode,
 	"agent_id":                     FieldAgentID,
@@ -324,6 +337,7 @@ var fieldSelectorByPath = map[string]FieldSelector{
 	"teammate_name":                FieldTeammateName,
 	"team_name":                    FieldTeamName,
 	"stop_hook_active":             FieldStopHookActive,
+	"reply_text":                   FieldReplyText,
 	"agent_transcript_path":        FieldAgentTranscriptPath,
 	"original_request_name":        FieldOriginalRequestName,
 	"mcp_context":                  FieldMCPContext,
@@ -348,6 +362,7 @@ func CompileFieldSelector(path string) FieldSelector {
 	if selector, ok := fieldSelectorByPath[path]; ok {
 		return selector
 	}
+
 	return FieldSelectorInvalid
 }
 
@@ -364,7 +379,11 @@ func IsTemporalExecSelector(selector FieldSelector) bool {
 func CompileFieldSelectorSpecs(paths []string) []FieldSelectorSpec {
 	selectors := make([]FieldSelectorSpec, 0, len(paths))
 	for _, path := range paths {
-		selectors = append(selectors, FieldSelectorSpec{Path: path, Selector: CompileFieldSelector(path)})
+		selectors = append(
+			selectors,
+			FieldSelectorSpec{Path: path, Selector: CompileFieldSelector(path)},
+		)
 	}
+
 	return selectors
 }

@@ -64,6 +64,14 @@ type capabilityKey struct {
 var capabilityTable = map[capabilityKey]Capability{
 	{SystemResponse, ResponseEvent}: CapabilityBlock,
 
+	// Antigravity can terminate an invocation or ask the agent to continue at Stop.
+	{SystemAntigravity, string(antigravityEventSessionStart)}:   CapabilityObserve,
+	{SystemAntigravity, string(antigravityEventPreInvocation)}:  CapabilityBlock,
+	{SystemAntigravity, string(antigravityEventPostInvocation)}: CapabilityBlock,
+	{SystemAntigravity, string(antigravityEventPreToolUse)}:     CapabilityBlock,
+	{SystemAntigravity, string(antigravityEventPostToolUse)}:    CapabilityObserve,
+	{SystemAntigravity, string(antigravityEventStop)}:           CapabilityBlock,
+
 	// Claude: PreToolUse blocks; PostToolUse only adds context.
 	{SystemClaude, "PreToolUse"}:         CapabilityBlock,
 	{SystemClaude, "PostToolUse"}:        CapabilityObserve,
@@ -77,16 +85,16 @@ var capabilityTable = map[capabilityKey]Capability{
 
 	// GitHub Copilot Chat uses Claude-style event names and response
 	// semantics, with VS Code-shaped tool payloads.
-	{SystemCopilot, "PreToolUse"}:            CapabilityBlock,
-	{SystemCopilot, "PostToolUse"}:           CapabilityObserve,
-	{SystemCopilot, "Stop"}:                  CapabilityObserve,
-	{SystemCopilot, "UserPromptSubmit"}:      CapabilityBlock,
-	{SystemCopilot, "preToolUse"}:            CapabilityBlock,
-	{SystemCopilot, "postToolUse"}:           CapabilityObserve,
-	{SystemCopilot, "sessionStart"}:          CapabilityObserve,
-	{SystemCopilot, "subagentStart"}:         CapabilityObserve,
-	{SystemCopilot, "notification"}:          CapabilityObserve,
-	{SystemCopilot, "userPromptTransformed"}: CapabilityObserve,
+	{SystemCopilot, "PreToolUse"}:       CapabilityBlock,
+	{SystemCopilot, "PostToolUse"}:      CapabilityObserve,
+	{SystemCopilot, "Stop"}:             CapabilityObserve,
+	{SystemCopilot, "UserPromptSubmit"}: CapabilityBlock,
+	{SystemCopilot, "preToolUse"}:       CapabilityBlock,
+	{SystemCopilot, "postToolUse"}:      CapabilityObserve,
+	{SystemCopilot, "sessionStart"}:     CapabilityObserve,
+	{SystemCopilot, "subagentStart"}:    CapabilityObserve,
+	{SystemCopilot, "notification"}:     CapabilityObserve,
+	transformedPromptKey:                CapabilityObserve,
 
 	// Codex: PreToolUse blocks; PostToolUse substitutes the result.
 	{SystemCodex, "PreToolUse"}:        CapabilityBlock,
@@ -124,5 +132,6 @@ func LookupCapability(system System, event string) Capability {
 	if c, ok := capabilityTable[capabilityKey{system, event}]; ok {
 		return c
 	}
+
 	return CapabilityObserve
 }

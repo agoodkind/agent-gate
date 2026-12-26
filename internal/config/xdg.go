@@ -9,7 +9,10 @@ import (
 	"path/filepath"
 )
 
-const appName = "agent-gate"
+const (
+	appName = "agent-gate"
+	homeEnv = "HOME"
+)
 
 // DefaultConfigDir returns the XDG-derived config directory for agent-gate.
 //
@@ -25,10 +28,12 @@ func DefaultConfigDir() string {
 	if base == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			home = os.Getenv("HOME")
+			home = os.Getenv(homeEnv)
 		}
+
 		base = filepath.Join(home, ".config")
 	}
+
 	return filepath.Join(base, appName)
 }
 
@@ -51,10 +56,12 @@ func DefaultStateDir() string {
 	if base == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			home = os.Getenv("HOME")
+			home = os.Getenv(homeEnv)
 		}
+
 		base = filepath.Join(home, ".local", "state")
 	}
+
 	return filepath.Join(base, appName)
 }
 
@@ -69,10 +76,12 @@ func DefaultCacheDir() string {
 	if base == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			home = os.Getenv("HOME")
+			home = os.Getenv(homeEnv)
 		}
+
 		base = filepath.Join(home, ".cache")
 	}
+
 	return filepath.Join(base, appName)
 }
 
@@ -103,9 +112,11 @@ func RuntimeDir() string {
 	if base := os.Getenv("XDG_RUNTIME_DIR"); base != "" {
 		return filepath.Join(base, appName)
 	}
+
 	if base := os.Getenv("TMPDIR"); base != "" {
 		return filepath.Join(base, appName)
 	}
+
 	return filepath.Join("/tmp", appName)
 }
 
@@ -123,5 +134,6 @@ func EnsureRuntimeDir() error {
 		log.Error("create runtime dir failed", "dir", dir, "err", err)
 		return fmt.Errorf("failed to create runtime dir %s: %w", dir, err)
 	}
+
 	return nil
 }
