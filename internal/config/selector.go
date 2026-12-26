@@ -56,6 +56,12 @@ const (
 	FieldCmdWriteTargets
 	// FieldCmdDeleteTargets selects the local paths that a command deletes.
 	FieldCmdDeleteTargets
+	// FieldCmdScripts selects the program files that a command runs.
+	FieldCmdScripts
+	// FieldCmdScriptCommands selects the commands inside those files.
+	FieldCmdScriptCommands
+	// FieldCmdScriptStructure selects the constructs inside those files.
+	FieldCmdScriptStructure
 	// FieldPatchWriteTargets selects the files a patch-format tool call writes,
 	// newline-joined. Codex apply_patch carries its targets inside the patch
 	// body rather than in a path field, so a rule keyed on tool_input.file_path
@@ -272,6 +278,9 @@ var fieldSelectorByPath = map[string]FieldSelector{
 	"credential_read_targets":      FieldCredentialReadTargets,
 	"cmd_write_targets":            FieldCmdWriteTargets,
 	"cmd_delete_targets":           FieldCmdDeleteTargets,
+	"cmd_scripts":                  FieldCmdScripts,
+	"cmd_script_commands":          FieldCmdScriptCommands,
+	"cmd_script_structure":         FieldCmdScriptStructure,
 	"patch_write_targets":          FieldPatchWriteTargets,
 	"authored_command_text":        FieldAuthoredCommandText,
 	"exec_targets":                 FieldExecTargets,

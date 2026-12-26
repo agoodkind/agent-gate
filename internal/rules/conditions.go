@@ -87,7 +87,13 @@ func conditionGateMatches(
 	case config.ConditionKindShellWrite:
 		return shellWriteConditionGateMatch(fields, condition)
 	case config.ConditionKindShellDelete:
+		if condition.ScriptPolicy != nil {
+			return len(scriptDeleteMatches(ctx, fields, condition)) > 0
+		}
+
 		return len(shellDeleteMatches(ctx, fields, condition)) > 0
+	case config.ConditionKindShellScript:
+		return len(shellScriptMatches(fields, condition)) > 0
 	case config.ConditionKindShellRead:
 		return shellReadConditionGateMatch(fields, condition)
 	case config.ConditionKindGitDefaultBranch, config.ConditionKindGitPrimaryCheckout,

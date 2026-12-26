@@ -1,0 +1,124 @@
+# Read the scripts that a command runs, such as "bash setup.sh" or
+# "python3 fix.py", and the scripts that those scripts run.
+#
+# The first rule protects folders from every script. The other rules apply only to
+# a script that is not the same as in the last commit, because nobody could
+# review it there.
+#
+# These rules allow two kinds of unknown content. A committed script can delete a
+# path that depends on a runtime value. A new script can run a command that
+# depends on a runtime value. Add a rule with unknown_commands = true to block the
+# second kind.
+
+[[rules]]
+name = "protected-deletes-in-scripts"
+description = "Block a script that deletes a volume, home folder, or main checkout."
+events = [
+    "PreToolUse",
+    "preToolUse",
+    "beforeShellExecution",
+    "BeforeTool",
+]
+action = "block"
+violation_message = "This command runs a script that deletes a protected folder. The match shows the script and the path. Do not run the script. If the folder is a volume, a home folder, or a main checkout, ask the user to delete it."
+
+[[rules.conditions]]
+kind = "shell_delete"
+
+# An empty table selects every script.
+[rules.conditions.script_policy]
+
+[rules.conditions.delete_policy]
+paths = [
+    "/",
+    "/Applications",
+    "/Library",
+    "/System",
+    "/Users",
+    "/Volumes",
+    "/bin",
+    "/etc",
+    "/home",
+    "/opt",
+    "/private",
+    "/usr",
+    "/var",
+    "~",
+    "~/.ssh",
+    "~/Desktop",
+    "~/Documents",
+    "~/Library",
+]
+children_of = [
+    "/Users",
+    "/Volumes",
+    "/home",
+]
+primary_checkouts = true
+allow_inside = [
+    "/tmp",
+    "/var/folders",
+    "/var/tmp",
+]
+unresolved = "ignore"
+remote = "ignore"
+
+[[rules]]
+name = "unknown-deletes-in-new-scripts"
+description = "Block an uncommitted script that deletes a path known only at run time."
+events = [
+    "PreToolUse",
+    "preToolUse",
+    "beforeShellExecution",
+    "BeforeTool",
+]
+action = "block"
+violation_message = "This command runs a script that is not committed, and the script deletes a path that Agent Gate cannot read. The match shows the script and the expression. Write the full path of the file or folder in the script."
+
+[[rules.conditions]]
+kind = "shell_delete"
+
+[rules.conditions.script_policy]
+git = [
+    "modified",
+    "untracked",
+    "outside_repository",
+    "unknown",
+]
+
+[rules.conditions.delete_policy]
+unresolved = "match"
+remote = "ignore"
+
+[[rules]]
+name = "unread-new-scripts"
+description = "Block an uncommitted script with content that Agent Gate cannot read."
+events = [
+    "PreToolUse",
+    "preToolUse",
+    "beforeShellExecution",
+    "BeforeTool",
+]
+action = "block"
+violation_message = "This command runs a script that is not committed, and Agent Gate cannot read what it does. The match shows the script and the reason. Type the full path of the script, write the file and run it in separate tool uses, and use a shell or Python script."
+
+[[rules.conditions]]
+kind = "shell_script"
+
+[rules.conditions.script_policy]
+git = [
+    "modified",
+    "untracked",
+    "outside_repository",
+    "unknown",
+]
+# A missing file cannot run. A binary file is a program and not a script.
+status = [
+    "rewritten",
+    "skipped",
+    "too_deep",
+    "too_large",
+    "unreadable",
+    "unresolved",
+    "unsupported_language",
+]

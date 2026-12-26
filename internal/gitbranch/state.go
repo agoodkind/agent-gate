@@ -180,7 +180,7 @@ func findWorktreeRoot(start string) (string, string, error) {
 
 		parent := filepath.Dir(current)
 		if parent == current {
-			return "", "", errors.New("repository metadata not found")
+			return "", "", errNoRepository
 		}
 
 		current = parent

@@ -13,6 +13,7 @@ const (
 	ConditionKindShellRead          ConditionKind = "shell_read_secret"
 	ConditionKindShellWrite         ConditionKind = "shell_write"
 	ConditionKindShellDelete        ConditionKind = "shell_delete"
+	ConditionKindShellScript        ConditionKind = "shell_script"
 	ConditionKindGitDefaultBranch   ConditionKind = "git_default_branch"
 	ConditionKindGitPrimaryCheckout ConditionKind = "git_primary_checkout"
 	ConditionKindGitRefMove         ConditionKind = "git_ref_move"

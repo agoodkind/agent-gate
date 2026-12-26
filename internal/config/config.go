@@ -134,6 +134,7 @@ type Condition struct {
 	RecursiveGlobs    bool               `toml:"recursive_globs"`
 	MatchUnresolved   *bool              `toml:"match_unresolved"`
 	DeletePolicy      *DeletePolicy      `toml:"delete_policy"`
+	ScriptPolicy      *ScriptPolicy      `toml:"script_policy"`
 
 	// Exec condition fields. Command is the argv executed synchronously as an
 	// external validator (no shell). TimeoutMs bounds the run. RetryCount is the

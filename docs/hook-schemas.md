@@ -386,6 +386,11 @@ The typed payload fields above can be combined with daemon-computed selectors:
 - `cmd_write_targets` exposes parsed local write targets.
 - `cmd_delete_targets` lists the local paths that a command deletes. It omits
   paths that depend on a runtime value and paths on another machine.
+- `cmd_scripts` lists the program files that a command runs, with the status, Git
+  state, language, and path of each file.
+- `cmd_script_commands` lists the commands inside those files.
+- `cmd_script_structure` lists the constructs inside those shell scripts, with the
+  same entries as `cmd_structure`.
 - `patch_write_targets` exposes file targets from patch envelopes.
 - `authored_command_text` keeps added patch lines and command text outside patch envelopes.
 - `credential_read_targets` exposes native read paths, shell and interpreter

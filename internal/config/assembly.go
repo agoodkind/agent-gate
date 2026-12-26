@@ -31,7 +31,7 @@ func compileCondition(
 	switch ConditionKind(condition.Kind) {
 	case ConditionKindRegex, ConditionKindCommand, ConditionKindProject, ConditionKindDiff,
 		ConditionKindShellRead, ConditionKindShellWrite, ConditionKindShellDelete,
-		ConditionKindExec, ConditionKindGitDefaultBranch,
+		ConditionKindShellScript, ConditionKindExec, ConditionKindGitDefaultBranch,
 		ConditionKindGitPrimaryCheckout, ConditionKindGitRefMove, ConditionKindInfer:
 	default:
 		log.Error(

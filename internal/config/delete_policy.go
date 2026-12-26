@@ -42,9 +42,14 @@ type DeletePolicy struct {
 	Remote string `toml:"remote"`
 }
 
-// validateTargetConfig checks the settings for write and delete targets.
+// validateTargetConfig checks the settings for write targets, delete targets,
+// and scripts.
 func validateTargetConfig(ruleName string, index int, condition *Condition) error {
 	if err := validateShellWriteSpecConfig(ruleName, index, condition); err != nil {
+		return err
+	}
+
+	if err := validateScriptPolicy(ruleName, index, condition); err != nil {
 		return err
 	}
 

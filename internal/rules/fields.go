@@ -111,6 +111,8 @@ type FieldSet struct {
 	AttachmentsFilePath  []string
 	AttachmentsType      []string
 	protectedSource      func(string) bool
+	// scripts shares the script files between the rules of one event.
+	scripts *scriptMemo
 }
 
 // FirstString returns the user-facing path and value of the first selector
@@ -159,6 +161,9 @@ var fieldStringAccessors = map[config.FieldSelector]func(FieldSet) string{
 	config.FieldCredentialReadTargets: func(f FieldSet) string { return f.CredentialReadTargets() },
 	config.FieldCmdWriteTargets:       func(f FieldSet) string { return f.CmdWriteTargets() },
 	config.FieldCmdDeleteTargets:      func(f FieldSet) string { return f.CmdDeleteTargets() },
+	config.FieldCmdScripts:            func(f FieldSet) string { return f.CmdScripts() },
+	config.FieldCmdScriptCommands:     func(f FieldSet) string { return f.CmdScriptCommands() },
+	config.FieldCmdScriptStructure:    func(f FieldSet) string { return f.CmdScriptStructure() },
 	config.FieldPatchWriteTargets:     func(f FieldSet) string { return f.PatchWriteTargets() },
 	config.FieldAuthoredCommandText:   func(f FieldSet) string { return f.AuthoredCommandText() },
 	config.FieldExecTargets: func(f FieldSet) string {
@@ -356,12 +361,7 @@ func (fields FieldSet) CmdStructure() string {
 	}
 
 	for _, construct := range constructs {
-		line := string(construct.Kind)
-		if construct.Name != "" {
-			line += " " + construct.Name
-		}
-
-		lines = append(lines, line)
+		lines = append(lines, constructLine(construct))
 	}
 
 	return strings.Join(lines, "\n")
