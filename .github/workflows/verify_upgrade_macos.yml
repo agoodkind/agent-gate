@@ -1,4 +1,4 @@
-name: Upgrade macOS
+name: Verify upgrade macOS
 
 # Test an update from earlier public releases on macOS. Only a person starts this
 # workflow, because the account has a small number of macOS runners.
@@ -12,7 +12,7 @@ concurrency:
 jobs:
   macos:
     name: macOS
-    uses: ./.github/workflows/_upgrade.yml
+    uses: ./.github/workflows/_verify_upgrade.yml
     permissions:
       contents: read
       id-token: write

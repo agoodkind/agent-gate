@@ -8,7 +8,7 @@ this commit from a local server. Hook calls run during every step.
 
 Example:
 
-    python3 scripts/upgrade_test.py --archives dist --tag 202612272200-fff-1a2b3c4 \
+    python3 scripts/verify_upgrade.py --archives dist --tag 202612272200-fff-1a2b3c4 \
         --from-version 202612270816-131-361c39a
 """
 

@@ -1,4 +1,4 @@
-name: Upgrade steps
+name: Verify upgrade steps
 
 # Build and package a commit, and update earlier public releases to it. The caller
 # selects the platforms and the runners. This workflow does not publish a release.
@@ -62,7 +62,7 @@ jobs:
       require_darwin_codesign: true
       working_directory: ${{ matrix.directory }}
 
-  upgrade:
+  verify:
     name: ${{ matrix.runner }} from ${{ matrix.from }}
     needs: [tag, package]
     strategy:
@@ -81,9 +81,9 @@ jobs:
           path: archives
           pattern: release*
           merge-multiple: true
-      - name: Upgrade
+      - name: Verify upgrade
         env:
           FROM_VERSION: ${{ matrix.from }}
           GITHUB_TOKEN: ${{ github.token }}
           TAG: ${{ needs.tag.outputs.tag }}
-        run: python3 scripts/upgrade_test.py --archives archives --tag "${TAG}" --from-version "${FROM_VERSION}"
+        run: python3 scripts/verify_upgrade.py --archives archives --tag "${TAG}" --from-version "${FROM_VERSION}"
