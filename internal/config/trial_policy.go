@@ -6,27 +6,35 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+
+	"goodkind.io/agent-gate/internal/regex"
+	"goodkind.io/agent-gate/internal/trial"
 )
 
 // Results of a trial run.
 const (
-	// TrialViolation means that the command tried to delete a path that the
-	// delete policy selects.
+	// TrialViolation means that the command did something that Actions, the delete
+	// policy, or ContentsOf selects.
 	TrialViolation = "violation"
 	// TrialIncomplete means that the command stopped with an error, or that a
 	// limit ended the trial.
 	TrialIncomplete = "incomplete"
 	// TrialUnavailable means that this computer could not run a trial safely.
 	TrialUnavailable = "unavailable"
-	// TrialClean means that the command finished without a selected delete. It
+	// TrialClean means that the command finished without a selected action. It
 	// does not prove that the command is safe.
 	TrialClean = "clean"
+	// TrialObserved lists every action, together with one of the other results.
+	TrialObserved = "observed"
 )
 
 var (
-	errTrialPolicyMissing = errors.New(
-		"trial_run requires trial_policy, script_policy, and delete_policy tables",
+	errTrialPolicyMissing = errors.New("trial_run requires a trial_policy table")
+	errTrialPolicySelect  = errors.New(
+		"trial_policy result violation requires actions or a delete_policy table",
 	)
+	errTrialPolicyInside = errors.New("trial_policy.contents_of requires a delete_policy table")
+	errTrialPolicyKinds  = errors.New("trial_policy.actions has an unknown or missing kind")
 	errTrialPolicyKind   = errors.New("trial_policy requires kind trial_run")
 	errTrialPolicyResult = errors.New("trial_policy.results has an unknown or missing value")
 	errTrialPolicyLimit  = errors.New(
@@ -36,12 +44,52 @@ var (
 	errTrialPolicyPath  = errors.New("trial_policy path must be absolute or start with ~/")
 )
 
-var trialResults = []string{TrialViolation, TrialIncomplete, TrialUnavailable, TrialClean}
+var trialResults = []string{
+	TrialViolation,
+	TrialIncomplete,
+	TrialUnavailable,
+	TrialClean,
+	TrialObserved,
+}
+
+// TrialAction selects actions of the command. An action must match every
+// setting that has a value.
+type TrialAction struct {
+	// Kinds selects actions by kind, such as request or write.
+	Kinds []string `toml:"kinds"`
+	// Pattern must match the target of the action, such as
+	// "POST https://example.com/upload sends 10 bytes".
+	Pattern string `toml:"pattern"`
+	// NotPattern must not match the target.
+	NotPattern string `toml:"not_pattern"`
+
+	compiled    *regex.Regexp
+	compiledNot *regex.Regexp
+}
+
+// Matches reports whether the settings select an action.
+//
+// It returns false for a kind that is not in Kinds.
+//
+// Example settings, which select every upload except to one site:
+//
+//	TrialAction{
+//		Kinds:      []string{"request"},
+//		Pattern:    "^(POST|PUT) ",
+//		NotPattern: "^\\S+ https://example.com/",
+//	}
+func (selector *TrialAction) Matches(kind string, target string) bool {
+	return slices.Contains(selector.Kinds, kind) &&
+		(selector.compiled == nil || selector.compiled.MatchString(target)) &&
+		(selector.compiledNot == nil || !selector.compiledNot.MatchString(target))
+}
 
 // TrialPolicy sets the limits of a trial run and the results that match.
 type TrialPolicy struct {
 	// Results selects the trial results that match.
 	Results []string `toml:"results"`
+	// Actions selects the actions that are a violation.
+	Actions []TrialAction `toml:"actions"`
 	// ContentsOf also selects a delete of anything inside these folders, except
 	// inside AllowInside of the delete policy. A script can stop at the first file
 	// of a folder that it deletes.
@@ -55,10 +103,54 @@ type TrialPolicy struct {
 	Shell []string `toml:"shell"`
 	// Path is the PATH variable of the command.
 	Path string `toml:"path"`
+	// CopyProjects also copies the checkout of the working folder, and each
+	// checkout that a script names. A checkout over the limits has no copy.
+	CopyProjects bool `toml:"copy_projects"`
+	// RecordNetwork answers web requests on this computer and records them. Answer
+	// is the text of every response.
+	RecordNetwork bool   `toml:"record_network"`
+	Answer        string `toml:"answer"`
+	// Environment sets more variables. The text {proxy} becomes the address of the
+	// recorder, and {authority} becomes the path of its certificate.
+	Environment map[string]string `toml:"environment"`
 	// DenyRead lists files and folders that the command cannot read.
 	DenyRead []string `toml:"deny_read"`
 	// DenyRun lists programs that the command cannot start.
 	DenyRun []string `toml:"deny_run"`
+}
+
+func compileTrialActions(actions []TrialAction) error {
+	unknown := func(kind string) bool { return !slices.Contains(trial.ActionKinds, kind) }
+
+	for index := range actions {
+		action := &actions[index]
+		if len(action.Kinds) == 0 || slices.ContainsFunc(action.Kinds, unknown) {
+			return errTrialPolicyKinds
+		}
+
+		for _, pattern := range []struct {
+			text   string
+			result **regex.Regexp
+		}{
+			{action.Pattern, &action.compiled},
+			{action.NotPattern, &action.compiledNot},
+		} {
+			if pattern.text == "" {
+				continue
+			}
+
+			compiled, err := regex.Compile(pattern.text)
+			if err != nil {
+				slog.Error("compile trial action pattern failed", "err", err)
+
+				return fmt.Errorf("trial_policy.actions pattern: %w", err)
+			}
+
+			*pattern.result = compiled
+		}
+	}
+
+	return nil
 }
 
 func validateTrialPolicy(ruleName string, index int, condition *Condition) error {
@@ -83,13 +175,27 @@ func checkTrialPolicy(condition *Condition) error {
 		return nil
 	}
 
-	if policy == nil || condition.ScriptPolicy == nil || condition.DeletePolicy == nil {
+	if policy == nil {
 		return errTrialPolicyMissing
 	}
 
 	unknown := func(result string) bool { return !slices.Contains(trialResults, result) }
 	if len(policy.Results) == 0 || slices.ContainsFunc(policy.Results, unknown) {
 		return errTrialPolicyResult
+	}
+
+	if condition.DeletePolicy == nil {
+		if len(policy.ContentsOf) > 0 {
+			return errTrialPolicyInside
+		}
+
+		if slices.Contains(policy.Results, TrialViolation) && len(policy.Actions) == 0 {
+			return errTrialPolicySelect
+		}
+	}
+
+	if err := compileTrialActions(policy.Actions); err != nil {
+		return err
 	}
 
 	if policy.RunMs <= 0 || policy.MaxCopyMB <= 0 || policy.MaxCopyFiles <= 0 {

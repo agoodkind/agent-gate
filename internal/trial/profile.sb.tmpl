@@ -14,6 +14,14 @@
 (deny iokit-open (with message {{.Label}}))
 (deny signal (with message {{.Label}}))
 (allow signal (target same-sandbox))
+{{- if .Port}}
+
+; Connect only to the recorder of this trial.
+(allow network-outbound (remote tcp {{.Port}}))
+{{- end}}
+
+; Report each program that starts.
+(allow process-exec (with report) (with message {{.Label}}))
 {{- if .DenyRead}}
 
 ; Do not read the folders in deny_read.

@@ -14,8 +14,9 @@ import (
 
 const (
 	pollInterval = 10 * time.Millisecond
-	launchdID    = 1
 	lsofProgram  = "/usr/sbin/lsof"
+	// maximumSearches limits the search for processes that start other ones.
+	maximumSearches = 20
 )
 
 // processKey identifies one process, because macOS can use a process ID again.
@@ -105,26 +106,44 @@ func (group *family) update(first int) {
 	}
 }
 
-// kill stops the family and each new process without a parent that uses the
-// trial folder. A process that closes every file there can continue until it
-// ends, and it keeps the limits of the sandbox.
+// kill stops the family and each new process that uses the trial folder.
+//
+// A process can start another one while kill runs. The search repeats until
+// it does not find a process that it did not check. A process that closes
+// every file in the folder can continue until it ends, and it keeps the
+// limits of the sandbox.
 func (group *family) kill(ctx context.Context, first int, folder string) {
-	group.update(first)
-	_ = unix.Kill(-first, unix.SIGKILL)
+	checked := map[processKey]bool{}
 
-	var orphans []processEntry
+	for range maximumSearches {
+		group.update(first)
+		_ = unix.Kill(-first, unix.SIGKILL)
 
-	for _, entry := range listProcesses() {
-		if group.seen[entry.key] {
-			_ = unix.Kill(entry.key.id, unix.SIGKILL)
-		} else if entry.parent == launchdID && !group.before[entry.key] &&
-			entry.user == os.Getuid() {
-			orphans = append(orphans, entry)
+		var others []processEntry
+
+		found := false
+
+		for _, entry := range listProcesses() {
+			switch {
+			case checked[entry.key] || group.before[entry.key]:
+			case group.seen[entry.key]:
+				found = true
+				checked[entry.key] = true
+				_ = unix.Kill(entry.key.id, unix.SIGKILL)
+			case entry.user == os.Getuid():
+				found = true
+				checked[entry.key] = true
+				others = append(others, entry)
+			}
 		}
-	}
 
-	for _, id := range usingFolder(ctx, orphans, folder) {
-		_ = unix.Kill(id, unix.SIGKILL)
+		for _, id := range usingFolder(ctx, others, folder) {
+			_ = unix.Kill(id, unix.SIGKILL)
+		}
+
+		if !found {
+			return
+		}
 	}
 }
 

@@ -149,47 +149,66 @@ every script and apply a stricter policy to scripts that are not committed.
 
 ## Trial runs
 
-A `trial_run` condition runs a copy of the command in a macOS sandbox, before the
-real command runs, and matches the result. It finds a delete that the text of a
-script does not show, such as a path inside encoded text.
+A `trial_run` condition runs a copy of the command in a macOS sandbox before the real
+command runs. It records what the copy does, and the rule can then allow or deny the
+real command.
 
-A trial starts only when the command runs a file that the `script_policy` table
-selects, and no other deterministic rule blocks the command. A rule with
-`action = "audit"` also runs its trial before the real command, and does not
-repeat it later. The command waits for the trial to finish.
+A `script_policy` table selects the scripts that start a trial. Without that table, a
+trial starts for every command that the earlier conditions of the rule select. A trial
+starts only when no other deterministic rule blocks the command. A rule with
+`action = "audit"` also runs its trial before the real command, and does not repeat it
+later. The command waits for the trial. Rules with the same limits share one trial.
 
 The trial copies the checkout of the script, or the folder of a script outside a
-checkout. The command can write only in the temporary folder that contains the
-copy. It cannot use the network, contact a system service, or signal a program
-outside the sandbox. It receives only the `HOME`, `TMPDIR`, and `PATH` variables,
-and Agent Gate discards its output. In the copied scripts, the trial changes the
-path of the copied folder and the paths of new files in `/tmp`.
+checkout. The command can write only in the temporary folder that contains the copies.
+It cannot contact another computer or a system service, or signal a program outside the
+sandbox. It receives only the `HOME`, `TMPDIR`, and `PATH` variables and the variables
+in `environment`, and Agent Gate discards its output. In the copied scripts, the trial
+changes the paths of the copied folders and of new files in `/tmp`.
+
+| Action | Example target |
+|---|---|
+| `request` | `POST https://example.com/upload sends 10 bytes` |
+| `connect` | `*:443`, for a program that does not use the recorder. The address is not known. |
+| `run` | `/usr/bin/curl` |
+| `write` | `/Users/person/.zshrc`, for a denied change outside the copies. |
+| `delete` | `/Volumes/Disk`, for a denied delete or a deleted entry of a copy. |
+| `read` | `/Users/person/.ssh/id`, for a denied read of a file in `deny_read`. |
+
+A request omits the user name, the password, and the text after `?`, because they can
+contain secrets.
 
 | Setting | Effect |
 |---|---|
 | `results` | Match these results. |
-| `contents_of` | Also match a delete of anything inside these folders, except inside `allow_inside`. |
+| `actions` | Select actions that are a violation, with `kinds`, `pattern`, and `not_pattern`. |
+| `contents_of` | Also select a delete of anything inside these folders, except inside `allow_inside`. |
 | `run_ms` | Stop the command after this time. |
-| `max_copy_mb`, `max_copy_files` | Do not copy a larger folder. |
+| `max_copy_mb`, `max_copy_files` | Limit the size of all copies. |
+| `copy_projects` | Also copy the checkout of the working folder, and each checkout that the command or a script names. |
 | `shell` | Run the command text with this program and these options. |
 | `path` | Set the `PATH` variable. |
+| `record_network` | Answer web requests on this computer and record them. |
+| `answer` | Set the text of every response. |
+| `environment` | Set more variables. `{proxy}` is the address of the recorder, and `{authority}` is the path of its certificate. |
 | `deny_read` | Do not let the command read these files and folders. |
 | `deny_run` | Do not let the command start these programs. |
 
 | Result | Meaning |
 |---|---|
-| `violation` | The command tried to delete a path that the `delete_policy` table or `contents_of` selects. |
+| `violation` | The command did something that `actions`, the `delete_policy` table, or `contents_of` selects. |
 | `incomplete` | The command stopped with an error, or a limit ended the trial. |
 | `unavailable` | The sandbox did not pass its test, or the computer does not use macOS. |
-| `clean` | The command finished without a selected delete. |
+| `clean` | The command finished without a selected action. |
+| `observed` | List every action, together with one of the other results. |
 
-A `clean` result does not prove that a command is safe. A script can behave
-differently in the real run, and a delete that a service or another computer does
-is not visible. Before the first trial, Agent Gate tests that the sandbox stops
-writes, the network, system services, and signals.
+A `clean` result does not prove that a command is safe. The recorder does not download
+the real file, and a script can behave differently in the real run. Before the first
+trial, Agent Gate tests that the sandbox stops writes, the network, system services, and
+signals.
 
-The [trial run rules](../examples/rules/trial-run.toml) record results for scripts
-that are not committed and contain code that Agent Gate cannot read.
+The [trial run rules](../examples/rules/trial-run.toml) record what a script does, and
+deny uploads to unknown sites, reads of private files, and changes of startup files.
 
 ## Read and enumeration descriptions
 

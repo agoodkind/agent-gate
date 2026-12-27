@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -40,10 +41,10 @@ var (
 // It returns an error when it cannot run a trial safely. Before the first
 // trial, it tests that the sandbox stops writes, the network, and services.
 //
-//   - A script that deletes /a returns /a in Deletes, and /a does not change.
-//   - A script that needs the network returns a reason in Incomplete.
+//   - A script that deletes /a returns that action, and /a does not change.
+//   - A script that returns an error has a reason in Incomplete.
 func Run(ctx context.Context, request Request) (Report, error) {
-	report := Report{Deletes: nil, Incomplete: ""}
+	report := Report{Actions: nil, Incomplete: ""}
 
 	select {
 	case runSlots <- struct{}{}:
@@ -76,6 +77,14 @@ func Run(ctx context.Context, request Request) (Report, error) {
 	}
 	defer log.stop()
 
+	if request.RecordNetwork {
+		space.recorder, err = startRecorder(ctx, space.authority(), request.Answer)
+		if err != nil {
+			return report, err
+		}
+		defer space.recorder.stop()
+	}
+
 	arguments := append(slices.Clone(request.Shell), space.changeText(request.Command))
 
 	report.Incomplete, err = space.run(
@@ -90,18 +99,16 @@ func Run(ctx context.Context, request Request) (Report, error) {
 		return report, err
 	}
 
-	deletes, complete := log.finish(ctx)
-	for _, path := range deletes {
-		if path == space.copy {
-			path = space.source
-		}
-
-		report.Deletes = append(report.Deletes, path)
+	actions, complete := log.finish(ctx)
+	for index := range actions {
+		actions[index].Target = space.real(actions[index].Target)
 	}
 
-	report.Deletes = append(report.Deletes, space.missing()...)
-	slices.Sort(report.Deletes)
-	report.Deletes = slices.Compact(report.Deletes)
+	if space.recorder != nil {
+		actions = append(space.recorder.list(), actions...)
+	}
+
+	report.Actions = uniqueActions(append(actions, space.missing()...))
 
 	if !complete && report.Incomplete == "" {
 		report.Incomplete = "the system log did not deliver every report"
@@ -120,7 +127,12 @@ func (space *workspace) run(
 	limit time.Duration,
 	arguments []string,
 ) (string, error) {
-	rules, err := profile(label, space.root, request)
+	port := ""
+	if space.recorder != nil {
+		port = space.recorder.port()
+	}
+
+	rules, err := profile(label, space.root, port, request)
 	if err != nil {
 		return "", err
 	}
@@ -140,6 +152,17 @@ func (space *workspace) run(
 		"TMPDIR=" + space.temporary,
 		"PATH=" + request.Path,
 	}
+	values := strings.NewReplacer(
+		"{proxy}",
+		"http://127.0.0.1:"+port,
+		"{authority}",
+		space.authority(),
+	)
+
+	for name, value := range request.Environment {
+		command.Env = append(command.Env, name+"="+values.Replace(value))
+	}
+
 	command.SysProcAttr = new(syscall.SysProcAttr)
 	command.SysProcAttr.Setpgid = true
 
@@ -265,4 +288,17 @@ func checkSandbox(ctx context.Context, space *workspace, request Request) error 
 	checkPassed = true
 
 	return nil
+}
+
+// uniqueActions removes repeated actions and keeps the order.
+func uniqueActions(actions []Action) []Action {
+	var unique []Action
+
+	for _, action := range actions {
+		if !slices.Contains(unique, action) {
+			unique = append(unique, action)
+		}
+	}
+
+	return unique
 }

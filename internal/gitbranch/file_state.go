@@ -32,6 +32,22 @@ const (
 
 var errNoRepository = errors.New("repository metadata not found")
 
+// WorktreeRoot returns the checkout that contains a path, or an empty string.
+//
+// It reads only folder entries. A path that does not exist uses the closest
+// folder that exists.
+//
+//   - /work/app/src/main.go returns /work/app when that folder is a checkout.
+//   - /usr/bin/true returns an empty string.
+func WorktreeRoot(path string) string {
+	root, _, err := findWorktreeRoot(cleanStatePath(path))
+	if err != nil {
+		return ""
+	}
+
+	return root
+}
+
 // ReadFileState compares content with the last commit, without running git.
 //
 // The path is absolute, and a symbolic link selects its target. Git can convert
