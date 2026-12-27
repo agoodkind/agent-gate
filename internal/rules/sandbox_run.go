@@ -12,6 +12,7 @@ import (
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/gitbranch"
 	"goodkind.io/agent-gate/internal/rules/concerns/shelldelete"
+	"goodkind.io/agent-gate/internal/rules/concerns/trialskip"
 	"goodkind.io/agent-gate/internal/trial"
 	"goodkind.io/gksyntax/shelldecomp"
 )
@@ -100,6 +101,9 @@ func trialMatches(ctx context.Context, fields FieldSet, condition *config.Condit
 	}
 
 	policy := condition.TrialPolicy
+	if trialskip.Allows(policy.Skip, request) {
+		return nil
+	}
 
 	outcome := memo.run(ctx, request)
 	if outcome.err != nil {
@@ -184,6 +188,7 @@ func trialRequest(fields FieldSet, condition *config.Condition) (trial.Request, 
 	request.RunTime = time.Duration(policy.RunMs) * time.Millisecond
 	request.MaxBytes = int64(policy.MaxCopyMB) * bytesPerMegabyte
 	request.MaxFiles = policy.MaxCopyFiles
+	request.ReportActions = needsReports(condition)
 	request.RecordNetwork = policy.RecordNetwork
 	request.Answer = policy.Answer
 	request.Environment = policy.Environment
@@ -200,6 +205,24 @@ func trialRequest(fields FieldSet, condition *config.Condition) (trial.Request, 
 	}
 
 	return request, true
+}
+
+// needsReports reports whether the policies select something that only the
+// system log can show. That log uses the most CPU time of a trial.
+func needsReports(condition *config.Condition) bool {
+	policy := condition.TrialPolicy
+
+	return condition.DeletePolicy != nil ||
+		slices.Contains(policy.Results, config.TrialObserved) ||
+		slices.ContainsFunc(
+			policy.Actions,
+			func(action config.TrialAction) bool {
+				return slices.ContainsFunc(
+					action.Kinds,
+					func(kind string) bool { return !slices.Contains(trial.DirectKinds, kind) },
+				)
+			},
+		)
 }
 
 func checkoutFolder(path string) string {

@@ -357,6 +357,8 @@ func (state *parser) finish(partial bool) {
 	state.applyPredicates(state.spec.RequireOptionValues, true, partial)
 	state.applyPredicates(state.spec.ExcludeOptionValues, false, partial)
 
+	state.applyFirstPositional()
+
 	skip := state.spec.SkipPositionals
 	for _, name := range state.spec.ProgramOptions {
 		if len(state.result.Options[name]) > 0 {
@@ -366,6 +368,32 @@ func (state *parser) finish(partial bool) {
 	}
 
 	state.result.Operands = state.result.Operands[min(skip, len(state.result.Operands)):]
+}
+
+// applyFirstPositional compares the first positional argument, before
+// skip_positionals removes it.
+func (state *parser) applyFirstPositional() {
+	if state.spec.FirstPositional == "" {
+		return
+	}
+
+	pattern, err := regexp.Compile(state.spec.FirstPositional)
+	if err != nil || len(state.result.Operands) == 0 {
+		state.result.Selected = false
+		return
+	}
+
+	first := state.result.Operands[0]
+	if !first.Resolvable {
+		state.result.Unresolved = true
+		state.result.ActivationUnresolved = true
+
+		return
+	}
+
+	if !pattern.MatchString(first.Value) {
+		state.result.Selected = false
+	}
 }
 
 func (state *parser) applyPredicates(

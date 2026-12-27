@@ -178,8 +178,8 @@ func TestTrialDecisions(t *testing.T) {
 		},
 		"sent credential": {
 			report: did(trial.ActionKnownValue, "sent /a/.env to https://github.com"),
-			denied: true,
-			record: "",
+			denied: false,
+			record: "observed: credential sent /a/.env to https://github.com",
 		},
 		"sign-in": {
 			report: did(trial.ActionKnownValue, "used /a/.env for https://github.com"),
@@ -303,6 +303,36 @@ func TestTrialSelection(t *testing.T) {
 				}
 			},
 		)
+	}
+}
+
+// TestTrialSkip checks that a listed command does not start a trial.
+func TestTrialSkip(t *testing.T) {
+	body, err := os.ReadFile("../../examples/rules/printed-credentials.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := loadRuleConfig(t, string(body))
+
+	for command, want := range map[string]int{"ls": 0, "ls | cat": 1, "make build": 1} {
+		fake := &fakeTrial{
+			report:   did(trial.ActionKnownValue, "printed /a/.env"),
+			err:      nil,
+			requests: nil,
+		}
+		ctx := rules.WithTrialRunner(t.Context(), fake.run)
+		values := trialValues(ctx, cfg, command, t.TempDir())
+
+		if len(fake.requests) != want || len(values) != want {
+			t.Errorf(
+				"%q: trials = %d, denied %q, want %d",
+				command,
+				len(fake.requests),
+				values,
+				want,
+			)
+		}
 	}
 }
 

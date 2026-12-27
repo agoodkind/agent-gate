@@ -35,6 +35,9 @@ type Request struct {
 	DenyRead []string
 	DenyRun  []string
 
+	// ReportActions reads the system log for the reports of the sandbox. Without
+	// it, the trial finds only the kinds in DirectKinds and deletes in the copies.
+	ReportActions bool
 	// RecordNetwork starts the recorder. Answer is the body of every response.
 	RecordNetwork bool
 	Answer        string

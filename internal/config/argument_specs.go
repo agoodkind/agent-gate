@@ -8,6 +8,13 @@ import (
 	"strings"
 )
 
+const (
+	// skipUnknownOptions treats an option without a description as valueless.
+	skipUnknownOptions = "skip"
+	// argumentRequired marks a value or an operand that must exist.
+	argumentRequired = "required"
+)
+
 // ArgumentSpec defines command argument roles without selecting enforcement actions.
 type ArgumentSpec struct {
 	Subcommands           []string                  `toml:"subcommands"`
@@ -16,6 +23,7 @@ type ArgumentSpec struct {
 	EndOfOptions          bool                      `toml:"end_of_options"`
 	StopAtFirstPositional bool                      `toml:"stop_at_first_positional"`
 	SkipPositionals       int                       `toml:"skip_positionals"`
+	FirstPositional       string                    `toml:"first_positional_pattern"`
 	ProgramOptions        []string                  `toml:"program_options"`
 	RequireOptions        []string                  `toml:"require_options"`
 	RequireOptionValues   []ArgumentOptionPredicate `toml:"require_option_values"`
@@ -52,8 +60,13 @@ func ValidateArgumentSpec(spec *ArgumentSpec) error {
 	}
 
 	if spec.UnknownOptions != "" && spec.UnknownOptions != "unresolved" &&
-		spec.UnknownOptions != "skip" {
+		spec.UnknownOptions != skipUnknownOptions {
 		return fmt.Errorf("unknown_options must be unresolved or skip")
+	}
+
+	if _, err := regexp.Compile(spec.FirstPositional); err != nil {
+		slog.Error("invalid first positional pattern", "err", err)
+		return fmt.Errorf("first_positional_pattern: %w", err)
 	}
 
 	known := make(map[string]ArgumentOptionSpec)
@@ -102,7 +115,7 @@ func validateArgumentOption(option ArgumentOptionSpec, known map[string]Argument
 		known[name] = option
 	}
 
-	if !slices.Contains([]string{"none", "required", "optional"}, option.Value) {
+	if !slices.Contains([]string{"none", argumentRequired, "optional"}, option.Value) {
 		return fmt.Errorf("value must be none, required, or optional")
 	}
 

@@ -1,6 +1,10 @@
 package daemon
 
-import "context"
+import (
+	"context"
+
+	"goodkind.io/agent-gate/internal/trial"
+)
 
 func (s *Server) lockLifecycle() {
 	for {
@@ -64,6 +68,7 @@ func (s *Server) close() {
 	}
 
 	s.deferredProcessor.Close()
+	trial.Close()
 	snapshot.close(context.Background(), s.log)
 	if s.hotKV != nil {
 		s.hotKV.Close()

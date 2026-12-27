@@ -48,6 +48,38 @@ func WorktreeRoot(path string) string {
 	return root
 }
 
+// Folders are the folders of one checkout.
+type Folders struct {
+	// Root is the checkout.
+	Root string
+	// Private has the index and HEAD of this checkout.
+	Private string
+	// Shared has the branches, the tags, and the list of worktrees.
+	Shared string
+}
+
+// FindFolders finds the checkout that contains a path, without running git.
+//
+// Private and Shared are the same folder in a main checkout.
+//
+// Example result for a linked worktree:
+//
+//	Folders{
+//		Root:    "/work/topic",
+//		Private: "/work/app/.git/worktrees/topic",
+//		Shared:  "/work/app/.git",
+//	}
+func FindFolders(path string) (Folders, error) {
+	root, private, err := findWorktreeRoot(cleanStatePath(path))
+	if err != nil {
+		return Folders{Root: "", Private: "", Shared: ""}, err
+	}
+
+	shared, err := resolveCommonDir(private)
+
+	return Folders{Root: root, Private: private, Shared: shared}, err
+}
+
 // ReadFileState compares content with the last commit, without running git.
 //
 // The path is absolute, and a symbolic link selects its target. Git can convert

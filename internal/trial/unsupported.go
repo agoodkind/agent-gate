@@ -16,3 +16,13 @@ import "context"
 func Run(_ context.Context, _ Request) (Report, error) {
 	return Report{Actions: nil, Incomplete: ""}, ErrUnsupported
 }
+
+// Close does nothing, because this operating system cannot run a trial.
+//
+// On macOS, the function stops the shared reader of the system log. The daemon
+// uses the same shutdown steps on every system.
+//
+// Example program that ends on macOS:
+//
+//	"/usr/bin/log stream --style ndjson --level debug --timeout 1h"
+func Close() {}

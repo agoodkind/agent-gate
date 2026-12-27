@@ -130,6 +130,9 @@ type TrialPolicy struct {
 	DenyRead []string `toml:"deny_read"`
 	// DenyRun lists programs that the command cannot start.
 	DenyRun []string `toml:"deny_run"`
+	// Skip selects commands that do not need a trial. Without it, every command
+	// that the conditions select has a trial.
+	Skip *TrialSkip `toml:"skip"`
 }
 
 func compileTrialActions(actions []TrialAction) error {
@@ -247,6 +250,10 @@ func checkTrialPolicy(condition *Condition) error {
 
 	if len(policy.Shell) == 0 || !filepath.IsAbs(policy.Shell[0]) {
 		return errTrialPolicyShell
+	}
+
+	if err := checkTrialSkip(policy.Skip); err != nil {
+		return err
 	}
 
 	invalid := func(path string) bool { return !validPolicyPath(path) }

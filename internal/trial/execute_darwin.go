@@ -27,6 +27,9 @@ const (
 	// checkTime limits each command that tests the sandbox.
 	checkTime = 3 * time.Second
 	namePart  = "agent-gate-trial-"
+	// quietPart starts the label of a command without a monitor. The reader of the
+	// system log does not select it.
+	quietPart = "agent-gate-quiet-"
 )
 
 var errSandboxCheck = errors.New("the sandbox did not pass its test")
@@ -77,11 +80,19 @@ func Run(ctx context.Context, request Request) (Report, error) {
 		return report, nil
 	}
 
-	log, err := startMonitor(ctx, namePart+rand.Text(), space.root)
-	if err != nil {
-		return report, err
+	var log *monitor
+
+	name := quietPart + rand.Text()
+
+	if request.ReportActions {
+		name = namePart + rand.Text()
+
+		log, err = openMonitor(ctx, name, space.root)
+		if err != nil {
+			return report, err
+		}
+		defer log.stop()
 	}
-	defer log.stop()
 
 	var known *credentialIndex
 
@@ -107,7 +118,7 @@ func Run(ctx context.Context, request Request) (Report, error) {
 	report.Incomplete, err = space.run(
 		ctx,
 		request,
-		log.label(),
+		runLabel(name),
 		space.copied(request.CWD),
 		request.RunTime,
 		arguments,
@@ -122,7 +133,32 @@ func Run(ctx context.Context, request Request) (Report, error) {
 		return report, err
 	}
 
-	actions, complete := log.finish(ctx)
+	var complete bool
+
+	report.Actions, complete = space.actions(ctx, log, printed)
+
+	if !complete && report.Incomplete == "" {
+		report.Incomplete = "the system log did not deliver every report"
+	}
+
+	return report, nil
+}
+
+// actions returns everything that the trial found. It reports false when a
+// report of the system log can be missing. A trial without the log has no
+// reports to miss.
+func (space *workspace) actions(
+	ctx context.Context,
+	log *monitor,
+	printed []string,
+) ([]Action, bool) {
+	var actions []Action
+
+	complete := true
+	if log != nil {
+		actions, complete = log.finish(ctx)
+	}
+
 	for index := range actions {
 		actions[index].Target = space.real(actions[index].Target)
 	}
@@ -138,13 +174,7 @@ func Run(ctx context.Context, request Request) (Report, error) {
 		)
 	}
 
-	report.Actions = uniqueActions(append(actions, space.missing()...))
-
-	if !complete && report.Incomplete == "" {
-		report.Incomplete = "the system log did not deliver every report"
-	}
-
-	return report, nil
+	return uniqueActions(append(actions, space.missing()...)), complete
 }
 
 // run returns the reason why the command did not finish, or an empty string. It
@@ -207,7 +237,7 @@ func (space *workspace) run(
 		return "", fmt.Errorf("start trial: %w", err)
 	}
 
-	defer processes.kill(background, command.Process.Pid, space.root)
+	defer processes.kill(command.Process.Pid, space.root)
 
 	done := make(chan error, 1)
 
@@ -297,7 +327,7 @@ func checkSandbox(ctx context.Context, space *workspace, request Request) error 
 		failure, err := space.run(
 			ctx,
 			request,
-			namePart+"check",
+			quietPart+"check",
 			space.root,
 			checkTime,
 			check.arguments,
