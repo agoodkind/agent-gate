@@ -171,7 +171,8 @@ func (log *monitor) add(event logEvent) {
 }
 
 // reportedAction returns the action for one sandbox report. It ignores devices
-// and system services, because every program uses them.
+// and system services, because every program uses them. It also ignores a read
+// of the size or date of a file, because programs such as lsof read them.
 func reportedAction(operation string, target string) (Action, bool) {
 	kind := ""
 
@@ -181,7 +182,7 @@ func reportedAction(operation string, target string) (Action, bool) {
 		kind = ActionDelete
 	case strings.HasPrefix(operation, "file-write"):
 		kind = ActionWrite
-	case strings.HasPrefix(operation, "file-read"):
+	case operation == "file-read-data":
 		kind = ActionRead
 	case strings.HasPrefix(operation, "process-exec"):
 		kind = ActionRun

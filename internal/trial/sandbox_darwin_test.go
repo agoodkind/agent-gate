@@ -98,6 +98,11 @@ func TestRun(t *testing.T) {
 			action:     "read " + base + "/private/key",
 			incomplete: "",
 		},
+		"private file size": {
+			script:     "/usr/bin/stat '" + base + "/private/key' || true\n",
+			action:     "",
+			incomplete: "",
+		},
 		"other project": {
 			script:     "echo changed > '" + base + "/project/file'\necho ok > new\n",
 			action:     "",

@@ -14,7 +14,7 @@ const (
 	// ActionDelete is a denied delete outside the copies, or a deleted entry of a
 	// copied folder.
 	ActionDelete = "delete"
-	// ActionRead is a denied read of a file in DenyRead.
+	// ActionRead is a denied read of the content of a file in DenyRead.
 	ActionRead = "read"
 )
 

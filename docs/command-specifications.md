@@ -173,7 +173,7 @@ changes the paths of the copied folders and of new files in `/tmp`.
 | `run` | `/usr/bin/curl` |
 | `write` | `/Users/person/.zshrc`, for a denied change outside the copies. |
 | `delete` | `/Volumes/Disk`, for a denied delete or a deleted entry of a copy. |
-| `read` | `/Users/person/.ssh/id`, for a denied read of a file in `deny_read`. |
+| `read` | `/Users/person/.ssh/id`, for a denied read of the content of a file in `deny_read`. |
 
 A request omits the user name, the password, and the text after `?`, because they can
 contain secrets.

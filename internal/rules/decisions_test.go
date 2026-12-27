@@ -126,6 +126,16 @@ func TestTrialDecisions(t *testing.T) {
 			denied: true,
 			record: "",
 		},
+		"upload to this computer": {
+			report: did(trial.ActionRequest, "POST http://[::1]:5400/v1 sends 10 bytes"),
+			denied: false,
+			record: "",
+		},
+		"upload to a similar local name": {
+			report: did(trial.ActionRequest, "POST http://localhost.example.com/ sends 1 bytes"),
+			denied: true,
+			record: "",
+		},
 		"private read": {
 			report: did(trial.ActionRead, "/Users/person/.ssh/id"),
 			denied: true,

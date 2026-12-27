@@ -212,11 +212,12 @@ SSL_CERT_FILE = "{authority}"
 http_proxy = "{proxy}"
 https_proxy = "{proxy}"
 
-# Data that the command sends. Add a site that agents can send data to.
+# Data that the command sends to another computer. Add a site that agents can send
+# data to.
 [[rules.conditions.trial_policy.actions]]
 kinds = ["request"]
 pattern = '^\S+ \S+ sends \d+ bytes$'
-not_pattern = '^\S+ https://(api\.github\.com|github\.com)/'
+not_pattern = '^\S+ (https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?|https://(api\.github\.com|github\.com))/'
 
 # Private files.
 [[rules.conditions.trial_policy.actions]]
@@ -321,11 +322,12 @@ SSL_CERT_FILE = "{authority}"
 http_proxy = "{proxy}"
 https_proxy = "{proxy}"
 
-# Data that the command sends. Add a site that agents can send data to.
+# Data that the command sends to another computer. Add a site that agents can send
+# data to.
 [[rules.conditions.trial_policy.actions]]
 kinds = ["request"]
 pattern = '^\S+ \S+ sends \d+ bytes$'
-not_pattern = '^\S+ https://(api\.github\.com|github\.com)/'
+not_pattern = '^\S+ (https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?|https://(api\.github\.com|github\.com))/'
 
 # Private files.
 [[rules.conditions.trial_policy.actions]]
