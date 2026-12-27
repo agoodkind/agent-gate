@@ -42,6 +42,7 @@ WAIT_SECONDS = 420
 SETTLE_SECONDS = 5
 HOOK_TIMEOUT_SECONDS = 30
 MARKER = "upgrade-test-block"
+FIRST_RESTART = "restart into the update"
 RULE = f"""
 [[rules]]
 name = "{MARKER}"
@@ -162,6 +163,8 @@ class Hooks:
             return "blocked", answer
         if "could not check this call" in answer:
             return "retry message", answer
+        if "did not evaluate this call" in answer:
+            return "not checked", answer
         if done.returncode == 0:
             return "allowed", answer
         return "unexpected", answer
@@ -173,6 +176,9 @@ class Hooks:
                 phase = self.phase
                 began = time.monotonic()
                 got, answer = self.ask(command)
+                # A call can start before a restart and end during it.
+                if self.phase.startswith("restart"):
+                    phase = self.phase
                 self.waits.setdefault(phase, []).append((time.monotonic() - began) * 1000)
                 result = "right" if got == wanted else f"{wanted} expected, {got}"
                 self.counts[phase, result] += 1
@@ -181,8 +187,11 @@ class Hooks:
     def finish(self) -> int:
         """Print the counts, and return the number of wrong answers.
 
-        A restart of the service returns a retry message. Every other difference is
-        wrong, and a retry message without a restart is wrong too.
+        Two differences are correct:
+
+        - Each restart of the service can return a retry message.
+        - Releases before December 26 allow a call when their service is stopped. The
+          first restart stops the service of the earlier release.
         """
         self.ended.set()
         self.thread.join()
@@ -190,7 +199,8 @@ class Hooks:
         for (phase, result), number in self.counts.items():
             print(f"  {phase:32} {number:5}  {result}")
             restarting = phase.startswith("restart") and result.endswith("retry message")
-            if result != "right" and not restarting:
+            earlier = phase == FIRST_RESTART and result.endswith("not checked")
+            if result != "right" and not restarting and not earlier:
                 wrong += number
                 print("     ", self.samples[result])
         for phase, waits in self.waits.items():
@@ -270,8 +280,11 @@ def make_update_due() -> None:
 
 
 def install(from_version: str) -> None:
-    """Install the earlier release with the public installer."""
-    script = Path("install.sh").resolve()
+    """Install the earlier release with the public installer of that release."""
+    script = Path("public-install.sh").resolve()
+    source = from_version or "main"
+    address = f"https://raw.githubusercontent.com/{REPOSITORY}/{source}/install.sh"
+    run("curl", "-fsSL", "-o", str(script), address)
     arguments = ["--version", from_version] if from_version else []
     with open(os.devnull) as empty:
         done = subprocess.run(["bash", str(script), *arguments], stdin=empty, check=False)
@@ -303,7 +316,7 @@ def main() -> None:
     time.sleep(SETTLE_SECONDS)
 
     # The old updater replaces the program. The client is not available yet.
-    hooks.phase = "restart into the update"
+    hooks.phase = FIRST_RESTART
     service_environment("AGENT_GATE_UPDATE_WEB_BASE_URL", server.address)
     service_environment("AGENT_GATE_UPDATE_API_BASE_URL", server.address)
     make_update_due()
