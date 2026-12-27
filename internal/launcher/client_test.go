@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,9 @@ const (
 	blockedCode    = 2
 	largeText      = 200_000
 )
+
+// logTime is the start of a log line. The two programs run at different times.
+var logTime = regexp.MustCompile(`(?m)^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d `)
 
 // recorder answers hook events and keeps each request.
 type recorder struct {
@@ -121,7 +125,7 @@ func (install installation) start(
 	return result{
 		code:   command.ProcessState.ExitCode(),
 		stdout: stdout.String(),
-		stderr: stderr.String(),
+		stderr: logTime.ReplaceAllString(stderr.String(), ""),
 	}
 }
 
