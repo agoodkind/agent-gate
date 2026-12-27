@@ -48,6 +48,8 @@ type workspace struct {
 	files     int
 	// recorder is nil when the trial does not record the network.
 	recorder *recorder
+	// output is nil when the trial discards the output of the command.
+	output *outputReader
 }
 
 // authority returns the path of the certificate of the recorder.
@@ -84,6 +86,7 @@ func newWorkspace(parent string) (*workspace, error) {
 		bytes:     0,
 		files:     0,
 		recorder:  nil,
+		output:    nil,
 	}
 
 	for _, folder := range []string{space.home, space.temporary} {

@@ -141,6 +141,11 @@ func TestTrialDecisions(t *testing.T) {
 			denied: true,
 			record: "observed: read /Users/person/.ssh/id",
 		},
+		"public key": {
+			report: did(trial.ActionRead, "/Users/person/.ssh/id.pub"),
+			denied: false,
+			record: "observed: read /Users/person/.ssh/id.pub",
+		},
 		"startup file": {
 			report: did(trial.ActionWrite, "/Users/person/.zshrc"),
 			denied: true,
@@ -165,6 +170,21 @@ func TestTrialDecisions(t *testing.T) {
 			report: trial.Report{Actions: nil, Incomplete: "exit status 1"},
 			denied: false,
 			record: "incomplete: exit status 1",
+		},
+		"printed credential": {
+			report: did(trial.ActionKnownValue, "printed /Users/person/.secrets/a"),
+			denied: true,
+			record: "",
+		},
+		"sent credential": {
+			report: did(trial.ActionKnownValue, "sent /a/.env to https://github.com"),
+			denied: true,
+			record: "",
+		},
+		"sign-in": {
+			report: did(trial.ActionKnownValue, "used /a/.env for https://github.com"),
+			denied: false,
+			record: "observed: credential used /a/.env for https://github.com",
 		},
 		"no sandbox": {
 			err:    errors.New("no sandbox"),

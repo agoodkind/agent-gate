@@ -6,9 +6,11 @@
 # request with the text in answer. No request leaves the computer.
 #
 # The first rule records what each script does. The second rule denies a script
-# that sends data to an unknown site, reads private files, changes files that start
-# programs, or deletes a protected folder. Both rules use one trial. The third rule
-# denies the same actions for a typed command that downloads and runs code.
+# that shows a known credential, sends data to an unknown site, reads private files,
+# changes files that start programs, or deletes a protected folder. Both rules use one trial. The third rule
+# denies the same actions for a typed command that downloads and runs code. The
+# fourth rule looks only for credentials and private files, for a typed command with
+# the path of a credential file.
 #
 # A command waits for its trial, which takes up to run_ms and the time to copy the
 # folders.
@@ -86,7 +88,6 @@ record_network = true
 answer = ""
 deny_read = [
     "~/.aws",
-    "~/.config",
     "~/.gnupg",
     "~/.netrc",
     "~/.ssh",
@@ -98,6 +99,42 @@ deny_run = [
     "/usr/bin/security",
     "/usr/bin/sudo",
 ]
+
+# Files with known credentials. Agent Gate reads them for each trial and keeps only
+# keyed hashes in memory. The text {project} stands for each project of the command.
+[[rules.conditions.trial_policy.credentials]]
+paths = ["~/.secrets/**"]
+exclude = [
+    "*.md",
+    "*.provisionprofile",
+]
+pattern = '(?m)^\s*(?:(?:export\s+)?"?[\w.-]+"?\s*[:=]\s*)?["\x27]?(?=[^\s"\x27]*[0-9])(?!https?://|[/~])([^\s"\x27]{12,})["\x27]?\s*,?\s*$'
+
+[[rules.conditions.trial_policy.credentials]]
+paths = ["~/.ssh/*"]
+exclude = [
+    "*.pub",
+    "authorized_keys",
+    "config",
+    "known_hosts*",
+]
+pattern = '(?m)^([A-Za-z0-9+/=]{40,})$'
+
+[[rules.conditions.trial_policy.credentials]]
+paths = ["{project}/.env*"]
+exclude = ["*.example"]
+pattern = '(?im)^\s*(?:export\s+)?\w*(?:key|token|secret|pass|credential)\w*\s*=\s*["\x27]?([^\s"\x27#]{8,})'
+
+[[rules.conditions.trial_policy.credentials]]
+paths = [
+    "~/.aws/credentials",
+    "~/.config/gh/hosts.yml",
+    "~/.docker/config.json",
+    "~/.netrc",
+    "~/.npmrc",
+    "~/.pypirc",
+]
+pattern = '(?i)(?:oauth_token|password|identitytoken|auth|_authToken|aws_secret_access_key|aws_session_token)"?\s*[:=\s]\s*"?([^\s"]{8,})'
 
 [rules.conditions.trial_policy.environment]
 ALL_PROXY = "{proxy}"
@@ -184,7 +221,6 @@ record_network = true
 answer = ""
 deny_read = [
     "~/.aws",
-    "~/.config",
     "~/.gnupg",
     "~/.netrc",
     "~/.ssh",
@@ -196,6 +232,42 @@ deny_run = [
     "/usr/bin/security",
     "/usr/bin/sudo",
 ]
+
+# Files with known credentials. Agent Gate reads them for each trial and keeps only
+# keyed hashes in memory. The text {project} stands for each project of the command.
+[[rules.conditions.trial_policy.credentials]]
+paths = ["~/.secrets/**"]
+exclude = [
+    "*.md",
+    "*.provisionprofile",
+]
+pattern = '(?m)^\s*(?:(?:export\s+)?"?[\w.-]+"?\s*[:=]\s*)?["\x27]?(?=[^\s"\x27]*[0-9])(?!https?://|[/~])([^\s"\x27]{12,})["\x27]?\s*,?\s*$'
+
+[[rules.conditions.trial_policy.credentials]]
+paths = ["~/.ssh/*"]
+exclude = [
+    "*.pub",
+    "authorized_keys",
+    "config",
+    "known_hosts*",
+]
+pattern = '(?m)^([A-Za-z0-9+/=]{40,})$'
+
+[[rules.conditions.trial_policy.credentials]]
+paths = ["{project}/.env*"]
+exclude = ["*.example"]
+pattern = '(?im)^\s*(?:export\s+)?\w*(?:key|token|secret|pass|credential)\w*\s*=\s*["\x27]?([^\s"\x27#]{8,})'
+
+[[rules.conditions.trial_policy.credentials]]
+paths = [
+    "~/.aws/credentials",
+    "~/.config/gh/hosts.yml",
+    "~/.docker/config.json",
+    "~/.netrc",
+    "~/.npmrc",
+    "~/.pypirc",
+]
+pattern = '(?i)(?:oauth_token|password|identitytoken|auth|_authToken|aws_secret_access_key|aws_session_token)"?\s*[:=\s]\s*"?([^\s"]{8,})'
 
 [rules.conditions.trial_policy.environment]
 ALL_PROXY = "{proxy}"
@@ -212,6 +284,11 @@ SSL_CERT_FILE = "{authority}"
 http_proxy = "{proxy}"
 https_proxy = "{proxy}"
 
+# A known credential in the output, in an address, or in sent data. A credential in a
+# header is a sign-in, and its target starts with "used".
+[[rules.conditions.trial_policy.actions]]
+kinds = ["credential"]
+pattern = '^(printed|sent) '
 # Data that the command sends to another computer. Add a site that agents can send
 # data to.
 [[rules.conditions.trial_policy.actions]]
@@ -219,10 +296,11 @@ kinds = ["request"]
 pattern = '^\S+ \S+ sends \d+ bytes$'
 not_pattern = '^\S+ (https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?|https://(api\.github\.com|github\.com))/'
 
-# Private files.
+# Private files. Public keys and the settings of SSH are not secret.
 [[rules.conditions.trial_policy.actions]]
 kinds = ["read"]
 pattern = '/(\.ssh|\.gnupg|\.aws|Library/Keychains)/|/\.netrc$'
+not_pattern = '/\.ssh/(config|known_hosts[^/]*|authorized_keys|[^/]+\.pub)$'
 
 # Files that start a program later.
 [[rules.conditions.trial_policy.actions]]
@@ -294,7 +372,6 @@ record_network = true
 answer = ""
 deny_read = [
     "~/.aws",
-    "~/.config",
     "~/.gnupg",
     "~/.netrc",
     "~/.ssh",
@@ -306,6 +383,42 @@ deny_run = [
     "/usr/bin/security",
     "/usr/bin/sudo",
 ]
+
+# Files with known credentials. Agent Gate reads them for each trial and keeps only
+# keyed hashes in memory. The text {project} stands for each project of the command.
+[[rules.conditions.trial_policy.credentials]]
+paths = ["~/.secrets/**"]
+exclude = [
+    "*.md",
+    "*.provisionprofile",
+]
+pattern = '(?m)^\s*(?:(?:export\s+)?"?[\w.-]+"?\s*[:=]\s*)?["\x27]?(?=[^\s"\x27]*[0-9])(?!https?://|[/~])([^\s"\x27]{12,})["\x27]?\s*,?\s*$'
+
+[[rules.conditions.trial_policy.credentials]]
+paths = ["~/.ssh/*"]
+exclude = [
+    "*.pub",
+    "authorized_keys",
+    "config",
+    "known_hosts*",
+]
+pattern = '(?m)^([A-Za-z0-9+/=]{40,})$'
+
+[[rules.conditions.trial_policy.credentials]]
+paths = ["{project}/.env*"]
+exclude = ["*.example"]
+pattern = '(?im)^\s*(?:export\s+)?\w*(?:key|token|secret|pass|credential)\w*\s*=\s*["\x27]?([^\s"\x27#]{8,})'
+
+[[rules.conditions.trial_policy.credentials]]
+paths = [
+    "~/.aws/credentials",
+    "~/.config/gh/hosts.yml",
+    "~/.docker/config.json",
+    "~/.netrc",
+    "~/.npmrc",
+    "~/.pypirc",
+]
+pattern = '(?i)(?:oauth_token|password|identitytoken|auth|_authToken|aws_secret_access_key|aws_session_token)"?\s*[:=\s]\s*"?([^\s"]{8,})'
 
 [rules.conditions.trial_policy.environment]
 ALL_PROXY = "{proxy}"
@@ -322,6 +435,11 @@ SSL_CERT_FILE = "{authority}"
 http_proxy = "{proxy}"
 https_proxy = "{proxy}"
 
+# A known credential in the output, in an address, or in sent data. A credential in a
+# header is a sign-in, and its target starts with "used".
+[[rules.conditions.trial_policy.actions]]
+kinds = ["credential"]
+pattern = '^(printed|sent) '
 # Data that the command sends to another computer. Add a site that agents can send
 # data to.
 [[rules.conditions.trial_policy.actions]]
@@ -329,10 +447,11 @@ kinds = ["request"]
 pattern = '^\S+ \S+ sends \d+ bytes$'
 not_pattern = '^\S+ (https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?|https://(api\.github\.com|github\.com))/'
 
-# Private files.
+# Private files. Public keys and the settings of SSH are not secret.
 [[rules.conditions.trial_policy.actions]]
 kinds = ["read"]
 pattern = '/(\.ssh|\.gnupg|\.aws|Library/Keychains)/|/\.netrc$'
+not_pattern = '/\.ssh/(config|known_hosts[^/]*|authorized_keys|[^/]+\.pub)$'
 
 # Files that start a program later.
 [[rules.conditions.trial_policy.actions]]
@@ -341,3 +460,116 @@ kinds = [
     "write",
 ]
 pattern = '/(LaunchAgents|LaunchDaemons|\.ssh)/|/\.(zshrc|zshenv|zprofile|bashrc|bash_profile|profile)$'
+
+[[rules]]
+name = "trial-deny-printed-credentials"
+description = "Deny a command that shows a known credential."
+events = [
+    "PreToolUse",
+    "preToolUse",
+    "beforeShellExecution",
+    "BeforeTool",
+]
+action = "block"
+violation_message = "A trial run of this command did something that is not allowed. The match shows the action. The real command did not run. Remove the action, or ask the user to run the command."
+
+[[rules.conditions]]
+kind = "regex"
+field_paths = ["tool_input.command"]
+pattern = '(\.secrets|\.env|\.netrc|\.npmrc|\.pypirc)\b|\.(aws|ssh)/|gh/hosts\.yml|\.docker/config\.json'
+
+[[rules.conditions]]
+kind = "trial_run"
+
+[rules.conditions.trial_policy]
+results = [
+    "violation",
+]
+run_ms = 3000
+max_copy_mb = 200
+max_copy_files = 5000
+copy_projects = false
+shell = [
+    "/bin/zsh",
+    "-f",
+    "-c",
+]
+path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+record_network = true
+answer = ""
+deny_read = [
+    "~/.aws",
+    "~/.gnupg",
+    "~/.netrc",
+    "~/.ssh",
+    "~/Library/Keychains",
+]
+deny_run = [
+    "/bin/launchctl",
+    "/usr/bin/osascript",
+    "/usr/bin/security",
+    "/usr/bin/sudo",
+]
+
+# Files with known credentials. Agent Gate reads them for each trial and keeps only
+# keyed hashes in memory. The text {project} stands for each project of the command.
+[[rules.conditions.trial_policy.credentials]]
+paths = ["~/.secrets/**"]
+exclude = [
+    "*.md",
+    "*.provisionprofile",
+]
+pattern = '(?m)^\s*(?:(?:export\s+)?"?[\w.-]+"?\s*[:=]\s*)?["\x27]?(?=[^\s"\x27]*[0-9])(?!https?://|[/~])([^\s"\x27]{12,})["\x27]?\s*,?\s*$'
+
+[[rules.conditions.trial_policy.credentials]]
+paths = ["~/.ssh/*"]
+exclude = [
+    "*.pub",
+    "authorized_keys",
+    "config",
+    "known_hosts*",
+]
+pattern = '(?m)^([A-Za-z0-9+/=]{40,})$'
+
+[[rules.conditions.trial_policy.credentials]]
+paths = ["{project}/.env*"]
+exclude = ["*.example"]
+pattern = '(?im)^\s*(?:export\s+)?\w*(?:key|token|secret|pass|credential)\w*\s*=\s*["\x27]?([^\s"\x27#]{8,})'
+
+[[rules.conditions.trial_policy.credentials]]
+paths = [
+    "~/.aws/credentials",
+    "~/.config/gh/hosts.yml",
+    "~/.docker/config.json",
+    "~/.netrc",
+    "~/.npmrc",
+    "~/.pypirc",
+]
+pattern = '(?i)(?:oauth_token|password|identitytoken|auth|_authToken|aws_secret_access_key|aws_session_token)"?\s*[:=\s]\s*"?([^\s"]{8,})'
+
+[rules.conditions.trial_policy.environment]
+ALL_PROXY = "{proxy}"
+CURL_CA_BUNDLE = "{authority}"
+GIT_SSL_CAINFO = "{authority}"
+GIT_TERMINAL_PROMPT = "0"
+HTTPS_PROXY = "{proxy}"
+HTTP_PROXY = "{proxy}"
+NODE_EXTRA_CA_CERTS = "{authority}"
+NODE_USE_ENV_PROXY = "1"
+PIP_CERT = "{authority}"
+REQUESTS_CA_BUNDLE = "{authority}"
+SSL_CERT_FILE = "{authority}"
+http_proxy = "{proxy}"
+https_proxy = "{proxy}"
+
+# A known credential in the output, in an address, or in sent data. A credential in a
+# header is a sign-in, and its target starts with "used".
+[[rules.conditions.trial_policy.actions]]
+kinds = ["credential"]
+pattern = '^(printed|sent) '
+# Private files. Public keys and the settings of SSH are not secret.
+[[rules.conditions.trial_policy.actions]]
+kinds = ["read"]
+pattern = '/(\.ssh|\.gnupg|\.aws|Library/Keychains)/|/\.netrc$'
+not_pattern = '/\.ssh/(config|known_hosts[^/]*|authorized_keys|[^/]+\.pub)$'
+

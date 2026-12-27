@@ -188,8 +188,15 @@ func trialRequest(fields FieldSet, condition *config.Condition) (trial.Request, 
 	request.Answer = policy.Answer
 	request.Environment = policy.Environment
 
+	projects := namedProjects(fields, request)
 	if policy.CopyProjects {
-		request.Folders = namedProjects(fields, request)
+		request.Folders = projects
+	}
+
+	for _, source := range policy.Credentials {
+		source.Paths = shelldelete.ExpandHome(source.Paths)
+		request.KnownValues = append(request.KnownValues, source)
+		request.Projects = projects
 	}
 
 	return request, true

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"goodkind.io/agent-gate/internal/regex"
 	"goodkind.io/agent-gate/internal/trial"
@@ -42,6 +43,15 @@ var (
 	)
 	errTrialPolicyShell = errors.New("trial_policy.shell must start with an absolute path")
 	errTrialPolicyPath  = errors.New("trial_policy path must be absolute or start with ~/")
+)
+
+var (
+	errTrialCredentialPath = errors.New(
+		"trial_policy.credentials path must be absolute or start with ~/ or {project}/",
+	)
+	errTrialCredentialGroup = errors.New(
+		"trial_policy.credentials pattern must have a group for the value",
+	)
 )
 
 var trialResults = []string{
@@ -113,6 +123,9 @@ type TrialPolicy struct {
 	// Environment sets more variables. The text {proxy} becomes the address of the
 	// recorder, and {authority} becomes the path of its certificate.
 	Environment map[string]string `toml:"environment"`
+	// Credentials selects files with known credentials. A trial compares them with
+	// the output and the web requests of the command.
+	Credentials []trial.CredentialSource `toml:"credentials"`
 	// DenyRead lists files and folders that the command cannot read.
 	DenyRead []string `toml:"deny_read"`
 	// DenyRun lists programs that the command cannot start.
@@ -147,6 +160,32 @@ func compileTrialActions(actions []TrialAction) error {
 			}
 
 			*pattern.result = compiled
+		}
+	}
+
+	return nil
+}
+
+func checkCredentials(sources []trial.CredentialSource) error {
+	invalid := func(path string) bool {
+		return !filepath.IsAbs(path) && !strings.HasPrefix(path, "~/") &&
+			!strings.HasPrefix(path, "{project}/")
+	}
+
+	for _, source := range sources {
+		if len(source.Paths) == 0 || slices.ContainsFunc(source.Paths, invalid) {
+			return errTrialCredentialPath
+		}
+
+		pattern, err := regex.Compile(source.Pattern)
+		if err != nil {
+			slog.Error("compile credential pattern failed", "err", err)
+
+			return fmt.Errorf("trial_policy.credentials pattern: %w", err)
+		}
+
+		if pattern.CaptureCount() == 0 {
+			return errTrialCredentialGroup
 		}
 	}
 
@@ -195,6 +234,10 @@ func checkTrialPolicy(condition *Condition) error {
 	}
 
 	if err := compileTrialActions(policy.Actions); err != nil {
+		return err
+	}
+
+	if err := checkCredentials(policy.Credentials); err != nil {
 		return err
 	}
 

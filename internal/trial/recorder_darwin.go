@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -43,6 +44,8 @@ type recorder struct {
 	authority *x509.Certificate
 	key       *ecdsa.PrivateKey
 	answer    string
+	// known is nil when the trial does not look for credentials.
+	known *credentialIndex
 
 	mu      sync.Mutex
 	actions []Action
@@ -54,6 +57,7 @@ func startRecorder(
 	ctx context.Context,
 	certificatePath string,
 	answer string,
+	known *credentialIndex,
 ) (*recorder, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -103,6 +107,7 @@ func startRecorder(
 		authority: authority,
 		key:       key,
 		answer:    answer,
+		known:     known,
 		mu:        sync.Mutex{},
 		actions:   nil,
 	}
@@ -157,22 +162,29 @@ func (record *recorder) list() []Action {
 	return append([]Action(nil), record.actions...)
 }
 
-func (record *recorder) add(target string) {
+func (record *recorder) add(kind string, target string) {
 	record.mu.Lock()
 	defer record.mu.Unlock()
 
 	if len(record.actions) < maximumActions {
-		record.actions = append(record.actions, Action{Kind: ActionRequest, Target: target})
+		record.actions = append(record.actions, Action{Kind: kind, Target: target})
 	}
 }
 
 // addRequest records the method, the address, and the size of the sent data. It
 // omits the user name, the password, and the query, which can contain secrets.
 func (record *recorder) addRequest(request *http.Request, scheme string, host string) {
-	size, err := io.Copy(io.Discard, io.LimitReader(request.Body, maximumBody))
+	content, err := io.ReadAll(io.LimitReader(request.Body, maximumOutput))
 	if err != nil {
 		slog.Debug("read trial request failed", "err", err)
 	}
+
+	rest, err := io.Copy(io.Discard, io.LimitReader(request.Body, maximumBody))
+	if err != nil {
+		slog.Debug("read trial request failed", "err", err)
+	}
+
+	size := int64(len(content)) + rest
 
 	var address url.URL
 
@@ -185,7 +197,31 @@ func (record *recorder) addRequest(request *http.Request, scheme string, host st
 		target += " sends " + strconv.FormatInt(size, 10) + " bytes"
 	}
 
-	record.add(target)
+	record.add(ActionRequest, target)
+	record.addCredentials(request, content, scheme+"://"+host)
+}
+
+// addCredentials records each known credential in a request. A credential in a
+// header is a sign-in. A credential in the address or in the data is not.
+func (record *recorder) addCredentials(
+	request *http.Request,
+	content []byte,
+	site string,
+) {
+	var headers strings.Builder
+
+	for _, values := range request.Header {
+		headers.WriteString(strings.Join(values, "\n") + "\n")
+	}
+
+	for _, source := range record.known.find([]byte(headers.String())) {
+		record.add(ActionKnownValue, "used "+source+" for "+site)
+	}
+
+	sent := append([]byte(request.URL.RequestURI()+"\n"), content...)
+	for _, source := range record.known.find(sent) {
+		record.add(ActionKnownValue, "sent "+source+" to "+site)
+	}
 }
 
 func (record *recorder) serve(writer http.ResponseWriter, request *http.Request) {
@@ -238,7 +274,7 @@ func (record *recorder) serveSecure(writer http.ResponseWriter, address string) 
 
 	request, err := http.ReadRequest(bufio.NewReader(secure))
 	if err != nil {
-		record.add(http.MethodConnect + " " + address)
+		record.add(ActionRequest, http.MethodConnect+" "+address)
 
 		return
 	}

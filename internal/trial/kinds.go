@@ -16,6 +16,9 @@ const (
 	ActionDelete = "delete"
 	// ActionRead is a denied read of the content of a file in DenyRead.
 	ActionRead = "read"
+	// ActionKnownValue is a known credential in the output or in a web request.
+	// The target has the file of the credential and not its value.
+	ActionKnownValue = "credential"
 )
 
 // ActionKinds lists every kind.
@@ -26,6 +29,7 @@ var ActionKinds = []string{
 	ActionWrite,
 	ActionDelete,
 	ActionRead,
+	ActionKnownValue,
 }
 
 // Action is one thing that the command did or tried to do.

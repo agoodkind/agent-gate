@@ -127,6 +127,7 @@ func TestRun(t *testing.T) {
 			name,
 			func(t *testing.T) {
 				t.Parallel()
+				takeTurn(t)
 				checkRun(t, base, name, test)
 
 				if name == "detached process" {
@@ -294,6 +295,18 @@ func TestCopyStops(t *testing.T) {
 	if link, err := os.Readlink(filepath.Join(target, "link")); err != nil || link != "a" {
 		t.Errorf("copied link = %q, %v", link, err)
 	}
+}
+
+// testTurns lets the tests start only as many trials as can run at once. The time
+// limit of a trial includes the time that it waits.
+var testTurns = make(chan struct{}, maximumRuns)
+
+func takeTurn(t *testing.T) {
+	t.Helper()
+
+	testTurns <- struct{}{}
+
+	t.Cleanup(func() { <-testTurns })
 }
 
 func writeFile(t *testing.T, path string, content string) {
