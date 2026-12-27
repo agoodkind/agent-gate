@@ -206,7 +206,7 @@ func gitConditionMatch(
 		config.ConditionKindProject, config.ConditionKindRegex, config.ConditionKindShellRead,
 		config.ConditionKindShellWrite, config.ConditionKindShellDelete,
 		config.ConditionKindShellScript, config.ConditionKindTrialRun,
-		config.ConditionKindInfer:
+		config.ConditionKindInfer, config.ConditionKindStarlark:
 		return false
 	}
 

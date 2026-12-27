@@ -192,6 +192,11 @@ disable_if_env = ["AGENT_GATE_MAINTENANCE"]
 #   cache, error policy, and optional recent-turn context fields
 # git_default_branch, git_primary_checkout, git_ref_move
 #   typed Git state gates; git_ref_move does not accept field_paths
+# starlark
+#   script or script_file, field_paths, max_steps, max_read_bytes; runs a
+#   sandboxed in-process Starlark script with read_file, file_exists,
+#   home_dir, flag_values, strip_code_blocks, strip_frontmatter,
+#   markdown_headings, markdown_links, regex_match, and regex_find_all builtins
 
 # Example all-match rule:
 #

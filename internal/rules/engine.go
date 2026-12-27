@@ -356,7 +356,7 @@ func isMatchingConditionKind(c *config.Condition) bool {
 	case config.ConditionKindCommand, config.ConditionKindProject, config.ConditionKindExec,
 		config.ConditionKindGitDefaultBranch,
 		config.ConditionKindGitPrimaryCheckout, config.ConditionKindGitRefMove,
-		config.ConditionKindInfer:
+		config.ConditionKindInfer, config.ConditionKindStarlark:
 		// Gate-only kinds. They must pass for the rule to fire but they do
 		// not by themselves emit per-match diagnostics, so they are evaluated
 		// as part of the gate inside [allConditionsMatch] and surfaced via
@@ -555,7 +555,7 @@ func (r *ruleRegexCondition) Execute(
 	case config.ConditionKindCommand, config.ConditionKindProject, config.ConditionKindExec,
 		config.ConditionKindGitDefaultBranch,
 		config.ConditionKindGitPrimaryCheckout, config.ConditionKindGitRefMove,
-		config.ConditionKindInfer:
+		config.ConditionKindInfer, config.ConditionKindStarlark:
 		return matchedRuleOutcome(r.rule, nil), nil
 	default:
 		// Gate-only kinds are handled by allConditionsMatch. Reaching this

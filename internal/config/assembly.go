@@ -32,7 +32,7 @@ func compileCondition(
 	case ConditionKindRegex, ConditionKindCommand, ConditionKindProject, ConditionKindExec,
 		ConditionKindShellRead, ConditionKindShellWrite, ConditionKindShellDelete,
 		ConditionKindShellScript, ConditionKindTrialRun, ConditionKindInfer, ConditionKindDiff,
-		ConditionKindGitDefaultBranch, ConditionKindGitPrimaryCheckout, ConditionKindGitRefMove:
+		ConditionKindGitDefaultBranch, ConditionKindGitPrimaryCheckout, ConditionKindGitRefMove, ConditionKindStarlark:
 	default:
 		log.Error(
 			"compile condition kind failed",
@@ -210,7 +210,7 @@ func compileConditionFields(
 		)
 	}
 
-	if err := compileInferConfig(
+	if err := compileConditionEvaluators(
 		log,
 		ruleName,
 		index,
@@ -253,4 +253,26 @@ func compileConditionFields(
 	}
 
 	return nil
+}
+
+func compileConditionEvaluators(
+	log *slog.Logger,
+	ruleName string,
+	index int,
+	condition *Condition,
+	configDirectory string,
+	cfg *Config,
+) error {
+	if err := compileInferConfig(
+		log,
+		ruleName,
+		index,
+		condition,
+		configDirectory,
+		cfg,
+	); err != nil {
+		return err
+	}
+
+	return compileStarlarkConfig(log, ruleName, index, condition, configDirectory)
 }
