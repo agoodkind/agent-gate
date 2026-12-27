@@ -119,6 +119,7 @@ value, and an empty table selects every file.
 | `status` | Match the result of reading the file. |
 | `languages` | Match the language, such as `shell`, `python`, or `javascript`. |
 | `unknown_commands` | When `true`, match only a file with a command that depends on a runtime value. |
+| `pattern` | Match a regular expression in the content of the file. |
 
 The `git` state compares the content with the last commit of the checkout. A file
 that is staged and not committed is `untracked`. A file without content has the
@@ -145,6 +146,50 @@ not find a program that the shell looks up through `PATH`.
 
 The [script file rules](../examples/rules/script-files.toml) protect folders from
 every script and apply a stricter policy to scripts that are not committed.
+
+## Trial runs
+
+A `trial_run` condition runs a copy of the command in a macOS sandbox, before the
+real command runs, and matches the result. It finds a delete that the text of a
+script does not show, such as a path inside encoded text.
+
+A trial starts only when the command runs a file that the `script_policy` table
+selects, and no other deterministic rule blocks the command. A rule with
+`action = "audit"` also runs its trial before the real command, and does not
+repeat it later. The command waits for the trial to finish.
+
+The trial copies the checkout of the script, or the folder of a script outside a
+checkout. The command can write only in the temporary folder that contains the
+copy. It cannot use the network, contact a system service, or signal a program
+outside the sandbox. It receives only the `HOME`, `TMPDIR`, and `PATH` variables,
+and Agent Gate discards its output. In the copied scripts, the trial changes the
+path of the copied folder and the paths of new files in `/tmp`.
+
+| Setting | Effect |
+|---|---|
+| `results` | Match these results. |
+| `contents_of` | Also match a delete of anything inside these folders, except inside `allow_inside`. |
+| `run_ms` | Stop the command after this time. |
+| `max_copy_mb`, `max_copy_files` | Do not copy a larger folder. |
+| `shell` | Run the command text with this program and these options. |
+| `path` | Set the `PATH` variable. |
+| `deny_read` | Do not let the command read these files and folders. |
+| `deny_run` | Do not let the command start these programs. |
+
+| Result | Meaning |
+|---|---|
+| `violation` | The command tried to delete a path that the `delete_policy` table or `contents_of` selects. |
+| `incomplete` | The command stopped with an error, or a limit ended the trial. |
+| `unavailable` | The sandbox did not pass its test, or the computer does not use macOS. |
+| `clean` | The command finished without a selected delete. |
+
+A `clean` result does not prove that a command is safe. A script can behave
+differently in the real run, and a delete that a service or another computer does
+is not visible. Before the first trial, Agent Gate tests that the sandbox stops
+writes, the network, system services, and signals.
+
+The [trial run rules](../examples/rules/trial-run.toml) record results for scripts
+that are not committed and contain code that Agent Gate cannot read.
 
 ## Read and enumeration descriptions
 

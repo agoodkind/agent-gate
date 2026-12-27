@@ -94,6 +94,8 @@ func conditionGateMatches(
 		return len(shellDeleteMatches(ctx, fields, condition)) > 0
 	case config.ConditionKindShellScript:
 		return len(shellScriptMatches(fields, condition)) > 0
+	case config.ConditionKindTrialRun:
+		return len(trialMatches(ctx, fields, condition)) > 0
 	case config.ConditionKindShellRead:
 		return shellReadConditionGateMatch(fields, condition)
 	case config.ConditionKindGitDefaultBranch, config.ConditionKindGitPrimaryCheckout,

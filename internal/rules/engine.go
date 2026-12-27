@@ -83,9 +83,13 @@ func evaluateAll(
 	getenv func(string) string,
 ) evaluationResult {
 	fields.scripts = newScriptMemo()
+	fields.trials = newTrialMemo()
 
-	conditions := buildRuleRegexConditions(&fields, rulesSlice, system, eventName, getenv)
-	if len(conditions) == 0 {
+	directRules, trialRules := splitTrialRules(rulesSlice)
+	conditions := buildRuleRegexConditions(&fields, directRules, system, eventName, getenv)
+	trialConditions := buildRuleRegexConditions(&fields, trialRules, system, eventName, getenv)
+
+	if len(conditions) == 0 && len(trialConditions) == 0 {
 		return evaluationResult{violations: nil, effects: nil, partialRules: nil}
 	}
 
@@ -98,7 +102,7 @@ func evaluateAll(
 	// instead of issuing a call per rule.
 	evalCtx = withBatchInferenceMemo(
 		evalCtx,
-		runBatchInference(evalCtx, &fields, rulesSlice, system, eventName, getenv),
+		runBatchInference(evalCtx, &fields, directRules, system, eventName, getenv),
 	)
 	orch := &pipeline.Orchestrator{
 		Conditions: conditions,
@@ -108,6 +112,13 @@ func evaluateAll(
 	}
 	results, _ := orch.Run(evalCtx, pipeline.Input{})
 	violations := aggregateResults(results, fields, memo)
+
+	if len(trialConditions) > 0 && !hasBlock(violations) {
+		orch.Conditions = trialConditions
+		results, _ = orch.Run(evalCtx, pipeline.Input{})
+		violations = append(violations, aggregateResults(results, fields, memo)...)
+	}
+
 	filtered, effects := responseEffectsFromMatches(violations, rulesSlice, memo)
 
 	return evaluationResult{
@@ -339,7 +350,8 @@ func isMatchingConditionKind(c *config.Condition) bool {
 		config.ConditionKindShellRead,
 		config.ConditionKindShellWrite,
 		config.ConditionKindShellDelete,
-		config.ConditionKindShellScript:
+		config.ConditionKindShellScript,
+		config.ConditionKindTrialRun:
 		return true
 	case config.ConditionKindCommand, config.ConditionKindProject, config.ConditionKindExec,
 		config.ConditionKindGitDefaultBranch,
@@ -513,6 +525,20 @@ func (r *ruleRegexCondition) Execute(
 			shellScriptMatches(*r.fields, c),
 			matchLimit,
 		)
+		r.budget.Consume(len(violations))
+
+		return matchedRuleOutcome(r.rule, violations), nil
+	case config.ConditionKindTrialRun:
+		violations := scriptViolations(
+			*r.fields,
+			r.rule,
+			trialMatches(ctx, *r.fields, c),
+			matchLimit,
+		)
+		for index := range violations {
+			violations[index].FieldPath = trialField
+		}
+
 		r.budget.Consume(len(violations))
 
 		return matchedRuleOutcome(r.rule, violations), nil

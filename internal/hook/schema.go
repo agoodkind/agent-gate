@@ -862,6 +862,7 @@ func isKnownConditionKind(kind string) bool {
 	case "", config.ConditionKindRegex, config.ConditionKindCommand, config.ConditionKindProject,
 		config.ConditionKindDiff, config.ConditionKindShellRead, config.ConditionKindShellWrite,
 		config.ConditionKindShellDelete, config.ConditionKindShellScript,
+		config.ConditionKindTrialRun,
 		config.ConditionKindExec, config.ConditionKindGitDefaultBranch,
 		config.ConditionKindGitPrimaryCheckout, config.ConditionKindGitRefMove,
 		config.ConditionKindInfer:

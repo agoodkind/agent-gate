@@ -87,13 +87,16 @@ func partitionRules(cfg *config.Config) ([]config.Rule, []config.Rule) {
 // isAuditRule reports whether rule runs in the audit phase (post-event, no
 // blocking) rather than the gate phase. The check reads AuditOnly, which is
 // derived from Action during compileRule.
+//
+// A trial run always uses the gate phase, because the real command can change
+// the files that the trial copies.
 func isAuditRule(rule config.Rule) bool {
-	return rule.AuditOnly
+	return rule.AuditOnly && !ruleHasKind(rule, config.ConditionKindTrialRun)
 }
 
-func ruleHasInference(rule config.Rule) bool {
+func ruleHasKind(rule config.Rule, kind config.ConditionKind) bool {
 	for _, condition := range rule.Conditions {
-		if config.ConditionKind(condition.Kind) == config.ConditionKindInfer {
+		if config.ConditionKind(condition.Kind) == kind {
 			return true
 		}
 	}
@@ -106,7 +109,7 @@ func partitionInferenceRules(ruleSet []config.Rule) ([]config.Rule, []config.Rul
 
 	inferenceRules := make([]config.Rule, 0, len(ruleSet))
 	for _, rule := range ruleSet {
-		if ruleHasInference(rule) {
+		if ruleHasKind(rule, config.ConditionKindInfer) {
 			inferenceRules = append(inferenceRules, rule)
 			continue
 		}

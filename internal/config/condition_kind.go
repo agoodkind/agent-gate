@@ -14,6 +14,7 @@ const (
 	ConditionKindShellWrite         ConditionKind = "shell_write"
 	ConditionKindShellDelete        ConditionKind = "shell_delete"
 	ConditionKindShellScript        ConditionKind = "shell_script"
+	ConditionKindTrialRun           ConditionKind = "trial_run"
 	ConditionKindGitDefaultBranch   ConditionKind = "git_default_branch"
 	ConditionKindGitPrimaryCheckout ConditionKind = "git_primary_checkout"
 	ConditionKindGitRefMove         ConditionKind = "git_ref_move"
