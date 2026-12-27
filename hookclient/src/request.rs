@@ -10,8 +10,11 @@ use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
 use crate::Failure;
+use crate::grpc::messages::{
+    EvaluateHookRequest, HookCollectionIssue, HookEnvironmentEvidence, HookInvocationContext,
+    HookProcessEvidence, ObservedHookValue, ResolveHookEnvironmentRequest,
+};
 use crate::process;
-use crate::protobuf::{Value, next_field, put_message, put_text};
 
 /// The variables that identify an agent, in sorted order.
 const VARIABLES: [&str; 16] = [
@@ -67,24 +70,24 @@ pub fn provider_hint(arguments: &[OsString]) -> Option<&'static str> {
 }
 
 /// One hook event and the facts about the process that started the hook.
-pub struct Event<'a> {
-    input: &'a [u8],
+pub struct Event {
+    input: Vec<u8>,
     hint: &'static str,
-    arguments: Vec<&'a str>,
+    arguments: Vec<String>,
     folder: String,
     variables: Vec<(String, String)>,
-    context: Vec<u8>,
+    context: HookInvocationContext,
 }
 
-impl<'a> Event<'a> {
+impl Event {
     pub fn collect(
-        arguments: &'a [OsString],
+        arguments: &[OsString],
         hint: &'static str,
-        input: &'a [u8],
+        input: &[u8],
     ) -> Result<Self, Failure> {
         let arguments = arguments
             .iter()
-            .map(|argument| argument.to_str().ok_or(Failure::Unusual))
+            .map(|argument| argument.to_str().map(str::to_owned).ok_or(Failure::Unusual))
             .collect::<Result<Vec<_>, _>>()?;
         let folder = working_folder()?;
         let mut variables = Vec::new();
@@ -96,7 +99,7 @@ impl<'a> Event<'a> {
         let context = invocation_context(&arguments, &folder, &variables)?;
 
         Ok(Self {
-            input,
+            input: input.to_vec(),
             hint,
             arguments,
             folder,
@@ -105,52 +108,36 @@ impl<'a> Event<'a> {
         })
     }
 
-    pub fn resolve_request(&self) -> Vec<u8> {
-        let mut output = self.start_request();
-        for (name, value) in &self.variables {
-            put_message(&mut output, 3, &map_entry(name, value));
+    pub fn resolve_request(&self) -> ResolveHookEnvironmentRequest {
+        ResolveHookEnvironmentRequest {
+            raw_json: self.input.clone(),
+            provider_hint: self.hint.to_owned(),
+            env_fingerprint: self.variables.iter().cloned().collect(),
+            argv: self.arguments.clone(),
+            invocation_context: Some(self.context.clone()),
         }
-        for argument in &self.arguments {
-            put_message(&mut output, 4, argument.as_bytes());
-        }
-        put_message(&mut output, 5, &self.context);
-
-        output
     }
 
     /// Adds the variables that the command uses. Only a variable with a full path as
     /// its value leaves this process, because another value can be a secret.
-    pub fn evaluate_request(&self, referenced: &[String]) -> Vec<u8> {
-        let mut variables = self.variables.clone();
+    pub fn evaluate_request(&self, referenced: &[String]) -> EvaluateHookRequest {
+        let mut request = EvaluateHookRequest {
+            raw_json: self.input.clone(),
+            provider_hint: self.hint.to_owned(),
+            cwd: self.folder.clone(),
+            argv: self.arguments.clone(),
+            env_fingerprint: self.variables.iter().cloned().collect(),
+            invocation_context: Some(self.context.clone()),
+        };
         for name in referenced {
-            let Ok(Some(value)) = variable(name) else {
-                continue;
-            };
-            if value.starts_with('/') {
-                variables.retain(|(known, _)| known != name);
-                variables.push((name.clone(), value));
+            if let Ok(Some(value)) = variable(name)
+                && value.starts_with('/')
+            {
+                request.env_fingerprint.insert(name.clone(), value);
             }
         }
 
-        let mut output = self.start_request();
-        put_text(&mut output, 3, self.folder.as_bytes());
-        for argument in &self.arguments {
-            put_message(&mut output, 4, argument.as_bytes());
-        }
-        for (name, value) in &variables {
-            put_message(&mut output, 5, &map_entry(name, value));
-        }
-        put_message(&mut output, 6, &self.context);
-
-        output
-    }
-
-    fn start_request(&self) -> Vec<u8> {
-        let mut output = Vec::with_capacity(self.input.len() + self.context.len() + 1024);
-        put_text(&mut output, 1, self.input);
-        put_text(&mut output, 2, self.hint.as_bytes());
-
-        output
+        request
     }
 }
 
@@ -188,136 +175,88 @@ fn working_folder() -> Result<String, Failure> {
         .map_err(|_| Failure::Unusual)
 }
 
-/// Writes text fields with the numbers 1, 2, 3, and so on.
-fn text_message(values: &[&str]) -> Vec<u8> {
-    let mut output = Vec::with_capacity(128);
-    for (field, value) in (1..).zip(values) {
-        put_text(&mut output, field, value.as_bytes());
+fn observed(value: &str, source: &str, provenance: &str, status: &str) -> ObservedHookValue {
+    ObservedHookValue {
+        value: value.to_owned(),
+        source: source.to_owned(),
+        provenance: provenance.to_owned(),
+        status: status.to_owned(),
     }
-
-    output
 }
 
-fn map_entry(name: &str, value: &str) -> Vec<u8> {
-    text_message(&[name, value])
-}
-
-fn argument_value(value: Option<&&str>, source: &str) -> Vec<u8> {
+fn argument_value(value: Option<&String>, source: &str) -> ObservedHookValue {
     match value {
-        Some(value) if !value.is_empty() => {
-            text_message(&[value, source, FROM_ARGUMENTS, OBSERVED])
-        }
-        _ => text_message(&["", source, FROM_ARGUMENTS, MISSING]),
+        Some(value) if !value.is_empty() => observed(value, source, FROM_ARGUMENTS, OBSERVED),
+        _ => observed("", source, FROM_ARGUMENTS, MISSING),
     }
 }
 
-fn process_value(path: &str, source: &str) -> Vec<u8> {
-    let name = path.rsplit('/').next().unwrap_or(path);
+fn process_value(path: Option<&str>, source: &str) -> HookProcessEvidence {
+    let status = if path.is_some() { OBSERVED } else { UNREADABLE };
+    let path = path.unwrap_or_default();
 
-    text_message(&[name, path, source, FROM_SYSTEM, OBSERVED])
+    HookProcessEvidence {
+        name: path.rsplit('/').next().unwrap_or(path).to_owned(),
+        executable_path: path.to_owned(),
+        source: source.to_owned(),
+        provenance: FROM_SYSTEM.to_owned(),
+        status: status.to_owned(),
+    }
 }
 
 fn invocation_context(
-    arguments: &[&str],
+    arguments: &[String],
     folder: &str,
     variables: &[(String, String)],
-) -> Result<Vec<u8>, Failure> {
+) -> Result<HookInvocationContext, Failure> {
     let program = env::current_exe()?.into_os_string();
     let program = program.into_string().map_err(|_| Failure::Unusual)?;
     let mut ancestors = process::ancestors()?.into_iter();
     let parent = ancestors.next().flatten().ok_or(Failure::Unusual)?;
-
-    let mut output = Vec::with_capacity(2048);
-    put_message(
-        &mut output,
-        1,
-        &argument_value(arguments.get(1), "hook_subcommand"),
-    );
-    for tag in arguments.iter().skip(2) {
-        let value = text_message(&[tag, "hook_tag", FROM_ARGUMENTS, OBSERVED]);
-        put_message(&mut output, 2, &value);
-    }
-    let value = text_message(&[folder, "working_directory", FROM_SYSTEM, OBSERVED]);
-    put_message(&mut output, 3, &value);
-    put_message(&mut output, 4, &process_value(&program, "executable"));
-    put_message(&mut output, 5, &process_value(&parent, "parent_process"));
-    for path in ancestors {
-        let value = match path {
-            Some(path) => process_value(&path, "ancestor_process"),
-            None => text_message(&["", "", "ancestor_process", FROM_SYSTEM, UNREADABLE]),
-        };
-        put_message(&mut output, 6, &value);
-    }
-    for (name, value) in variables {
-        let evidence = text_message(&[
-            name,
-            value,
-            "provider_environment",
-            "environment",
-            "inherited_environment",
-            OBSERVED,
-        ]);
-        put_message(&mut output, 7, &evidence);
-    }
-
     let managed = arguments
         .get(1)
-        .is_some_and(|command| *command == "managed-hook");
+        .is_some_and(|command| command == "managed-hook");
     let registration = match arguments.get(2) {
-        Some(provider) if managed => [*provider, "managed_registration", "hook_tag", OBSERVED],
-        _ => ["", "managed_registration", "hook_tag", MISSING],
+        Some(provider) if managed => {
+            observed(provider, "managed_registration", "hook_tag", OBSERVED)
+        }
+        _ => observed("", "managed_registration", "hook_tag", MISSING),
     };
-    put_message(&mut output, 8, &text_message(&registration));
+    let mut collection_issues = Vec::new();
     if variables.is_empty() {
-        // The full program sends this exact text.
-        let detail = "no classification environment signals observed";
-        put_message(
-            &mut output,
-            9,
-            &text_message(&["environment", MISSING, detail]),
-        );
+        collection_issues.push(HookCollectionIssue {
+            source: "environment".to_owned(),
+            status: MISSING.to_owned(),
+            // The full program sends this exact text.
+            detail: "no classification environment signals observed".to_owned(),
+        });
     }
 
-    Ok(output)
-}
-
-pub fn referenced_names(mut answer: &[u8]) -> Result<Vec<String>, Failure> {
-    let mut names = Vec::new();
-    while let Some((field, value)) = next_field(&mut answer)? {
-        if let (1, Value::Bytes(name)) = (field, value) {
-            names.push(String::from_utf8(name.to_vec()).map_err(|_| Failure::Unusual)?);
-        }
-    }
-
-    Ok(names)
-}
-
-/// What the hook prints, and how it ends.
-pub struct Answer {
-    pub exit_code: i32,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
-}
-
-impl Answer {
-    pub fn parse(mut answer: &[u8]) -> Result<Self, Failure> {
-        let mut result = Self {
-            exit_code: 0,
-            stdout: Vec::new(),
-            stderr: Vec::new(),
-        };
-        while let Some((field, value)) = next_field(&mut answer)? {
-            match (field, value) {
-                (1, Value::Number(code)) => {
-                    result.exit_code = i32::try_from(code).map_err(|_| Failure::Unusual)?;
-                }
-                (2, Value::Bytes(text)) => result.stdout = text.to_vec(),
-                (3, Value::Bytes(text)) => result.stderr = text.to_vec(),
-                (1..=3, _) => return Err(Failure::Unusual),
-                _ => {}
-            }
-        }
-
-        Ok(result)
-    }
+    Ok(HookInvocationContext {
+        hook_subcommand: Some(argument_value(arguments.get(1), "hook_subcommand")),
+        hook_tags: arguments
+            .iter()
+            .skip(2)
+            .map(|tag| observed(tag, "hook_tag", FROM_ARGUMENTS, OBSERVED))
+            .collect(),
+        working_directory: Some(observed(folder, "working_directory", FROM_SYSTEM, OBSERVED)),
+        executable: Some(process_value(Some(&program), "executable")),
+        parent_process: Some(process_value(Some(&parent), "parent_process")),
+        ancestors: ancestors
+            .map(|path| process_value(path.as_deref(), "ancestor_process"))
+            .collect(),
+        environment: variables
+            .iter()
+            .map(|(name, value)| HookEnvironmentEvidence {
+                name: name.clone(),
+                value: value.clone(),
+                category: "provider_environment".to_owned(),
+                source: "environment".to_owned(),
+                provenance: "inherited_environment".to_owned(),
+                status: OBSERVED.to_owned(),
+            })
+            .collect(),
+        managed_registration: Some(registration),
+        collection_issues,
+    })
 }

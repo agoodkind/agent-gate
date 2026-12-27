@@ -14,9 +14,9 @@ check:
 # compare sends the same events through this client and the full program.
 compare:
 	cargo build --release --locked --target-dir target
-	go -C .. build -o hookclient/target/agent-gate-full ./cmd/agent-gate
+	go -C .. build -o hookclient/dist/agent-gate-full ./cmd/agent-gate
 	AGENT_GATE_TEST_CLIENT="$(CURDIR)/target/release/agent-gate-hookclient" \
-	AGENT_GATE_TEST_FULL_PROGRAM="$(CURDIR)/target/agent-gate-full" \
+	AGENT_GATE_TEST_FULL_PROGRAM="$(CURDIR)/dist/agent-gate-full" \
 	go -C .. test -count=1 -run '^TestClient' ./internal/launcher
 
 release-compile:

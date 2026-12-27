@@ -27,6 +27,15 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install Rust
         run: rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt --no-self-update
+      # Cargo compiles only the client again when the dependencies are the same.
+      - name: Cache Rust dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            hookclient/target
+          key: hookclient-${{ runner.os }}-${{ runner.arch }}-1.95.0-${{ hashFiles('hookclient/Cargo.lock', 'hookclient/Cargo.toml') }}
       - name: Check
         env:
           RUSTUP_TOOLCHAIN: 1.95.0

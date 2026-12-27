@@ -7,7 +7,6 @@
 
 mod grpc;
 mod process;
-mod protobuf;
 mod request;
 
 use std::env;
@@ -20,7 +19,6 @@ use std::path::PathBuf;
 use std::process::{Command, exit};
 use std::time::{Duration, Instant};
 
-use grpc::Connection;
 use request::Event;
 
 /// The full program, in the folder of this program.
@@ -77,8 +75,8 @@ fn main() {
     match evaluate(&arguments, hint, &input) {
         Ok(answer) => {
             // The agent can close a stream early. The exit code still applies.
-            let _ = io::stdout().write_all(&answer.stdout);
-            let _ = io::stderr().write_all(&answer.stderr);
+            let _ = io::stdout().write_all(&answer.stdout_data);
+            let _ = io::stderr().write_all(&answer.stderr_data);
             exit(answer.exit_code);
         }
         Err(failure) => {
@@ -92,7 +90,7 @@ fn evaluate(
     arguments: &[OsString],
     hint: &'static str,
     input: &[u8],
-) -> Result<request::Answer, Failure> {
+) -> Result<grpc::messages::EvaluateHookResponse, Failure> {
     if contains(input, RECOVERY_NAME) {
         return Err(Failure::Unusual);
     }
@@ -103,18 +101,27 @@ fn evaluate(
     // The daemon is not replaced while this file has a lock.
     let _lock = deployment_lock(&folder)?;
     let remaining = || remaining_time(started);
-    let mut connection = Connection::open(&folder.join("daemon.sock"), &remaining)?;
+    let work = async {
+        let mut client = grpc::open(folder.join("daemon.sock")).await?;
 
-    // JSON can write a dollar sign as itself or as a Unicode escape. The daemon
-    // then selects the variables that the command uses.
-    let mut names = Vec::new();
-    if input.contains(&b'$') || contains(input, b"\\u") {
-        let answer = connection.call("ResolveHookEnvironment", &event.resolve_request())?;
-        names = request::referenced_names(&answer)?;
-    }
+        // JSON can write a dollar sign as itself or as a Unicode escape. The daemon
+        // then selects the variables that the command uses.
+        let mut names = Vec::new();
+        if input.contains(&b'$') || contains(input, b"\\u") {
+            let answer = client
+                .resolve_hook_environment(event.resolve_request())
+                .await;
+            names = answer
+                .map_err(|_| Failure::Unusual)?
+                .into_inner()
+                .referenced_names;
+        }
 
-    let answer = connection.call("EvaluateHook", &event.evaluate_request(&names))?;
-    request::Answer::parse(&answer)
+        let answer = client.evaluate_hook(event.evaluate_request(&names)).await;
+        Ok(answer.map_err(|_| Failure::Unusual)?.into_inner())
+    };
+
+    grpc::run(work, remaining)
 }
 
 /// Returns the time that the daemon still has. The first second does not need the
