@@ -83,7 +83,7 @@ func evaluateAll(
 	getenv func(string) string,
 ) evaluationResult {
 	fields.scripts = newScriptMemo()
-	fields.trials = newTrialMemo()
+	fields.trials = newTrialMemo(&fields)
 
 	directRules, trialRules := splitTrialRules(rulesSlice)
 	conditions := buildRuleRegexConditions(&fields, directRules, system, eventName, getenv)
@@ -114,6 +114,8 @@ func evaluateAll(
 	violations := aggregateResults(results, fields, memo)
 
 	if len(trialConditions) > 0 && !hasBlock(violations) {
+		fields.trials.plan(evalCtx, fields, applicableRules(trialRules, system, eventName, getenv))
+
 		orch.Conditions = trialConditions
 		results, _ = orch.Run(evalCtx, pipeline.Input{})
 		violations = append(violations, aggregateResults(results, fields, memo)...)
@@ -126,6 +128,24 @@ func evaluateAll(
 		effects:      effects,
 		partialRules: memo.partialRuleNames(),
 	}
+}
+
+func applicableRules(
+	ruleSet []config.Rule,
+	system string,
+	eventName string,
+	getenv func(string) string,
+) []*config.Rule {
+	var applicable []*config.Rule
+
+	for index := range ruleSet {
+		rule := &ruleSet[index]
+		if appliesToEvent(rule, system, eventName) && !envGuardFires(getenv, rule.DisableIfEnv) {
+			applicable = append(applicable, rule)
+		}
+	}
+
+	return applicable
 }
 
 // envGuardFires returns true when getenv reports any of keys as non-empty.

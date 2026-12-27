@@ -255,6 +255,60 @@ func TestTrialRequest(t *testing.T) {
 	}
 }
 
+// TestTrialShared checks that a rule for scripts and a rule for every command use
+// one trial. That trial needs the settings of both rules.
+func TestTrialShared(t *testing.T) {
+	printed, err := os.ReadFile("../../examples/rules/printed-credentials.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	folder := t.TempDir()
+	testutil.WriteGitFile(t, filepath.Join(folder, "get.sh"), "curl a\n")
+
+	fake := &fakeTrial{
+		report:   did(trial.ActionKnownValue, "printed /a/.env"),
+		err:      nil,
+		requests: nil,
+	}
+	ctx := rules.WithTrialRunner(t.Context(), fake.run)
+	values := trialValues(ctx, loadTrialRules(t, "\n"+string(printed)), "bash get.sh", folder)
+
+	if len(fake.requests) != 1 {
+		t.Fatalf("trials = %d, want one for all rules: %+v", len(fake.requests), fake.requests)
+	}
+
+	request := fake.requests[0]
+	if len(request.Folders) != 1 || !request.ReportActions || len(request.KnownValues) == 0 {
+		t.Errorf("the trial does not have the settings of every rule: %+v", request)
+	}
+
+	want := "violation: credential printed /a/.env"
+
+	for _, rule := range []string{denyRule, "trial-deny-printed-credentials "} {
+		if !slices.Contains(values, rule+want) {
+			t.Errorf("matches = %q, want %q", values, rule+want)
+		}
+	}
+}
+
+// TestTrialNeeds checks that a rule for another command does not add its folders.
+func TestTrialNeeds(t *testing.T) {
+	printed, err := os.ReadFile("../../examples/rules/printed-credentials.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	repository := testutil.NewGitRepository(t, "main")
+	fake := new(fakeTrial)
+	ctx := rules.WithTrialRunner(t.Context(), fake.run)
+	trialValues(ctx, loadTrialRules(t, "\n"+string(printed)), "make build", repository.Primary)
+
+	if len(fake.requests) != 1 || len(fake.requests[0].Folders) != 0 {
+		t.Errorf("requests = %+v, want one without a copy", fake.requests)
+	}
+}
+
 // TestTrialSelection checks which commands start a trial.
 func TestTrialSelection(t *testing.T) {
 	folder := t.TempDir()

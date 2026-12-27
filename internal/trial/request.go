@@ -20,9 +20,7 @@ type Request struct {
 	Command string
 	// CWD is the folder where the command starts.
 	CWD string
-	// Source is the folder that the trial must copy. It can be empty.
-	Source string
-	// Folders are other folders to copy when they are within the limits.
+	// Folders are the folders to copy, in order, when they are within the limits.
 	Folders []string
 	// Scripts are files that the command runs. In their copies, the trial changes
 	// the paths of the copied folders and of temporary files.
