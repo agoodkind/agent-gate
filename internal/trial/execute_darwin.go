@@ -20,7 +20,10 @@ import (
 
 const (
 	// maximumRuns is the number of trials that run at the same time.
-	maximumRuns = 2
+	maximumRuns = 4
+	// maximumTime limits a whole trial, with the time to wait and to copy. The hook
+	// waits longer than this for an answer.
+	maximumTime = 7 * time.Second
 	// checkTime limits each command that tests the sandbox.
 	checkTime = 3 * time.Second
 	namePart  = "agent-gate-trial-"
@@ -45,6 +48,9 @@ var (
 //   - A script that returns an error has a reason in Incomplete.
 func Run(ctx context.Context, request Request) (Report, error) {
 	report := Report{Actions: nil, Incomplete: ""}
+
+	ctx, cancel := context.WithTimeout(ctx, maximumTime)
+	defer cancel()
 
 	select {
 	case runSlots <- struct{}{}:
@@ -77,8 +83,19 @@ func Run(ctx context.Context, request Request) (Report, error) {
 	}
 	defer log.stop()
 
+	var known *credentialIndex
+
+	if len(request.KnownValues) > 0 {
+		known = readCredentials(request.KnownValues, request.Projects)
+
+		space.output, err = newOutputReader()
+		if err != nil {
+			return report, err
+		}
+	}
+
 	if request.RecordNetwork {
-		space.recorder, err = startRecorder(ctx, space.authority(), request.Answer)
+		space.recorder, err = startRecorder(ctx, space.authority(), request.Answer, known)
 		if err != nil {
 			return report, err
 		}
@@ -95,6 +112,12 @@ func Run(ctx context.Context, request Request) (Report, error) {
 		request.RunTime,
 		arguments,
 	)
+
+	var printed []string
+	if space.output != nil {
+		printed = known.find(space.output.finish())
+	}
+
 	if err != nil {
 		return report, err
 	}
@@ -108,6 +131,13 @@ func Run(ctx context.Context, request Request) (Report, error) {
 		actions = append(space.recorder.list(), actions...)
 	}
 
+	for _, source := range printed {
+		actions = append(
+			actions,
+			Action{Kind: ActionKnownValue, Target: "printed " + source},
+		)
+	}
+
 	report.Actions = uniqueActions(append(actions, space.missing()...))
 
 	if !complete && report.Incomplete == "" {
@@ -118,7 +148,7 @@ func Run(ctx context.Context, request Request) (Report, error) {
 }
 
 // run returns the reason why the command did not finish, or an empty string. It
-// discards the output, which can contain private data.
+// never logs the output, which can contain private data.
 func (space *workspace) run(
 	ctx context.Context,
 	request Request,
@@ -163,6 +193,11 @@ func (space *workspace) run(
 		command.Env = append(command.Env, name+"="+values.Replace(value))
 	}
 
+	if space.output != nil {
+		command.Stdout = space.output.write
+		command.Stderr = space.output.write
+	}
+
 	command.SysProcAttr = new(syscall.SysProcAttr)
 	command.SysProcAttr.Setpgid = true
 
@@ -205,7 +240,7 @@ func (space *workspace) run(
 		case <-timeout.C:
 			return "the command did not finish in " + limit.String(), nil
 		case <-ctx.Done():
-			return "the hook ended before the command finished", nil
+			return "the trial did not finish in time", nil
 		}
 	}
 }

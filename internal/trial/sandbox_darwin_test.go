@@ -127,6 +127,7 @@ func TestRun(t *testing.T) {
 			name,
 			func(t *testing.T) {
 				t.Parallel()
+				takeTurn(t)
 				checkRun(t, base, name, test)
 
 				if name == "detached process" {
@@ -252,6 +253,60 @@ func TestLoadLimits(t *testing.T) {
 	if err != nil || len(space.copies) != 0 {
 		t.Errorf("another folder over the limit: copies = %v, error = %v", space.copies, err)
 	}
+}
+
+// TestCopyStops checks that a copy between volumes stops with the trial.
+func TestCopyStops(t *testing.T) {
+	t.Parallel()
+
+	source := t.TempDir()
+	writeFile(t, filepath.Join(source, "a"), "a")
+	writeFile(t, filepath.Join(source, "b"), "b")
+
+	if err := os.Symlink("a", filepath.Join(source, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	stopped := errors.New("no time left")
+	opened := 0
+	files := limitedFiles{
+		files: os.DirFS(source),
+		check: func() error {
+			opened++
+			if opened > 2 {
+				return stopped
+			}
+
+			return nil
+		},
+	}
+
+	if err := os.CopyFS(filepath.Join(t.TempDir(), "copy"), files); !errors.Is(err, stopped) {
+		t.Errorf("copy error = %v, want %v", err, stopped)
+	}
+
+	files.check = func() error { return nil }
+	target := filepath.Join(t.TempDir(), "copy")
+
+	if err := os.CopyFS(target, files); err != nil {
+		t.Fatal(err)
+	}
+
+	if link, err := os.Readlink(filepath.Join(target, "link")); err != nil || link != "a" {
+		t.Errorf("copied link = %q, %v", link, err)
+	}
+}
+
+// testTurns lets the tests start only as many trials as can run at once. The time
+// limit of a trial includes the time that it waits.
+var testTurns = make(chan struct{}, maximumRuns)
+
+func takeTurn(t *testing.T) {
+	t.Helper()
+
+	testTurns <- struct{}{}
+
+	t.Cleanup(func() { <-testTurns })
 }
 
 func writeFile(t *testing.T, path string, content string) {

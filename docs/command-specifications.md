@@ -163,7 +163,8 @@ The trial copies the checkout of the script, or the folder of a script outside a
 checkout. The command can write only in the temporary folder that contains the copies.
 It cannot contact another computer or a system service, or signal a program outside the
 sandbox. It receives only the `HOME`, `TMPDIR`, and `PATH` variables and the variables
-in `environment`, and Agent Gate discards its output. In the copied scripts, the trial
+in `environment`. Agent Gate checks its output for credentials and does not save
+the output. In the copied scripts, the trial
 changes the paths of the copied folders and of new files in `/tmp`.
 
 | Action | Example target |
@@ -174,6 +175,7 @@ changes the paths of the copied folders and of new files in `/tmp`.
 | `write` | `/Users/person/.zshrc`, for a denied change outside the copies. |
 | `delete` | `/Volumes/Disk`, for a denied delete or a deleted entry of a copy. |
 | `read` | `/Users/person/.ssh/id`, for a denied read of the content of a file in `deny_read`. |
+| `credential` | `printed /Users/person/.secrets/token`, for a known credential in the output. The words `sent` and `used` mean the data and the header of a web request. |
 
 A request omits the user name, the password, and the text after `?`, because they can
 contain secrets.
@@ -191,6 +193,7 @@ contain secrets.
 | `record_network` | Answer web requests on this computer and record them. |
 | `answer` | Set the text of every response. |
 | `environment` | Set more variables. `{proxy}` is the address of the recorder, and `{authority}` is the path of its certificate. |
+| `credentials` | Select files with known credentials, with `paths`, `exclude`, and `pattern`. The first group of the pattern is the value. |
 | `deny_read` | Do not let the command read these files and folders. |
 | `deny_run` | Do not let the command start these programs. |
 
@@ -201,6 +204,12 @@ contain secrets.
 | `unavailable` | The sandbox did not pass its test, or the computer does not use macOS. |
 | `clean` | The command finished without a selected action. |
 | `observed` | List every action, together with one of the other results. |
+
+With `credentials`, Agent Gate reads the selected files for each trial. It keeps
+keyed hashes in memory, and does not save or show a value. It finds a value of at
+least eight characters as plain text and as base64, hexadecimal, or URL text. It
+does not find a part of a value, another encoding, or a credential that only a
+keychain contains.
 
 A `clean` result does not prove that a command is safe. The recorder does not download
 the real file, and a script can behave differently in the real run. Before the first

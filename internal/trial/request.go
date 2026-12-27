@@ -42,9 +42,25 @@ type Request struct {
 	// address of the recorder, and {authority} becomes the path of its certificate.
 	Environment map[string]string
 
+	// KnownValues selects files with known credentials. Projects are the folders
+	// that the text {project} in a path stands for.
+	KnownValues []CredentialSource
+	Projects    []string
+
 	RunTime  time.Duration
 	MaxBytes int64
 	MaxFiles int
+}
+
+// CredentialSource selects credentials in files.
+type CredentialSource struct {
+	// Paths are absolute, start with ~/, or start with {project}/. A path can have
+	// a glob, and /** at the end selects every file below a folder.
+	Paths []string `toml:"paths"`
+	// Exclude lists globs for file names to skip.
+	Exclude []string `toml:"exclude"`
+	// Pattern finds each credential in a file. The first group is its value.
+	Pattern string `toml:"pattern"`
 }
 
 // Report is the result of one trial run.

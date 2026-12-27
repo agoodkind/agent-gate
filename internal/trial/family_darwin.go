@@ -15,6 +15,8 @@ import (
 const (
 	pollInterval = 10 * time.Millisecond
 	lsofProgram  = "/usr/sbin/lsof"
+	// cleanupTime limits the search for processes after a trial.
+	cleanupTime = 2 * time.Second
 	// maximumSearches limits the search for processes that start other ones.
 	maximumSearches = 20
 )
@@ -113,6 +115,10 @@ func (group *family) update(first int) {
 // every file in the folder can continue until it ends, and it keeps the
 // limits of the sandbox.
 func (group *family) kill(ctx context.Context, first int, folder string) {
+	// lsof can wait for a slow disk or a network folder.
+	ctx, cancel := context.WithTimeout(ctx, cleanupTime)
+	defer cancel()
+
 	checked := map[processKey]bool{}
 
 	for range maximumSearches {
