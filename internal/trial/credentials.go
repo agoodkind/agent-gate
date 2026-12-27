@@ -1,15 +1,13 @@
 package trial
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
-	"fmt"
 	"hash/maphash"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net/url"
@@ -17,7 +15,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"goodkind.io/agent-gate/internal/regex"
 )
@@ -31,16 +28,16 @@ const (
 	// value is not a credential, because it can match ordinary text.
 	startLength = 8
 	keyLength   = 32
+	// slotCount is the size of the table in credentialIndex, and slotShift keeps
+	// that many values.
+	slotCount = 1 << 18
+	slotShift = 64 - 18
+	slotBits  = 64
 	// base64Group is the number of bytes that one group of base64 text encodes.
 	base64Group = 3
 	// maximumCredentialFiles and maximumCredentialBytes limit the files to read.
 	maximumCredentialFiles = 1000
 	maximumCredentialBytes = 256 << 10
-	// maximumOutput is the size of the output or upload that a trial checks.
-	maximumOutput = 4 << 20
-	// outputWait is the time to read the rest of the output after the command
-	// ends.
-	outputWait = 300 * time.Millisecond
 )
 
 // fingerprint identifies one form of a credential without its text.
@@ -56,15 +53,22 @@ type credentialIndex struct {
 	seed   maphash.Seed
 	key    []byte
 	starts map[uint64][]fingerprint
+	// possible has one bit for each value of slot. It rejects most positions
+	// before the slower lookup in starts.
+	possible [slotCount / slotBits]uint64
+	mix      uint64
 }
 
 // readCredentials reads the selected files. It skips a file that it cannot
 // read.
 func readCredentials(sources []CredentialSource, projects []string) *credentialIndex {
 	index := &credentialIndex{
-		seed:   maphash.MakeSeed(),
-		key:    make([]byte, keyLength),
-		starts: map[uint64][]fingerprint{},
+		seed:     maphash.MakeSeed(),
+		key:      make([]byte, keyLength),
+		starts:   map[uint64][]fingerprint{},
+		possible: [slotCount / slotBits]uint64{},
+		// The multiplier must be odd to use every bit of the text.
+		mix: maphash.Comparable(maphash.MakeSeed(), 0) | 1,
 	}
 	_, _ = rand.Read(index.key)
 
@@ -199,12 +203,19 @@ func (index *credentialIndex) add(value []byte, source string) {
 		}
 
 		start := index.start(form)
+		slot := index.slot(form)
+		index.possible[slot/slotBits] |= uint64(1) << (slot % slotBits)
 		entry := fingerprint{length: len(form), digest: index.digest(form), source: source}
 
 		if !slices.Contains(index.starts[start], entry) {
 			index.starts[start] = append(index.starts[start], entry)
 		}
 	}
+}
+
+// slot returns a table position for the first bytes of a text.
+func (index *credentialIndex) slot(text []byte) uint64 {
+	return binary.LittleEndian.Uint64(text) * index.mix >> slotShift
 }
 
 func (index *credentialIndex) start(text []byte) uint64 {
@@ -227,6 +238,11 @@ func (index *credentialIndex) find(text []byte) []string {
 	var sources []string
 
 	for position := 0; position+startLength <= len(text); position++ {
+		slot := index.slot(text[position:])
+		if index.possible[slot/slotBits]&(uint64(1)<<(slot%slotBits)) == 0 {
+			continue
+		}
+
 		for _, entry := range index.starts[index.start(text[position:])] {
 			end := position + entry.length
 			if end <= len(text) && !slices.Contains(sources, entry.source) &&
@@ -239,47 +255,34 @@ func (index *credentialIndex) find(text []byte) []string {
 	return sources
 }
 
-// finish returns the kept output. The command and its processes already ended.
-func (output *outputReader) finish() []byte {
-	_ = output.write.Close()
-	_ = output.read.SetReadDeadline(time.Now().Add(outputWait))
-
-	return <-output.done
+// KnownValues finds known credentials in text without a trial.
+type KnownValues struct {
+	index *credentialIndex
 }
 
-// outputReader reads the output of a command and keeps the first part.
-type outputReader struct {
-	read  *os.File
-	write *os.File
-	done  chan []byte
+// ReadKnownValues reads the files that the sources select. It keeps only keyed
+// hashes in memory.
+//
+// The projects are the folders that the text {project} in a path stands for.
+//
+// Example source:
+//
+//	CredentialSource{
+//		Paths:   []string{"{project}/.env"},
+//		Exclude: nil,
+//		Pattern: "TOKEN=(\\S+)",
+//	}
+func ReadKnownValues(sources []CredentialSource, projects []string) KnownValues {
+	return KnownValues{index: readCredentials(sources, projects)}
 }
 
-func newOutputReader() (*outputReader, error) {
-	read, write, err := os.Pipe()
-	if err != nil {
-		slog.Error("open trial output failed", "err", err)
-
-		return nil, fmt.Errorf("open trial output: %w", err)
-	}
-
-	output := &outputReader{read: read, write: write, done: make(chan []byte, 1)}
-
-	go func() {
-		defer func() {
-			if cause := recover(); cause != nil {
-				slog.Error("read trial output panicked", "err", cause)
-			}
-		}()
-
-		var content bytes.Buffer
-
-		_, _ = io.Copy(&content, io.LimitReader(read, maximumOutput))
-		output.done <- content.Bytes()
-
-		// The command must not wait for a full pipe.
-		_, _ = io.Copy(io.Discard, read)
-		_ = read.Close()
-	}()
-
-	return output, nil
+// Contains reports whether the text has a known credential, as plain text or in
+// one of the encodings that a trial finds.
+//
+// It does not return the credential or its file.
+//
+//   - The output of a command that prints a known token returns true.
+//   - "ordinary text" and an empty text return false.
+func (known KnownValues) Contains(text []byte) bool {
+	return len(known.index.find(text)) > 0
 }

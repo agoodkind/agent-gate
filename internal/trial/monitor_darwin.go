@@ -68,7 +68,9 @@ func startMonitor(ctx context.Context, name string, folder string) (*monitor, er
 		"--level",
 		"debug",
 		"--predicate",
-		`eventMessage CONTAINS "`+name+`"`,
+		// The kernel has process ID 0 and writes the sandbox reports. The comparison
+		// of numbers rejects the messages of other programs at a low cost.
+		`processID == 0 AND eventMessage CONTAINS "`+name+`"`,
 	)
 
 	output, err := process.StdoutPipe()
@@ -117,9 +119,9 @@ func startMonitor(ctx context.Context, name string, folder string) (*monitor, er
 	return nil, errMonitorSilent
 }
 
-// label returns the text that identifies the reports of the command.
-func (log *monitor) label() string {
-	return log.name + "-run"
+// runLabel returns the text that identifies the reports of the command.
+func runLabel(name string) string {
+	return name + "-run"
 }
 
 func (log *monitor) read(output io.Reader) {
@@ -153,7 +155,7 @@ func (log *monitor) add(event logEvent) {
 		report := reportPattern.FindStringSubmatch(event.Message[:index])
 
 		switch {
-		case label != log.label():
+		case label != runLabel(log.name):
 			log.markers[label] = true
 		case report != nil && len(log.actions) < maximumActions:
 			if action, found := reportedAction(report[1], report[2]); found {

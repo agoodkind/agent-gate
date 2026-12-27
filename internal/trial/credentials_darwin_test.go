@@ -76,6 +76,7 @@ func TestCredentials(t *testing.T) {
 				request.Shell = []string{"/bin/bash", "-c"}
 				request.Path = "/usr/bin:/bin"
 				request.RecordNetwork = true
+				request.ReportActions = false
 				request.Environment = map[string]string{
 					"https_proxy":    "{proxy}",
 					"CURL_CA_BUNDLE": "{authority}",

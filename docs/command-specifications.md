@@ -32,6 +32,7 @@ Argument fields:
 | `end_of_options` | Interpret `--` as the end of option parsing. |
 | `stop_at_first_positional` | Stop option parsing at the first positional argument. |
 | `skip_positionals` | Exclude leading positional arguments from selected operands. |
+| `first_positional_pattern` | Regular expression that the first positional argument must match. The comparison runs before `skip_positionals`. |
 | `program_options` | Declared options that satisfy one excluded program position. |
 | `require_options` | Declared options that must occur for selection. |
 | `require_option_values` | Option and literal-value predicates required for selection. |
@@ -196,6 +197,7 @@ contain secrets.
 | `credentials` | Select files with known credentials, with `paths`, `exclude`, and `pattern`. The first group of the pattern is the value. |
 | `deny_read` | Do not let the command read these files and folders. |
 | `deny_run` | Do not let the command start these programs. |
+| `skip` | List commands that a faster check can clear without a trial. |
 
 | Result | Meaning |
 |---|---|
@@ -215,6 +217,50 @@ A `clean` result does not prove that a command is safe. The recorder does not do
 the real file, and a script can behave differently in the real run. Before the first
 trial, Agent Gate tests that the sandbox stops writes, the network, system services, and
 signals.
+
+### CPU time
+
+A trial reads the macOS system log to find denied writes, deletes, reads, connections,
+and programs. It does not read the log when the rule selects only `credential` and
+`request` actions, without a `delete_policy` table or the result `observed`. Such a
+trial uses much less CPU time. Without the log, a read that `deny_read` stops has no
+report.
+
+### Commands without a trial
+
+The `skip` table lists forms of commands. For a listed form, Agent Gate compares the
+command and what its output can show with the known credentials. The command does not
+have a trial when the check finds none. Every other command has a trial, including
+joined commands, variables, redirections, unquoted globs, and any option that the form
+does not list.
+
+| Setting | Effect |
+|---|---|
+| `max_ms` | Start a trial when the check takes longer. |
+| `max_file_mb` | Start a trial when a file is larger. |
+
+Each entry in `commands` has these settings:
+
+| Setting | Effect |
+|---|---|
+| `argv0` | Program names, exactly as the command has them. |
+| `arguments` | The options and subcommands of the form. |
+| `shows` | `text` for words of the command, numbers, and object names. `names` adds names of files. `contents` adds the contents of the files. |
+| `operands` | `any`, `none`, or `required`. |
+| `default_cwd` | Check the working folder when the command has no operands. A recursive check always does this. |
+| `recursive`, `recursive_options` | Check everything below a folder, always or with one of these options. |
+| `skips_hidden` | Do not check hidden entries below a folder, because the command ignores them. |
+| `tracked` | Check the names of the files that Git tracks, instead of the operands. |
+| `untracked` | Also check the names of other files in the checkout, except in folders that its ignore files exclude. |
+| `refs` | Check the names of branches, tags, and worktrees. |
+
+A command with the operand `-` always has a trial, because it reads the standard input.
+
+Agent Gate does not check the output of a listed command. An entry with `shows = "text"`
+must not list a command that can print other data.
+
+The [printed credential rule](../examples/rules/printed-credentials.toml) lists common
+Git, GitHub, and file commands.
 
 The [trial run rules](../examples/rules/trial-run.toml) record what a script does, and
 deny uploads to unknown sites, reads of private files, and changes of startup files.

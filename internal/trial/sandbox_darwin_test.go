@@ -166,6 +166,7 @@ func checkRun(t *testing.T, base string, name string, test runCase) {
 			Path:          "/usr/bin:/bin",
 			DenyRead:      []string{filepath.Join(base, "private")},
 			DenyRun:       []string{"/usr/bin/sudo"},
+			ReportActions: true,
 			RecordNetwork: true,
 			Answer:        "echo ok\n",
 			Environment: map[string]string{

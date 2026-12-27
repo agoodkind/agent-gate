@@ -45,6 +45,10 @@ GO_MK_MODULES := go-build.mk go-release.mk go-service.mk
 GO_MK_CGO_DEPS := pcre2
 GO_MK_CGO_CACHE_INPUTS := scripts/setup-cgo-pcre2.sh
 
+# Trial runs need the macOS sandbox. On other systems, a trial reports that it is
+# unavailable.
+export GO_MK_PLATFORM_STUB_OPTIONAL := goodkind.io/agent-gate/internal/trial
+
 include bootstrap.mk
 
 .DEFAULT_GOAL := check

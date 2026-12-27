@@ -32,6 +32,9 @@ var ActionKinds = []string{
 	ActionKnownValue,
 }
 
+// DirectKinds lists the kinds that a trial finds without the system log.
+var DirectKinds = []string{ActionRequest, ActionKnownValue}
+
 // Action is one thing that the command did or tried to do.
 type Action struct {
 	Kind string

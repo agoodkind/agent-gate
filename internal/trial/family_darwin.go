@@ -1,12 +1,7 @@
 package trial
 
 import (
-	"context"
-	"log/slog"
 	"os"
-	"os/exec"
-	"strconv"
-	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -14,7 +9,6 @@ import (
 
 const (
 	pollInterval = 10 * time.Millisecond
-	lsofProgram  = "/usr/sbin/lsof"
 	// cleanupTime limits the search for processes after a trial.
 	cleanupTime = 2 * time.Second
 	// maximumSearches limits the search for processes that start other ones.
@@ -114,18 +108,13 @@ func (group *family) update(first int) {
 // it does not find a process that it did not check. A process that closes
 // every file in the folder can continue until it ends, and it keeps the
 // limits of the sandbox.
-func (group *family) kill(ctx context.Context, first int, folder string) {
-	// lsof can wait for a slow disk or a network folder.
-	ctx, cancel := context.WithTimeout(ctx, cleanupTime)
-	defer cancel()
-
+func (group *family) kill(first int, folder string) {
+	deadline := time.Now().Add(cleanupTime)
 	checked := map[processKey]bool{}
 
 	for range maximumSearches {
 		group.update(first)
 		_ = unix.Kill(-first, unix.SIGKILL)
-
-		var others []processEntry
 
 		found := false
 
@@ -139,58 +128,15 @@ func (group *family) kill(ctx context.Context, first int, folder string) {
 			case entry.user == os.Getuid():
 				found = true
 				checked[entry.key] = true
-				others = append(others, entry)
+
+				if usesFolder(entry.key.id, folder) {
+					_ = unix.Kill(entry.key.id, unix.SIGKILL)
+				}
 			}
 		}
 
-		for _, id := range usingFolder(ctx, others, folder) {
-			_ = unix.Kill(id, unix.SIGKILL)
-		}
-
-		if !found {
+		if !found || time.Now().After(deadline) {
 			return
 		}
 	}
-}
-
-// usingFolder returns the processes with an open file or a working folder
-// inside a folder.
-func usingFolder(ctx context.Context, entries []processEntry, folder string) []int {
-	if len(entries) == 0 {
-		return nil
-	}
-
-	ids := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		ids = append(ids, strconv.Itoa(entry.key.id))
-	}
-
-	// #nosec G204 -- the program is constant, and the arguments are process IDs.
-	output, err := exec.CommandContext(
-		ctx,
-		lsofProgram,
-		"-nP",
-		"-p",
-		strings.Join(ids, ","),
-		"-Fpn",
-	).Output()
-	if err != nil {
-		// lsof returns an error when one of the processes ended.
-		slog.DebugContext(ctx, "list open files", "err", err)
-	}
-
-	var found []int
-
-	current := 0
-
-	for line := range strings.SplitSeq(string(output), "\n") {
-		if id, isProcess := strings.CutPrefix(line, "p"); isProcess {
-			current, _ = strconv.Atoi(id)
-		} else if strings.HasPrefix(line, "n"+folder) && current > 0 {
-			found = append(found, current)
-			current = 0
-		}
-	}
-
-	return found
 }

@@ -167,7 +167,7 @@ func conditionConsumesCmdWriteTargets(condition *Condition) bool {
 func (spec ShellWriteSpec) ArgumentDescription() ArgumentSpec {
 	var arguments ArgumentSpec
 	arguments.EndOfOptions = spec.EndOfOptions
-	arguments.UnknownOptions = "skip"
+	arguments.UnknownOptions = skipUnknownOptions
 	if spec.Arguments != nil {
 		arguments = *spec.Arguments
 		arguments.Options = slices.Clone(spec.Arguments.Options)
@@ -179,7 +179,7 @@ func (spec ShellWriteSpec) ArgumentDescription() ArgumentSpec {
 			arguments.Options,
 			ArgumentOptionSpec{
 				Names:                []string{flag},
-				Value:                "required",
+				Value:                argumentRequired,
 				Forms:                []string{"separate", "equals"},
 				CWD:                  false,
 				AttachedValuePattern: "",
@@ -192,7 +192,7 @@ func (spec ShellWriteSpec) ArgumentDescription() ArgumentSpec {
 			arguments.Options,
 			ArgumentOptionSpec{
 				Names:                []string{flag},
-				Value:                "required",
+				Value:                argumentRequired,
 				Forms:                []string{"separate", "equals"},
 				CWD:                  true,
 				AttachedValuePattern: "",
