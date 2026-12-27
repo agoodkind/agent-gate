@@ -2,6 +2,7 @@ package hook
 
 import (
 	_ "embed" // The list of variables is a file that the Rust client also reads.
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ const (
 	fromArguments = "literal_argv"
 	fromSystem    = "operating_system"
 	hookTagSource = "hook_tag"
+	managedHook   = "managed-hook"
 
 	environmentSource = "environment"
 
@@ -54,7 +56,7 @@ func RouteArguments(argv []string) (System, string, bool) {
 		return SystemUnknown, "", false
 	}
 
-	if argv[commandIndex] == "managed-hook" {
+	if argv[commandIndex] == managedHook {
 		if len(argv) <= providerIndex || SystemFromString(argv[providerIndex]) == SystemUnknown {
 			return SystemUnknown, "", false
 		}
@@ -73,6 +75,45 @@ func RouteArguments(argv []string) (System, string, bool) {
 	default:
 		return SystemUnknown, "", false
 	}
+}
+
+// RouteError returns the message for words that do not start a hook.
+//
+// The command line of the full program prints the same text.
+//
+// Example words and message:
+//
+//	["managed-hook", "other"]
+//	agent-gate: managed-hook requires a supported provider tag
+func RouteError(words []string) string {
+	if len(words) > 0 && words[0] != managedHook {
+		return fmt.Sprintf("agent-gate: unknown command %q", words[0])
+	}
+
+	return "agent-gate: managed-hook requires a supported provider tag"
+}
+
+// Commands returns each hook command with its agent.
+//
+// RouteArguments accepts the words of each command.
+//
+// Example:
+//
+//	{"managed-hook claude": "claude", "codex-hook": "codex"}
+func Commands() map[string]System {
+	commands := make(map[string]System)
+
+	for system := range providerHooks {
+		name := system.String()
+		for _, command := range []string{name + "-hook", managedHook + " " + name} {
+			argv := append([]string{""}, strings.Fields(command)...)
+			if _, _, found := RouteArguments(argv); found {
+				commands[command] = system
+			}
+		}
+	}
+
+	return commands
 }
 
 // CollectInvocationContext records each fact with its source.

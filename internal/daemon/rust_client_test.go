@@ -16,9 +16,13 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 
 	"goodkind.io/agent-gate/api/daemonpb"
+	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/launcher"
+	"goodkind.io/agent-gate/internal/recovery"
 )
 
 const (
@@ -39,6 +43,8 @@ type clientRecorder struct {
 	requests []proto.Message
 	// silent makes each evaluation wait until the client stops the call.
 	silent bool
+	// old answers as a release without the call of the Rust client.
+	old bool
 }
 
 func (server *clientRecorder) keep(request proto.Message) {
@@ -88,30 +94,17 @@ func (server *clientRecorder) EvaluateHook(
 	}, nil
 }
 
-func (server *clientRecorder) ResolveHookProcess(
+func (server *clientRecorder) HookProcess(
 	ctx context.Context,
 	request *daemonpb.HookProcessRequest,
-) (*daemonpb.ResolveHookEnvironmentResponse, error) {
-	complete, err := completeHookRequest(ctx, request)
-	if err != nil {
-		return nil, err
+) (*daemonpb.HookInstruction, error) {
+	if server.old {
+		return server.UnimplementedAgentGateDServer.HookProcess(ctx, request)
 	}
 
-	server.keep(complete)
+	server.keep(request)
 
-	return server.ResolveHookEnvironment(ctx, nil)
-}
-
-func (server *clientRecorder) EvaluateHookProcess(
-	ctx context.Context,
-	request *daemonpb.HookProcessRequest,
-) (*daemonpb.EvaluateHookResponse, error) {
-	complete, err := completeHookRequest(ctx, request)
-	if err != nil {
-		return nil, err
-	}
-
-	return server.EvaluateHook(ctx, complete)
+	return instructHook(ctx, server, request)
 }
 
 type clientResult struct {
@@ -219,7 +212,12 @@ func installPrograms(t *testing.T) clientInstallation {
 		}
 	}
 
-	copyClientFile(t, client, install.path("agent-gate"))
+	copyClientFile(t, client, install.path(launcher.ClientBinary))
+
+	if err := os.Symlink(launcher.ClientBinary, install.path("agent-gate")); err != nil {
+		t.Fatal(err)
+	}
+
 	copyClientFile(t, full, install.path("agent-gate-full"))
 
 	return install
@@ -273,7 +271,7 @@ func TestClientSendsRequestOfFullProgram(t *testing.T) {
 	install := installPrograms(t)
 	recorded := serveClient(t, install)
 
-	const event = `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`
+	const event = clientEvent
 
 	list, err := os.ReadFile("../hook/classification-variables.txt")
 	if err != nil {
@@ -338,67 +336,160 @@ func TestClientSendsRequestOfFullProgram(t *testing.T) {
 	}
 }
 
-// TestClientStartsFullProgram checks the cases that the client does not handle.
-func TestClientStartsFullProgram(t *testing.T) {
+const (
+	clientEvent = `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`
+	blockPolicy = "[[failure_policy]]\naction = \"block\"\nevents = [\"PreToolUse\"]\n"
+)
+
+// TestClientMatchesFullProgram checks other commands, usage errors, and an older
+// daemon.
+func TestClientMatchesFullProgram(t *testing.T) {
 	t.Parallel()
 
-	install := installPrograms(t)
-
-	for name, arguments := range map[string][]string{
-		"stopped daemon":   {"managed-hook", "claude"},
-		"unknown provider": {"managed-hook", "other"},
-		"other command":    {"version"},
+	for name, example := range map[string]struct {
+		old       bool
+		event     string
+		arguments []string
+	}{
+		"other command":    {false, clientEvent, []string{"version"}},
+		"unknown provider": {false, clientEvent, []string{"managed-hook", "other"}},
+		"old daemon":       {true, clientEvent, []string{"managed-hook", "claude"}},
+		"unknown command":  {false, clientEvent, []string{"other-hook"}},
 	} {
-		const event = `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
 
-		want := install.start(t, "agent-gate-full", event, nil, arguments...)
-		got := install.start(t, "agent-gate", event, nil, arguments...)
+				install := installPrograms(t)
+				serveClient(t, install).old = example.old
 
-		if got != want {
-			t.Errorf("%s: result = %+v, want %+v", name, got, want)
-		}
+				want := install.start(
+					t,
+					"agent-gate-full",
+					example.event,
+					nil,
+					example.arguments...,
+				)
+				got := install.start(t, "agent-gate", example.event, nil, example.arguments...)
+
+				if got != want {
+					t.Errorf("result = %+v, want %+v", got, want)
+				}
+			},
+		)
 	}
 }
 
-// TestClientStopsAtConfiguredLimit checks that a silent daemon blocks the call. The
-// client asks the full program for the limit.
-func TestClientStopsAtConfiguredLimit(t *testing.T) {
-	t.Parallel()
-
-	const (
-		event = `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`
-		limit = 1200 * time.Millisecond
-	)
+// TestClientAllowsRecovery checks that the daemon allows the recovery command and
+// does not receive the token.
+func TestClientAllowsRecovery(t *testing.T) {
+	const example = "token-value"
 
 	install := installPrograms(t)
-	serveClient(t, install).silent = true
+	// The daemon in this test must not find the token file of the user.
+	t.Setenv("HOME", install.root)
 
-	folder := filepath.Join(install.root, "config", "agent-gate")
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		t.Fatal(err)
+	recorded := serveClient(t, install)
+	command := `AGENT_GATE_RECOVERY_TOKEN=$AGENT_GATE_RECOVERY_TOKEN agent-gate config recover /tmp/new.toml`
+	event := strings.Replace(clientEvent, "ls", command, 1)
+	token := []string{recovery.Variable + "=" + example}
+	arguments := []string{"managed-hook", "claude"}
+
+	want := install.start(t, "agent-gate-full", event, token, arguments...)
+	recorded.take()
+
+	got := install.start(t, "agent-gate", event, token, arguments...)
+	if got != want || got.code != 0 {
+		t.Errorf("result = %+v, want %+v", got, want)
 	}
 
-	config := fmt.Sprintf(
-		"[performance.timeouts]\nhook_evaluate_ms = %d\nexec_max_ms = 500\ninfer_max_ms = 500\n",
-		limit.Milliseconds(),
-	)
-	if err := os.WriteFile(
-		filepath.Join(folder, "config.toml"),
-		[]byte(config),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
+	for _, request := range recorded.take() {
+		if strings.Contains(prototext.Format(request), example) {
+			t.Error("the daemon received the token")
+		}
 	}
 
-	started := time.Now()
-	got := install.start(t, "agent-gate", event, nil, "managed-hook", "claude")
-	waited := time.Since(started)
-
-	if got.code != blockedCode || !strings.Contains(got.stderr, "did not answer the hook client") {
-		t.Errorf("result = %+v, want a blocked call", got)
+	if got := install.start(t, "agent-gate", event, nil, arguments...); got.code != blockedCode {
+		t.Errorf("result without a token = %+v, want a blocked call", got)
 	}
+}
 
-	if waited < limit || waited > 4*limit {
-		t.Errorf("waited %s, want about %s", waited, limit)
+// TestClientWithoutAnswer checks that the client follows the file of the daemon, and
+// that it allows the call without that file.
+func TestClientWithoutAnswer(t *testing.T) {
+	t.Parallel()
+
+	const limit = 700 * time.Millisecond
+
+	for name, example := range map[string]struct {
+		policy string
+		file   bool
+		silent bool
+		code   int
+	}{
+		"stopped, without file":   {"", false, false, 0},
+		"stopped":                 {"", true, false, 0},
+		"stopped, block":          {blockPolicy, true, false, blockedCode},
+		"slow":                    {"", true, true, 0},
+		"slow, block":             {blockPolicy, true, true, blockedCode},
+		"stopped, block, no file": {blockPolicy, false, false, 0},
+	} {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				install := installPrograms(t)
+				source := fmt.Sprintf(
+					"%s\n[performance.timeouts]\nhook_evaluate_ms = %d\n"+
+						"exec_max_ms = 500\nexec_default_ms = 500\n"+
+						"infer_max_ms = 500\ninfer_default_ms = 500\n",
+					example.policy,
+					limit.Milliseconds(),
+				)
+				path := filepath.Join(install.root, "config", "agent-gate", "config.toml")
+
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+					t.Fatal(err)
+				}
+
+				if example.file {
+					cfg, err := config.LoadExisting(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+
+					folder := filepath.Join(install.root, "run", "agent-gate")
+					if err := saveHookFallback(folder, hookFallback(cfg)); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				if example.silent {
+					serveClient(t, install).silent = true
+				}
+
+				started := time.Now()
+				got := install.start(t, "agent-gate", clientEvent, nil, "managed-hook", "claude")
+				waited := time.Since(started)
+
+				if got.code != example.code || got.stderr == "" {
+					t.Errorf("result = %+v, want exit code %d and a message", got, example.code)
+				}
+
+				if strings.Contains(got.stdout+got.stderr, "rpc error") {
+					t.Errorf("result = %+v, want a message without a gRPC error", got)
+				}
+
+				if (example.silent && waited < limit) || waited > 10*limit {
+					t.Errorf("waited %s with the limit %s", waited, limit)
+				}
+			},
+		)
 	}
 }

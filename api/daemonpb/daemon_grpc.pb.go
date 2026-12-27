@@ -21,8 +21,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	AgentGateD_ResolveHookEnvironment_FullMethodName = "/agentgate.AgentGateD/ResolveHookEnvironment"
 	AgentGateD_EvaluateHook_FullMethodName           = "/agentgate.AgentGateD/EvaluateHook"
-	AgentGateD_ResolveHookProcess_FullMethodName     = "/agentgate.AgentGateD/ResolveHookProcess"
-	AgentGateD_EvaluateHookProcess_FullMethodName    = "/agentgate.AgentGateD/EvaluateHookProcess"
+	AgentGateD_HookProcess_FullMethodName            = "/agentgate.AgentGateD/HookProcess"
 	AgentGateD_Status_FullMethodName                 = "/agentgate.AgentGateD/Status"
 	AgentGateD_KVGet_FullMethodName                  = "/agentgate.AgentGateD/KVGet"
 	AgentGateD_KVSet_FullMethodName                  = "/agentgate.AgentGateD/KVSet"
@@ -46,11 +45,8 @@ type AgentGateDClient interface {
 	ResolveHookEnvironment(ctx context.Context, in *ResolveHookEnvironmentRequest, opts ...grpc.CallOption) (*ResolveHookEnvironmentResponse, error)
 	// EvaluateHook forwards raw hook input to the daemon-owned enforcement engine.
 	EvaluateHook(ctx context.Context, in *EvaluateHookRequest, opts ...grpc.CallOption) (*EvaluateHookResponse, error)
-	// ResolveHookProcess is ResolveHookEnvironment for the Rust client.
-	ResolveHookProcess(ctx context.Context, in *HookProcessRequest, opts ...grpc.CallOption) (*ResolveHookEnvironmentResponse, error)
-	// EvaluateHookProcess is EvaluateHook for the Rust client. The daemon collects
-	// the other facts about the hook process.
-	EvaluateHookProcess(ctx context.Context, in *HookProcessRequest, opts ...grpc.CallOption) (*EvaluateHookResponse, error)
+	// HookProcess tells the Rust client what to do with one hook event.
+	HookProcess(ctx context.Context, in *HookProcessRequest, opts ...grpc.CallOption) (*HookInstruction, error)
 	// Status returns process and build metadata for the connected daemon.
 	Status(ctx context.Context, in *StatusRequest, opts ...grpc.CallOption) (*StatusResponse, error)
 	KVGet(ctx context.Context, in *KVGetRequest, opts ...grpc.CallOption) (*KVGetResponse, error)
@@ -92,20 +88,10 @@ func (c *agentGateDClient) EvaluateHook(ctx context.Context, in *EvaluateHookReq
 	return out, nil
 }
 
-func (c *agentGateDClient) ResolveHookProcess(ctx context.Context, in *HookProcessRequest, opts ...grpc.CallOption) (*ResolveHookEnvironmentResponse, error) {
+func (c *agentGateDClient) HookProcess(ctx context.Context, in *HookProcessRequest, opts ...grpc.CallOption) (*HookInstruction, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ResolveHookEnvironmentResponse)
-	err := c.cc.Invoke(ctx, AgentGateD_ResolveHookProcess_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *agentGateDClient) EvaluateHookProcess(ctx context.Context, in *HookProcessRequest, opts ...grpc.CallOption) (*EvaluateHookResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(EvaluateHookResponse)
-	err := c.cc.Invoke(ctx, AgentGateD_EvaluateHookProcess_FullMethodName, in, out, cOpts...)
+	out := new(HookInstruction)
+	err := c.cc.Invoke(ctx, AgentGateD_HookProcess_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -223,11 +209,8 @@ type AgentGateDServer interface {
 	ResolveHookEnvironment(context.Context, *ResolveHookEnvironmentRequest) (*ResolveHookEnvironmentResponse, error)
 	// EvaluateHook forwards raw hook input to the daemon-owned enforcement engine.
 	EvaluateHook(context.Context, *EvaluateHookRequest) (*EvaluateHookResponse, error)
-	// ResolveHookProcess is ResolveHookEnvironment for the Rust client.
-	ResolveHookProcess(context.Context, *HookProcessRequest) (*ResolveHookEnvironmentResponse, error)
-	// EvaluateHookProcess is EvaluateHook for the Rust client. The daemon collects
-	// the other facts about the hook process.
-	EvaluateHookProcess(context.Context, *HookProcessRequest) (*EvaluateHookResponse, error)
+	// HookProcess tells the Rust client what to do with one hook event.
+	HookProcess(context.Context, *HookProcessRequest) (*HookInstruction, error)
 	// Status returns process and build metadata for the connected daemon.
 	Status(context.Context, *StatusRequest) (*StatusResponse, error)
 	KVGet(context.Context, *KVGetRequest) (*KVGetResponse, error)
@@ -255,11 +238,8 @@ func (UnimplementedAgentGateDServer) ResolveHookEnvironment(context.Context, *Re
 func (UnimplementedAgentGateDServer) EvaluateHook(context.Context, *EvaluateHookRequest) (*EvaluateHookResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method EvaluateHook not implemented")
 }
-func (UnimplementedAgentGateDServer) ResolveHookProcess(context.Context, *HookProcessRequest) (*ResolveHookEnvironmentResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method ResolveHookProcess not implemented")
-}
-func (UnimplementedAgentGateDServer) EvaluateHookProcess(context.Context, *HookProcessRequest) (*EvaluateHookResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method EvaluateHookProcess not implemented")
+func (UnimplementedAgentGateDServer) HookProcess(context.Context, *HookProcessRequest) (*HookInstruction, error) {
+	return nil, status.Error(codes.Unimplemented, "method HookProcess not implemented")
 }
 func (UnimplementedAgentGateDServer) Status(context.Context, *StatusRequest) (*StatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Status not implemented")
@@ -348,38 +328,20 @@ func _AgentGateD_EvaluateHook_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AgentGateD_ResolveHookProcess_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _AgentGateD_HookProcess_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(HookProcessRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(AgentGateDServer).ResolveHookProcess(ctx, in)
+		return srv.(AgentGateDServer).HookProcess(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: AgentGateD_ResolveHookProcess_FullMethodName,
+		FullMethod: AgentGateD_HookProcess_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentGateDServer).ResolveHookProcess(ctx, req.(*HookProcessRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _AgentGateD_EvaluateHookProcess_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(HookProcessRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AgentGateDServer).EvaluateHookProcess(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AgentGateD_EvaluateHookProcess_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentGateDServer).EvaluateHookProcess(ctx, req.(*HookProcessRequest))
+		return srv.(AgentGateDServer).HookProcess(ctx, req.(*HookProcessRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -580,12 +542,8 @@ var AgentGateD_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AgentGateD_EvaluateHook_Handler,
 		},
 		{
-			MethodName: "ResolveHookProcess",
-			Handler:    _AgentGateD_ResolveHookProcess_Handler,
-		},
-		{
-			MethodName: "EvaluateHookProcess",
-			Handler:    _AgentGateD_EvaluateHookProcess_Handler,
+			MethodName: "HookProcess",
+			Handler:    _AgentGateD_HookProcess_Handler,
 		},
 		{
 			MethodName: "Status",

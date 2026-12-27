@@ -212,6 +212,23 @@ func MatchFailurePolicy(policies []FailurePolicy, failure Failure) (FailurePolic
 	return unmatched, false
 }
 
+// BlocksWithoutAnswer reports whether an entry can block a call when the daemon
+// does not answer.
+//
+// Example entry that can block it:
+//
+//	FailurePolicy{Action: "block", Reasons: {"daemon_unavailable"}}
+func BlocksWithoutAnswer(policies []FailurePolicy) bool {
+	return slices.ContainsFunc(
+		policies,
+		func(policy FailurePolicy) bool {
+			return policy.Action == FailureActionBlock && (len(policy.Reasons) == 0 ||
+				slices.Contains(policy.Reasons, FailureDaemonUnavailable) ||
+				slices.Contains(policy.Reasons, FailureRPC))
+		},
+	)
+}
+
 func validateFailurePolicies(policies []FailurePolicy) error {
 	for index, policy := range policies {
 		if policy.Action != FailureActionAllow && policy.Action != FailureActionBlock {

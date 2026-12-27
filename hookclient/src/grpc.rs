@@ -1,51 +1,68 @@
-//! Calls the daemon with tonic over a Unix socket.
+//! Asks the daemon for an instruction with tonic over a Unix socket.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use hyper_util::rt::TokioIo;
 use tokio::net::UnixStream;
-use tonic::transport::{Channel, Endpoint};
+use tonic::Code;
+use tonic::transport::Endpoint;
 
-use crate::Failure;
+use crate::{lock, request};
+use messages::agent_gate_d_client::AgentGateDClient;
+use messages::{HookInstruction, HookProcessRequest};
 
 #[allow(clippy::all, clippy::pedantic)]
 pub mod messages {
     tonic::include_proto!("agentgate");
 }
 
-pub type Client = messages::agent_gate_d_client::AgentGateDClient<Channel>;
+/// Returns the instruction, or nothing when the daemon does not answer in time.
+pub fn ask(folder: &Path, event: HookProcessRequest, wait: Duration) -> Option<HookInstruction> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .ok()?;
+    runtime.block_on(async {
+        tokio::time::timeout(wait, instruction(folder, event))
+            .await
+            .ok()?
+    })
+}
 
-pub async fn open(path: PathBuf) -> Result<Client, Failure> {
+async fn instruction(folder: &Path, mut event: HookProcessRequest) -> Option<HookInstruction> {
+    // The daemon is not replaced while this file has a lock.
+    let _lock = lock::share(folder).await.ok()?;
+    let socket: PathBuf = folder.join("daemon.sock");
     let connector = tower::service_fn(move |_: tonic::transport::Uri| {
-        let path = path.clone();
-        async move { UnixStream::connect(path).await.map(TokioIo::new) }
+        let socket = socket.clone();
+        async move { UnixStream::connect(socket).await.map(TokioIo::new) }
     });
     let channel = Endpoint::from_static("http://localhost")
         .connect_with_connector(connector)
         .await
-        .map_err(|_| Failure::Unusual)?;
+        .ok()?;
+    let mut client = AgentGateDClient::new(channel);
 
-    Ok(Client::new(channel))
-}
+    loop {
+        match client.hook_process(event.clone()).await {
+            Ok(answer) => {
+                let answer = answer.into_inner();
+                if answer.send_variables.is_empty() || event.variables_sent {
+                    return Some(answer);
+                }
 
-/// Runs the calls, and stops them at the time limit.
-pub fn run<T>(
-    work: impl Future<Output = Result<T, Failure>>,
-    remaining: impl Fn() -> Option<Duration>,
-) -> Result<T, Failure> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .enable_time()
-        .build()?;
-    runtime.block_on(async {
-        let mut work = std::pin::pin!(work);
-        while let Some(limit) = remaining() {
-            if let Ok(result) = tokio::time::timeout(limit, &mut work).await {
-                return result;
+                request::add_paths(&mut event, answer.send_variables);
             }
+            // An older daemon answers, but it does not know this call.
+            Err(status) if status.code() == Code::Unimplemented => {
+                return Some(HookInstruction {
+                    start_full_program: true,
+                    ..HookInstruction::default()
+                });
+            }
+            Err(_) => return None,
         }
-
-        Err(Failure::Expired)
-    })
+    }
 }

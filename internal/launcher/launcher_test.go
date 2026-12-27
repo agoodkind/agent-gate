@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	clientText = "client\x00agent-gate hook client: start agent-gate-full\x00"
+	clientText = "client"
 	fullText   = "full program"
 )
 
@@ -69,6 +69,10 @@ func TestInstall(t *testing.T) {
 		t.Errorf("installed = %q, full = %q", read(t, program), read(t, full))
 	}
 
+	if target, err := os.Readlink(program); err != nil || target != launcher.ClientBinary {
+		t.Errorf("link = %q, error = %v", target, err)
+	}
+
 	if launcher.FullPath(program) != full || launcher.InstalledPath(full) != program {
 		t.Errorf("full path = %q", launcher.FullPath(program))
 	}
@@ -83,8 +87,19 @@ func TestInstall(t *testing.T) {
 	}
 
 	entries, err := os.ReadDir(folder)
-	if err != nil || len(entries) != 2 {
-		t.Errorf("files = %v, error = %v, want only two programs", entries, err)
+	if err != nil || len(entries) != 3 {
+		t.Errorf("files = %v, error = %v, want a link and two programs", entries, err)
+	}
+
+	// An earlier updater replaces the link with its full program.
+	write(t, filepath.Join(folder, "candidate"), "earlier version")
+
+	if err := os.Rename(filepath.Join(folder, "candidate"), program); err != nil {
+		t.Fatal(err)
+	}
+
+	if launcher.FullPath(program) != program || read(t, program) != "earlier version" {
+		t.Errorf("full path = %q after a return to an earlier version", launcher.FullPath(program))
 	}
 }
 
@@ -98,9 +113,6 @@ func TestInstallKeepsProgram(t *testing.T) {
 	for name, change := range map[string]func(*launcher.Installer){
 		"download": func(steps *launcher.Installer) {
 			steps.Download = func(context.Context, string) (string, error) { return "", errStep }
-		},
-		"other program": func(steps *launcher.Installer) {
-			steps.Download = installer("another program").Download
 		},
 		"other team": func(steps *launcher.Installer) {
 			steps.Team = func(_ context.Context, path string) (string, error) {

@@ -2,7 +2,7 @@
 name = "agent-gate-hookclient"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 publish = false
 
 # Each hook starts this program once. These features exclude TLS, the server, and

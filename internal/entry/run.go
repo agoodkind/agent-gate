@@ -4,9 +4,9 @@ package entry
 import (
 	"fmt"
 	"io"
+	"log"
 	"os"
 
-	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/deployment"
 )
 
@@ -38,16 +38,17 @@ func Run[Route comparable](
 			return
 		}
 
-		// The Rust client asks for the time limit when a daemon is slow.
-		if len(args) == 1 && args[0] == "hook-limit" {
-			limit := config.HookEvaluateTimeoutFromFile()
-			_, _ = fmt.Fprintln(os.Stdout, limit.Milliseconds())
-			code = 0
+		code = dispatch(
+			args,
+			os.Stdout,
+			os.Stderr,
+			func(route Route) int {
+				// An agent shows the error stream. The fail-open log has the errors.
+				log.SetOutput(io.Discard)
 
-			return
-		}
-
-		code = dispatch(args, os.Stdout, os.Stderr, hook)
+				return hook(route)
+			},
+		)
 	}()
 
 	return code

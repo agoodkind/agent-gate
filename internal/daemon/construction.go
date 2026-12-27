@@ -223,6 +223,7 @@ func newServerState(
 		runtime:                       atomic.Pointer[runtimeSnapshot]{},
 		configWatcher:                 nil,
 		configPath:                    config.Path(),
+		fallbackFolder:                "",
 		hotKV:                         hotStore,
 		deferredProcessor:             nil,
 		owners:                        fileOwners{mu: sync.Mutex{}, files: nil},

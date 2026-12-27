@@ -2,80 +2,76 @@
 //! the parent processes from them.
 
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::parent_id;
 use std::path::PathBuf;
 
-use crate::Failure;
 use crate::grpc::messages::HookProcessRequest;
 
 // The build creates VARIABLES from the list that the daemon also uses.
 include!(concat!(env!("OUT_DIR"), "/variables.rs"));
 
-pub fn collect(arguments: &[OsString], input: &[u8]) -> Result<HookProcessRequest, Failure> {
-    let mut request = HookProcessRequest {
+pub fn collect(arguments: &[OsString], input: &[u8]) -> HookProcessRequest {
+    HookProcessRequest {
         raw_json: input.to_vec(),
-        argv: arguments
-            .iter()
-            .map(|argument| text(argument.clone()))
-            .collect::<Result<_, _>>()?,
-        cwd: text(working_folder()?.into_os_string())?,
-        executable: text(env::current_exe()?.into_os_string())?,
+        argv: arguments.iter().map(|argument| text(argument)).collect(),
+        cwd: working_folder().map_or_else(String::new, |path| text(path.as_os_str())),
+        executable: env::current_exe()
+            .map_or_else(|_| String::new(), |path| text(path.as_os_str())),
         parent_pid: i64::from(parent_id()),
-        environment: std::collections::HashMap::new(),
-    };
-    for name in VARIABLES {
-        if let Some(value) = variable(name)? {
-            request.environment.insert((*name).to_owned(), value);
-        }
+        environment: VARIABLES
+            .iter()
+            .filter_map(|name| Some(((*name).to_owned(), variable(name)?)))
+            .collect(),
+        variables_sent: false,
+        set_variables: Vec::new(),
     }
-
-    Ok(request)
 }
 
-/// Adds the variables that the command uses. Only a variable with a full path as its
-/// value leaves this process, because another value can be a secret.
+/// Adds the variables that the daemon requested. Only a value with a full path leaves
+/// this process, because another value can be a secret. For that one, the daemon
+/// receives the name.
 pub fn add_paths(request: &mut HookProcessRequest, names: Vec<String>) {
+    request.variables_sent = true;
     for name in names {
-        if let Ok(Some(value)) = variable(&name)
-            && value.starts_with('/')
-        {
+        let Some(value) = variable(&name) else {
+            continue;
+        };
+        request.set_variables.push(name.clone());
+        if value.starts_with('/') {
             request.environment.insert(name, value);
         }
     }
 }
 
-fn text(value: OsString) -> Result<String, Failure> {
-    value.into_string().map_err(|_| Failure::Unusual)
+fn text(value: &OsStr) -> String {
+    value.to_string_lossy().into_owned()
 }
 
 /// Returns a variable with a value. An empty variable is the same as a missing one.
-fn variable(name: &str) -> Result<Option<String>, Failure> {
-    // The standard library stops the process for these two names.
+fn variable(name: &str) -> Option<String> {
+    // The standard library stops the process for these names.
     if name.is_empty() || name.contains(['=', '\0']) {
-        return Ok(None);
+        return None;
     }
 
-    match env::var_os(name) {
-        Some(value) if !value.is_empty() => text(value).map(Some),
-        _ => Ok(None),
-    }
+    env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(|value| text(&value))
 }
 
 /// Returns the working folder as the shell shows it. `PWD` can have a link in its
 /// path, and the full program also prefers it.
-fn working_folder() -> Result<PathBuf, Failure> {
-    let here = fs::metadata(".")?;
-    let shown = env::var_os("PWD").map(PathBuf::from).filter(|path| {
-        path.is_absolute()
-            && fs::metadata(path)
-                .is_ok_and(|facts| facts.dev() == here.dev() && facts.ino() == here.ino())
-    });
-
-    match shown {
-        Some(path) => Ok(path),
-        None => Ok(env::current_dir()?),
-    }
+fn working_folder() -> Option<PathBuf> {
+    let here = fs::metadata(".").ok()?;
+    env::var_os("PWD")
+        .map(PathBuf::from)
+        .filter(|path| {
+            path.is_absolute()
+                && fs::metadata(path)
+                    .is_ok_and(|facts| facts.dev() == here.dev() && facts.ino() == here.ino())
+        })
+        .or_else(|| env::current_dir().ok())
 }

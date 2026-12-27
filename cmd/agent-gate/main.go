@@ -9,8 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,21 +25,12 @@ import (
 	"goodkind.io/agent-gate/internal/hookprocess"
 	"goodkind.io/agent-gate/internal/intake"
 	"goodkind.io/agent-gate/internal/kvcli"
+	"goodkind.io/agent-gate/internal/recovery"
 	"goodkind.io/agent-gate/internal/telemetry"
 	"goodkind.io/agent-gate/internal/updateopts"
 	"goodkind.io/agent-gate/internal/version"
 	gkversion "goodkind.io/gklog/version"
-	"goodkind.io/gksyntax/shelldecomp"
 	"goodkind.io/go-makefile/selfupdate"
-)
-
-const (
-	recoveryTokenEnvironment = "AGENT_GATE_RECOVERY_TOKEN"
-	recoveryTokenFileName    = "agent_gate_recovery_token"
-)
-
-var recoveryTokenAssignmentPattern = regexp.MustCompile(
-	`^\s*AGENT_GATE_RECOVERY_TOKEN=(?:"\$(?:AGENT_GATE_RECOVERY_TOKEN|\{AGENT_GATE_RECOVERY_TOKEN\})"|\$(?:AGENT_GATE_RECOVERY_TOKEN|\{AGENT_GATE_RECOVERY_TOKEN\}))\s+`,
 )
 
 func writeUserLine(writer io.Writer, line string) {
@@ -371,31 +360,11 @@ func runConfig(args []string) int {
 }
 
 func runConfigRecover(candidatePath string) int {
-	if !recoveryTokenAvailable(os.Getenv) {
-		fmt.Fprintf(os.Stderr, "agent-gate: config recover requires %s\n", recoveryTokenEnvironment)
-		return 1
-	}
-	plan, err := config.PrepareReplacement(candidatePath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "agent-gate: config recover validation failed: %v\n", err)
-		return 1
-	}
-	if validationErrors := hook.ValidateConfig(plan.Config); len(validationErrors) > 0 {
-		_ = plan.Close()
-		fmt.Fprintf(
-			os.Stderr,
-			"agent-gate: config recover validation failed: %v\n",
-			validationErrors[0],
-		)
-		return 1
-	}
-	configPath, err := config.ApplyDefaults(plan)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "agent-gate: config recover failed: %v\n", err)
-		return 1
-	}
-	writeUserLine(os.Stdout, "agent-gate: configuration recovered at "+configPath)
-	return 0
+	return recovery.Run(candidatePath, os.Getenv, os.Stdout, os.Stderr)
+}
+
+func recoveryTokenAvailable(getenv func(string) string) bool {
+	return recovery.TokenAvailable(getenv)
 }
 
 func writeAuditStoragePolicy(out io.Writer, policy config.AuditStoragePolicy) {
@@ -1666,80 +1635,9 @@ func runHookWithRuntime(systemHint hook.System, runtime hookRuntime) int {
 			runtime.getenv,
 			collectHookInvocationContext,
 		),
-		recoveryHookResponse,
+		recovery.Response,
 		hookprocess.NewConnector(runtime.connect),
 	)
-}
-
-func recoveryHookResponse(
-	rawJSON []byte,
-	systemHint hook.System,
-	argv []string,
-	environment map[string]string,
-	invocationContext hook.InvocationContext,
-	getenv func(string) string,
-) (hook.Response, bool) {
-	return hook.RecoveryResponse(
-		rawJSON,
-		systemHint,
-		argv,
-		environment,
-		invocationContext,
-		recoveryTokenAvailable(getenv),
-		isConfigRecoveryCommand,
-	)
-}
-
-func recoveryTokenAvailable(getenv func(string) string) bool {
-	if getenv != nil && getenv(recoveryTokenEnvironment) != "" {
-		return true
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return false
-	}
-	tokenPath := filepath.Join(home, ".secrets", recoveryTokenFileName)
-	info, err := os.Lstat(tokenPath)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
-		return false
-	}
-	token, err := os.ReadFile(tokenPath)
-	if err != nil {
-		return false
-	}
-	return strings.TrimSpace(string(token)) != ""
-}
-
-func isConfigRecoveryCommand(command string, cwd string) bool {
-	assignment := recoveryTokenAssignmentPattern.FindStringIndex(command)
-	if assignment == nil {
-		return false
-	}
-	recoveryCommand := strings.TrimSpace(command[assignment[1]:])
-	if !strings.HasPrefix(recoveryCommand, "agent-gate ") {
-		return false
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = cwd
-	}
-	decomposition := shelldecomp.Parse(command, cwd, home)
-	if decomposition.IsOpaque() || len(decomposition.Commands()) != 1 ||
-		len(decomposition.WriteTargets()) != 0 {
-		return false
-	}
-	parsed := decomposition.Commands()[0]
-	if parsed.Argv0 != "agent-gate" || len(parsed.Args) != 3 {
-		return false
-	}
-	values := make([]string, 0, len(parsed.Args))
-	for _, argument := range parsed.Args {
-		if !argument.Resolvable {
-			return false
-		}
-		values = append(values, argument.Value)
-	}
-	return values[0] == "config" && values[1] == "recover" && values[2] != ""
 }
 
 func envFingerprint() map[string]string {

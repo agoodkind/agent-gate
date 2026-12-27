@@ -52,7 +52,7 @@ func InstallRelease(ctx context.Context, options selfupdate.Options, record stri
 
 	if recorded, err := os.ReadFile(filepath.Clean(record)); err == nil &&
 		strings.TrimSpace(string(recorded)) == release &&
-		isClient(InstalledPath(program)) {
+		FullPath(InstalledPath(program)) != InstalledPath(program) {
 		return nil
 	}
 

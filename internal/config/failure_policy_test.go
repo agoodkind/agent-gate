@@ -62,9 +62,11 @@ tools = ["shell"]
 		reason config.FailureReason
 		want   string
 	}{
-		{"shipped", "", "PreToolUse", shell, config.FailureRPC, "block"},
-		{"shipped, other tool", "", "PreToolUse", nil, config.FailureRPC, ""},
-		{"shipped, later event", "", "PostToolUse", shell, config.FailureRPC, ""},
+		{"shipped", "", "PreToolUse", shell, config.FailureOverloaded, "block"},
+		{"shipped, other tool", "", "PreToolUse", nil, config.FailureOverloaded, ""},
+		{"shipped, later event", "", "PostToolUse", shell, config.FailureOverloaded, ""},
+		{"shipped, stopped daemon", "", "PreToolUse", shell, config.FailureDaemonUnavailable, ""},
+		{"shipped, slow daemon", "", "PreToolUse", shell, config.FailureRPC, ""},
 		{"shipped, saved allow", "", "PreToolUse", shell, config.FailureVerdictNotRecorded, ""},
 		{"empty list", "failure_policy = []", "PreToolUse", shell, config.FailureRPC, ""},
 		{"first entry", allowFirst, "PreToolUse", shell, config.FailureOverloaded, "allow"},

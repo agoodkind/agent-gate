@@ -18,8 +18,8 @@ import (
 	"goodkind.io/agent-gate/internal/hook"
 )
 
-// ExpiredVariable is set by the hook client when the daemon did not answer in
-// time. The event then has the failure policy without another request.
+// ExpiredVariable is set by the hook client when the daemon did not answer. The
+// event then has the failure policy without another request.
 const ExpiredVariable = "AGENT_GATE_HOOK_EXPIRED"
 
 // Client evaluates hook events in the daemon.
@@ -192,7 +192,8 @@ func Run(
 				slog.ErrorContext(ctx, "hook process panicked", "err", recovered)
 				exitCode = current.unchecked(
 					hook.FailOpenReasonPanic,
-					fmt.Sprintf("agent-gate: panic: %v", recovered),
+					"",
+					fmt.Sprintf("panic: %v", recovered),
 				)
 			}
 		}()
@@ -206,10 +207,7 @@ func Run(
 func (current *process) run(ctx context.Context) int {
 	data, err := daemon.ReadHookInput(current.streams.stdin)
 	if err != nil {
-		return current.unchecked(
-			hook.FailOpenReasonStdinRead,
-			fmt.Sprintf("agent-gate: read stdin: %v", err),
-		)
+		return current.unchecked(hook.FailOpenReasonStdinRead, err.Error(), err.Error())
 	}
 
 	evidence := current.evidence
@@ -236,22 +234,20 @@ func (current *process) run(ctx context.Context) int {
 
 	current.cwd = invocation.WorkingDirectory.Value
 	current.call = hook.IdentifyCall(data, current.system, current.argv, environment, invocation)
-	if evidence.getenv != nil && evidence.getenv(ExpiredVariable) != "" {
-		return current.unchecked(
-			hook.FailOpenReasonRPCFailed,
-			"agent-gate: the daemon did not answer the hook client in time",
-		)
-	}
-
 	client, err := current.connect(ctx)
 	if err != nil {
-		return current.unchecked(
-			hook.FailOpenReasonDaemonUnavailable,
-			fmt.Sprintf("agent-gate: daemon unavailable: %v", err),
-		)
+		return current.unchecked(hook.FailOpenReasonDaemonUnavailable, "", err.Error())
 	}
 
 	defer func() { _ = client.Close() }()
+
+	if evidence.getenv != nil && evidence.getenv(ExpiredVariable) != "" {
+		return current.unchecked(
+			hook.FailOpenReasonRPCFailed,
+			"",
+			"the daemon did not answer the hook client",
+		)
+	}
 
 	names, err := client.ResolveHookEnvironment(
 		data,
@@ -261,10 +257,7 @@ func (current *process) run(ctx context.Context) int {
 		invocation,
 	)
 	if err != nil {
-		return current.unchecked(
-			hook.FailOpenReasonRPCFailed,
-			fmt.Sprintf("agent-gate: daemon ResolveHookEnvironment failed: %v", err),
-		)
+		return current.unchecked(hook.FailOpenReasonRPCFailed, "", err.Error())
 	}
 
 	answer, err := client.EvaluateHook(
@@ -276,10 +269,7 @@ func (current *process) run(ctx context.Context) int {
 		invocation,
 	)
 	if err != nil {
-		return current.unchecked(
-			hook.FailOpenReasonRPCFailed,
-			fmt.Sprintf("agent-gate: daemon EvaluateHook failed: %v", err),
-		)
+		return current.unchecked(hook.FailOpenReasonRPCFailed, "", err.Error())
 	}
 
 	return current.write(hook.Response{
@@ -290,13 +280,21 @@ func (current *process) run(ctx context.Context) int {
 }
 
 // unchecked applies the failure policy, because the daemon did not answer.
-func (current *process) unchecked(reason hook.FailOpenReason, diagnostic string) int {
+//
+// The agent sees the reason and the message. Only the fail-open log has the
+// detail.
+func (current *process) unchecked(
+	reason hook.FailOpenReason,
+	message string,
+	detail string,
+) int {
 	outcome := daemon.ResolveFailure(
 		config.FailurePoliciesFromFile(),
 		current.call,
 		reason,
 		current.cwd,
-		diagnostic,
+		message,
+		detail,
 	)
 
 	return current.write(outcome.Response)

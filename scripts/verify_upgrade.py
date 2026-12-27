@@ -37,7 +37,7 @@ FULL = HOME / ".local/bin/agent-gate-full"
 STATE = HOME / ".local/state/agent-gate"
 CONFIG = HOME / ".config/agent-gate/config.toml"
 IS_MAC = sys.platform == "darwin"
-CLIENT_LIMIT_BYTES = 8 * 1024 * 1024
+CLIENT_NAME = "agent-gate-hook"
 WAIT_SECONDS = 420
 SETTLE_SECONDS = 5
 HOOK_TIMEOUT_SECONDS = 30
@@ -188,20 +188,19 @@ class Hooks:
     def finish(self) -> int:
         """Print the counts, and return the number of wrong answers.
 
-        Two differences are correct:
+        Two differences are correct while the service restarts:
 
-        - Each restart of the service can return a retry message.
-        - Releases before December 26 allow a call when their service is stopped. The
-          first restart stops the service of the earlier release.
+        - The release of December 27 returns a retry message.
+        - Other releases allow the call with a warning.
         """
         self.ended.set()
         self.thread.join()
         wrong = 0
         for (phase, result), number in self.counts.items():
             print(f"  {phase:32} {number:5}  {result}")
-            restarting = phase.startswith("restart") and result.endswith("retry message")
-            earlier = phase == FIRST_RESTART and result.endswith("not checked")
-            if result != "right" and not restarting and not earlier:
+            unanswered = result.endswith(("retry message", "not checked"))
+            restarting = phase.startswith("restart") and unanswered
+            if result != "right" and not restarting:
                 wrong += number
                 print("     ", self.samples[result])
         for phase, waits in self.waits.items():
@@ -273,8 +272,8 @@ def wait_for(what: str, check: Callable[[], bool]) -> None:
 
 
 def has_client() -> bool:
-    """Return whether the small client has the installed path."""
-    return GATE.stat().st_size < CLIENT_LIMIT_BYTES and FULL.exists()
+    """Return whether the installed path is a link to the small client."""
+    return GATE.is_symlink() and GATE.resolve().name == CLIENT_NAME and FULL.exists()
 
 
 def team(path: Path) -> str:

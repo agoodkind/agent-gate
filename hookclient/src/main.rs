@@ -1,9 +1,8 @@
-//! Sends one hook event to the daemon and prints the answer.
+//! Sends one hook event to the daemon and follows its instruction.
 //!
-//! The program has the file name `agent-gate`. The full program is beside it. This
-//! client handles only a normal hook event with a running daemon. For everything
-//! else it starts the full program with the same input. That program owns the
-//! failure policy, the recovery command, and every other command.
+//! The daemon decides everything. When it does not answer, this client follows the
+//! file that the daemon wrote from the configuration. Without that file, the call
+//! runs. The full program, which is beside this one, runs every other command.
 
 mod grpc;
 mod lock;
@@ -15,51 +14,35 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, exit};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-/// The full program, in the folder of this program.
-const FULL_PROGRAM: &str = "agent-gate-full";
-/// The full program finds this text to identify the client. Keep it equal to
-/// `clientMark` in `internal/launcher`.
-const CLIENT_MARK: &str = "agent-gate hook client: start agent-gate-full";
+use prost::Message;
+
+use grpc::messages::{HookFallback, HookInstruction};
+
+/// The file name of the full program, which `internal/launcher` also reads.
+const FULL_PROGRAM: &str = include_str!("../../internal/launcher/full-program.txt").trim_ascii();
 /// The largest event that the daemon accepts.
 const MAXIMUM_INPUT: u64 = 4 * 1024 * 1024;
-/// The full program must read an event that can have the recovery command.
-const RECOVERY_NAME: &[u8] = b"AGENT_GATE_RECOVERY_TOKEN";
-/// Tells the full program to apply its failure policy without another request.
+/// Tells the full program that the daemon did not answer.
 const EXPIRED_VARIABLE: &str = "AGENT_GATE_HOOK_EXPIRED";
-/// The client asks for the configured limit only after this time.
-const SHORT_WAIT: Duration = Duration::from_secs(1);
-/// The exit code that makes an agent stop the call.
-const BLOCKED: i32 = 2;
 
-/// Why the client cannot answer the event.
-pub enum Failure {
-    /// The full program must handle the event from the start.
-    Unusual,
-    /// The daemon did not answer within the time limit.
-    Expired,
-}
-
-impl From<io::Error> for Failure {
-    fn from(error: io::Error) -> Self {
-        match error.kind() {
-            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => Self::Expired,
-            _ => Self::Unusual,
-        }
-    }
-}
+/// The built-in answer allows the call.
+const DEFAULT_WAIT: Duration = Duration::from_secs(12);
+const DEFAULT_STDOUT: &[u8] = b"{}\n";
+const DEFAULT_STDERR: &[u8] = b"agent-gate did not evaluate this call. No rule applied to it.\n";
 
 fn main() {
     let arguments: Vec<OsString> = env::args_os().collect();
-    // The full program runs every other command.
     let is_hook = arguments
         .get(1)
         .is_some_and(|command| command.as_encoded_bytes().ends_with(b"-hook"));
     if !is_hook {
-        start_full_program(&arguments, None, false);
+        let error = start_full_program(&arguments, None, false);
+        eprintln!("agent-gate: cannot start {FULL_PROGRAM}: {error}");
+        exit(1);
     }
 
     let mut input = Vec::with_capacity(16 * 1024);
@@ -67,80 +50,59 @@ fn main() {
         .lock()
         .take(MAXIMUM_INPUT + 1)
         .read_to_end(&mut input);
-    // The full program reports the size or the read error of the remaining input.
-    if read.is_err() || input.len() as u64 > MAXIMUM_INPUT {
-        start_full_program(&arguments, Some(&input), false);
-    }
-
-    match evaluate(&arguments, &input) {
-        Ok(answer) => {
-            // The agent can close a stream early. The exit code still applies.
-            let _ = io::stdout().write_all(&answer.stdout_data);
-            let _ = io::stderr().write_all(&answer.stderr_data);
-            exit(answer.exit_code);
-        }
-        Err(failure) => {
-            let expired = matches!(failure, Failure::Expired);
-            start_full_program(&arguments, Some(&input), expired);
-        }
-    }
-}
-
-fn evaluate(
-    arguments: &[OsString],
-    input: &[u8],
-) -> Result<grpc::messages::EvaluateHookResponse, Failure> {
-    if contains(input, RECOVERY_NAME) {
-        return Err(Failure::Unusual);
-    }
-
-    let started = Instant::now();
-    let mut event = request::collect(arguments, input)?;
     let folder = runtime_folder();
-    // The daemon is not replaced while this file has a lock.
-    let _lock = lock::share(&folder)?;
-    let remaining = || remaining_time(started);
-    let work = async {
-        let mut client = grpc::open(folder.join("daemon.sock")).await?;
-
-        // JSON can write a dollar sign as itself or as a Unicode escape. The daemon
-        // then selects the variables that the command uses.
-        if input.contains(&b'$') || contains(input, b"\\u") {
-            let answer = client.resolve_hook_process(event.clone()).await;
-            let names = answer.map_err(|_| Failure::Unusual)?.into_inner();
-            request::add_paths(&mut event, names.referenced_names);
-        }
-
-        let answer = client.evaluate_hook_process(event).await;
-        Ok(answer.map_err(|_| Failure::Unusual)?.into_inner())
+    let fallback = read_fallback(&folder);
+    let answer = if read.is_ok() && input.len() as u64 <= MAXIMUM_INPUT {
+        let wait = fallback
+            .as_ref()
+            .and_then(|file| u64::try_from(file.wait_ms).ok())
+            .filter(|wait| *wait > 0)
+            .map_or(DEFAULT_WAIT, Duration::from_millis);
+        grpc::ask(&folder, request::collect(&arguments, &input), wait)
+    } else {
+        None
     };
 
-    grpc::run(work, remaining)
-}
-
-/// Returns the time that the daemon still has. The first second does not need the
-/// configuration, because every limit is longer.
-fn remaining_time(started: Instant) -> Option<Duration> {
-    let used = started.elapsed();
-    if let Some(left) = SHORT_WAIT.checked_sub(used) {
-        return Some(left + Duration::from_millis(1));
+    let expired = answer.is_none();
+    let instruction = answer
+        .or_else(|| fallback?.instructions.remove(&command_name(&arguments)))
+        .unwrap_or_else(built_in);
+    if instruction.start_full_program {
+        // This call returns only when the full program does not start.
+        start_full_program(&arguments, Some(&input), expired);
+        follow(&built_in());
     }
 
-    configured_limit()?
-        .checked_sub(started.elapsed())
-        .filter(|left| !left.is_zero())
+    follow(&instruction);
 }
 
-/// Asks the full program for the limit, because only that program reads the
-/// configuration.
-fn configured_limit() -> Option<Duration> {
-    let answer = Command::new(full_program().ok()?)
-        .arg("hook-limit")
-        .output()
-        .ok()?;
-    let milliseconds = std::str::from_utf8(&answer.stdout).ok()?;
+fn follow(instruction: &HookInstruction) -> ! {
+    // The agent can close a stream early. The exit code still applies.
+    let _ = io::stdout().write_all(&instruction.stdout_data);
+    let _ = io::stderr().write_all(&instruction.stderr_data);
+    exit(instruction.exit_code);
+}
 
-    milliseconds.trim().parse().ok().map(Duration::from_millis)
+fn built_in() -> HookInstruction {
+    HookInstruction {
+        stdout_data: DEFAULT_STDOUT.to_vec(),
+        stderr_data: DEFAULT_STDERR.to_vec(),
+        ..HookInstruction::default()
+    }
+}
+
+fn read_fallback(folder: &Path) -> Option<HookFallback> {
+    let content = std::fs::read(folder.join("hook-fallback")).ok()?;
+    HookFallback::decode(content.as_slice()).ok()
+}
+
+/// Returns the words after the program, such as `managed-hook claude`.
+fn command_name(arguments: &[OsString]) -> String {
+    let words: Vec<_> = arguments[1..]
+        .iter()
+        .map(|word| word.to_string_lossy())
+        .collect();
+    words.join(" ")
 }
 
 fn runtime_folder() -> PathBuf {
@@ -152,29 +114,13 @@ fn runtime_folder() -> PathBuf {
         .join("agent-gate")
 }
 
-fn contains(text: &[u8], part: &[u8]) -> bool {
-    text.windows(part.len()).any(|window| window == part)
-}
-
 /// Replaces this process with the full program. The parent process stays the same,
 /// because the daemon identifies the agent from it.
-fn start_full_program(arguments: &[OsString], input: Option<&[u8]>, expired: bool) -> ! {
-    let error = match full_command(arguments, input, expired) {
+fn start_full_program(arguments: &[OsString], input: Option<&[u8]>, expired: bool) -> io::Error {
+    match full_command(arguments, input, expired) {
         Ok(mut command) => command.exec(),
         Err(error) => error,
-    };
-    eprintln!("{CLIENT_MARK}: {error}");
-    exit(BLOCKED);
-}
-
-fn full_program() -> io::Result<PathBuf> {
-    let own_path = env::current_exe()?;
-    let path = own_path.with_file_name(FULL_PROGRAM);
-    if path.exists() {
-        return Ok(path);
     }
-
-    Ok(own_path.canonicalize()?.with_file_name(FULL_PROGRAM))
 }
 
 fn full_command(
@@ -182,7 +128,13 @@ fn full_command(
     input: Option<&[u8]>,
     expired: bool,
 ) -> io::Result<Command> {
-    let mut command = Command::new(full_program()?);
+    let own_path = env::current_exe()?;
+    let mut path = own_path.with_file_name(FULL_PROGRAM);
+    if !path.exists() {
+        path = own_path.canonicalize()?.with_file_name(FULL_PROGRAM);
+    }
+
+    let mut command = Command::new(path);
     if let Some(name) = arguments.first() {
         command.arg0(name);
     }
@@ -201,17 +153,7 @@ fn full_command(
 /// Returns a file with the event that this process already read, and then the rest
 /// of the standard input. The file has no name, because the event can be private.
 fn replay(input: &[u8]) -> io::Result<File> {
-    let path = env::temp_dir().join(
-        format!(
-            "agent-gate-hook-{}-{:?}",
-            std::process::id(),
-            Instant::now()
-        )
-        .replace(
-            |letter: char| !letter.is_ascii_alphanumeric() && letter != '-',
-            "-",
-        ),
-    );
+    let path = env::temp_dir().join(format!("agent-gate-hook-{}", std::process::id()));
     let mut file = OpenOptions::new()
         .read(true)
         .write(true)

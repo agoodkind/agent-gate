@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"goodkind.io/agent-gate/internal/recovery"
 )
 
 const recoveryTestToken = "test-recovery-token"
@@ -72,7 +74,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				recoveryTestToken,
 				"git status",
 			)
-			assertUncheckedCallBlocked(t, exitCode, stderr)
+			assertUncheckedCall(t, exitCode, stderr)
 		},
 	)
 
@@ -91,6 +93,24 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 	)
 
 	t.Run(
+		"configured failure policy blocks an unchecked command",
+		func(t *testing.T) {
+			home := newRecoveryTestHome(t)
+			writeRecoveryTestConfig(
+				t,
+				home,
+				"[[failure_policy]]\naction = \"block\"\nevents = [\"PreToolUse\"]\n",
+			)
+
+			exitCode, _, stderr := runRecoveryHook(t, binaryPath, home, "", "git status")
+
+			if exitCode != 2 || !strings.Contains(stderr, "could not check this call") {
+				t.Fatalf("exit code = %d, stderr = %q, want a blocked call", exitCode, stderr)
+			}
+		},
+	)
+
+	t.Run(
 		"hook requires recovery token",
 		func(t *testing.T) {
 			home := newRecoveryTestHome(t)
@@ -98,7 +118,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 
 			exitCode, _, stderr := runRecoveryHook(t, binaryPath, home, "", commandText)
 
-			assertUncheckedCallBlocked(t, exitCode, stderr)
+			assertUncheckedCall(t, exitCode, stderr)
 		},
 	)
 
@@ -139,7 +159,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 
 			exitCode, _, stderr := runRecoveryHook(t, binaryPath, home, "", commandText)
 
-			assertUncheckedCallBlocked(t, exitCode, stderr)
+			assertUncheckedCall(t, exitCode, stderr)
 		},
 	)
 
@@ -158,7 +178,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				commandText,
 			)
 
-			assertUncheckedCallBlocked(t, exitCode, stderr)
+			assertUncheckedCall(t, exitCode, stderr)
 		},
 	)
 
@@ -177,7 +197,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				commandText,
 			)
 
-			assertUncheckedCallBlocked(t, exitCode, stderr)
+			assertUncheckedCall(t, exitCode, stderr)
 		},
 	)
 
@@ -196,7 +216,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				commandText,
 			)
 
-			assertUncheckedCallBlocked(t, exitCode, stderr)
+			assertUncheckedCall(t, exitCode, stderr)
 		},
 	)
 
@@ -215,7 +235,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				commandText,
 			)
 
-			assertUncheckedCallBlocked(t, exitCode, stderr)
+			assertUncheckedCall(t, exitCode, stderr)
 		},
 	)
 
@@ -234,7 +254,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				commandText,
 			)
 
-			assertUncheckedCallBlocked(t, exitCode, stderr)
+			assertUncheckedCall(t, exitCode, stderr)
 		},
 	)
 
@@ -252,7 +272,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				commandText,
 			)
 
-			assertUncheckedCallBlocked(t, exitCode, stderr)
+			assertUncheckedCall(t, exitCode, stderr)
 		},
 	)
 
@@ -298,7 +318,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 				"claude",
 			)
 
-			assertUncheckedCallBlocked(t, exitCode, stderr)
+			assertUncheckedCall(t, exitCode, stderr)
 		},
 	)
 
@@ -346,7 +366,7 @@ func TestConfigRecoveryThroughCLI(t *testing.T) {
 			if exitCode != 1 {
 				t.Fatalf("exit code = %d, want 1", exitCode)
 			}
-			if !strings.Contains(stderr, recoveryTokenEnvironment) {
+			if !strings.Contains(stderr, recovery.Variable) {
 				t.Fatalf("stderr = %q, want recovery variable name", stderr)
 			}
 			assertRecoveryTestFile(t, configPath, original)
@@ -513,7 +533,7 @@ func recoveryTestEnvironment(home string, token string) []string {
 		"XDG_STATE_HOME="+filepath.Join(home, "state"),
 	)
 	if token != "" {
-		environment = append(environment, recoveryTokenEnvironment+"="+token)
+		environment = append(environment, recovery.Variable+"="+token)
 	}
 	return environment
 }
@@ -527,7 +547,7 @@ func writeRecoveryTestConfig(t *testing.T, home string, content string) string {
 
 func writeRecoveryTestTokenFile(t *testing.T, home string) string {
 	t.Helper()
-	path := filepath.Join(home, ".secrets", recoveryTokenFileName)
+	path := filepath.Join(home, ".secrets", recovery.FileName)
 	writeRecoveryTestFile(t, path, recoveryTestToken)
 	return path
 }
@@ -553,12 +573,13 @@ func assertRecoveryTestFile(t *testing.T, path string, want string) {
 	}
 }
 
-func assertUncheckedCallBlocked(t *testing.T, exitCode int, stderr string) {
+// assertUncheckedCall checks that the call ran with one line of warning. A recovery
+// command runs without it.
+func assertUncheckedCall(t *testing.T, exitCode int, stderr string) {
 	t.Helper()
-	if exitCode != 2 || !strings.Contains(
-		stderr,
-		"could not check this call (daemon_unavailable)",
-	) {
-		t.Fatalf("exit code = %d, stderr = %q, want a blocked call", exitCode, stderr)
+	if exitCode != 0 || strings.Count(stderr, "\n") != 1 ||
+		!strings.HasPrefix(stderr, "agent-gate did not evaluate this call") ||
+		!strings.HasSuffix(stderr, "(daemon_unavailable).\n") {
+		t.Fatalf("exit code = %d, stderr = %q, want only the warning", exitCode, stderr)
 	}
 }

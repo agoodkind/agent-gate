@@ -50,9 +50,9 @@ Evaluator errors follow each evaluator's configured error policy.
 
 ## Handle failed checks
 
-Agent Gate cannot check a call when the daemon is stopped, overloaded, or too slow, or when the configuration does not decode. The `failure_policy` list selects the response. By default, Agent Gate blocks shell commands and file edits, and it allows other calls with a visible warning.
+Agent Gate cannot check a call when the daemon is stopped, overloaded, or too slow, or when the configuration does not decode. The `failure_policy` list selects the response. By default, a call runs with a warning when the daemon does not answer. When the daemon answers but cannot check a shell command or a file edit, it blocks the call. Add `daemon_unavailable` and `rpc_failed` to the reasons of an entry to also block calls without an answer.
 
-The daemon applies the policy when it can answer. Otherwise, the hook process reads the list from the configuration file and applies it. The configuration recovery command runs before the policy, and an agent can still repair a broken configuration.
+The daemon applies the policy when it can answer. Otherwise, the hook process applies it. The configuration recovery command runs before the policy, and an agent can still repair a broken configuration.
 
 A rule decision to block or continue applies even when the daemon cannot save its audit record. Each failure adds an entry to the fail-open log. The log keeps the newest entries within its size limit, and `agent-gate daemon status` reports the totals.
 
@@ -89,11 +89,13 @@ agent-gate update status
 
 ## Start hooks faster
 
-An agent starts a new hook process for each event. Release installations use a small Rust client for that process. The client sends the event to the daemon and prints the answer.
+An agent starts a new hook process for each event. Release installations use a small Rust client for that process. The client sends the event to the daemon and follows the instruction in the answer. The client does not read the configuration.
 
-The daemon installs the client when a release starts with automatic updates in `apply` mode. It downloads the client of the same release, verifies the checksum and the attestation, and checks that both programs have the same macOS signing team. The full program then moves to `agent-gate-full` in the same folder, and the client takes the `agent-gate` path. The hook commands do not change.
+The daemon installs the client when a release starts with automatic updates in `apply` mode. It downloads the client of the same release, verifies the checksum and the attestation, and checks that both programs have the same macOS signing team. The folder then has the client as `agent-gate-hook` and the full program as `agent-gate-full`, and `agent-gate` becomes a link to the client. The hook commands do not change.
 
-The client starts `agent-gate-full` for every other command, for a configuration recovery event, and when the daemon does not answer. The failure policy therefore has one implementation. If the client cannot be installed, hooks continue to use the full program, and the operational log records `hook client was not installed`.
+The client starts `agent-gate-full` for every other command, when an older daemon does not know its request, and when `failure_policy` can block a call without an answer.
+
+The daemon writes the time limit and the action for a missing answer to a small file beside its socket. It updates the file after each configuration change. The client follows that file when the daemon does not answer in time. Without the file, the client waits at most 12 seconds and then allows the call. The fail-open log omits calls without an answer that the client allows. If the client cannot be installed, hooks continue to use the full program, and the operational log records `hook client was not installed`.
 
 ## Limits
 

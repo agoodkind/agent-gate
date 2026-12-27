@@ -77,7 +77,8 @@ func RecordFailOpen(record FailOpenRecord) {
 
 // ResolveFailure applies the failure policy to one unchecked call.
 //
-// It also records the result. The daemon and the hook process share it.
+// It also records the result. The daemon and the hook process share it. The
+// response has the message, and only the record has the detail.
 //
 // Example record for a blocked call:
 //
@@ -87,9 +88,10 @@ func ResolveFailure(
 	call hook.FailedCall,
 	reason hook.FailOpenReason,
 	cwd string,
-	diagnostic string,
+	message string,
+	detail string,
 ) hook.FailureOutcome {
-	outcome := hook.ResolveFailure(policies, call, reason, diagnostic)
+	outcome := hook.ResolveFailure(policies, call, reason, message)
 	action := ""
 	if outcome.Blocked {
 		action = FailOpenActionBlocked
@@ -102,7 +104,7 @@ func ResolveFailure(
 		EventName:    call.EventName,
 		ToolName:     call.ToolName,
 		CWD:          cwd,
-		Detail:       diagnostic,
+		Detail:       detail,
 		Action:       action,
 		Unidentified: !call.Identified,
 	})

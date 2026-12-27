@@ -98,6 +98,13 @@ func (c *Config) timeouts() TimeoutPerformance {
 	return c.Performance.Timeouts
 }
 
+// HookEvaluateTimeout returns the time limit of a hook for the daemon.
+func (c *Config) HookEvaluateTimeout() time.Duration {
+	milliseconds := positiveOr(c.timeouts().HookEvaluateMS, DefaultHookEvaluateMs)
+
+	return time.Duration(milliseconds) * time.Millisecond
+}
+
 // ExecDefaultTimeoutMs returns the timeout an exec condition takes when it sets
 // none.
 func (c *Config) ExecDefaultTimeoutMs() int {

@@ -1,38 +1,40 @@
 // Package launcher installs the small hook client in place of this program.
 //
-// Agents and the service start one path, which ends in agent-gate. After
-// the install, that path has the client, and this program is beside it with
-// the name agent-gate-full. The client starts this program for everything
-// except a normal hook event.
+// Agents and the service start one path, which ends in agent-gate. After the
+// install, that path is a link to the client, and this program is beside it.
+// The client starts this program for everything except a hook event.
+//
+//	agent-gate       a link to the client
+//	agent-gate-hook  the client
+//	agent-gate-full  this program
 package launcher
 
 import (
-	"bytes"
 	"context"
+	_ "embed" // The client also reads the file with the name of this program.
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const (
-	// ClientBinary is the name of the client in a release.
+	// ClientBinary is the name of the client in a release and in its folder.
 	ClientBinary = "agent-gate-hook"
 
 	programName = "agent-gate"
-	fullName    = "agent-gate-full"
-	// clientMark is a text in every client. This program also has it, and the
-	// size limit excludes this program.
-	clientMark = "agent-gate hook client: start agent-gate-full"
-	// maximumClientBytes is larger than any client and smaller than this program.
-	maximumClientBytes = 8 << 20
-	programMode        = 0o755
+	programMode = 0o755
 )
 
+//go:embed full-program.txt
+var fullProgramFile string
+
+var fullName = strings.TrimSpace(fullProgramFile)
+
 var (
-	errNotClient = errors.New("the downloaded program is not the hook client")
 	errWrongTeam = errors.New("the hook client does not have the signing team of agent-gate")
 	errNoAnswer  = errors.New("the hook client did not start agent-gate-full")
 )
@@ -52,14 +54,14 @@ type Installer struct {
 
 // InstalledPath returns the path that agents and the service start.
 //
-// A program that runs as agent-gate-full returns the client beside it.
+// The client and the full program return the link beside them.
 //
 // Example:
 //
 //	/Users/person/.local/bin/agent-gate-full
 //	/Users/person/.local/bin/agent-gate
 func InstalledPath(path string) string {
-	if filepath.Base(path) != fullName {
+	if name := filepath.Base(path); name != fullName && name != ClientBinary {
 		return path
 	}
 
@@ -68,14 +70,15 @@ func InstalledPath(path string) string {
 
 // FullPath returns the path of the full program for an installed path.
 //
-// It returns the same path when that path does not have the client.
+// It returns the same path when that path is not a link to the client.
 //
 // Example with the client:
 //
 //	/Users/person/.local/bin/agent-gate
 //	/Users/person/.local/bin/agent-gate-full
 func FullPath(path string) string {
-	if !isClient(path) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || filepath.Base(resolved) != ClientBinary {
 		return path
 	}
 
@@ -84,45 +87,21 @@ func FullPath(path string) string {
 		return full
 	}
 
-	// A symbolic link can start the client from another folder.
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return full
-	}
-
+	// A link can start the client from another folder.
 	return filepath.Join(filepath.Dir(resolved), fullName)
 }
 
-func isClient(path string) bool {
-	file, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-
-	defer func() { _ = file.Close() }()
-
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maximumClientBytes {
-		return false
-	}
-
-	content, err := io.ReadAll(file)
-
-	return err == nil && bytes.Contains(content, []byte(clientMark))
-}
-
-// Install puts the client at the installed path of a running program.
+// Install puts the client beside a running program and links to it.
 //
-// The full program stays at that path until the client passes every check. A
-// failed step returns an error and does not change the installed path.
+// The installed path does not change until the client passes every check.
 //
 // Example result in the folder of the program:
 //
-//	agent-gate       the client
+//	agent-gate       a link to the client
+//	agent-gate-hook  the client
 //	agent-gate-full  a copy of the running program
 func (installer Installer) Install(ctx context.Context, running string) error {
 	folder := filepath.Dir(running)
-	installed := filepath.Join(folder, programName)
 
 	work, err := os.MkdirTemp(folder, ".agent-gate-hook-")
 	if err != nil {
@@ -136,43 +115,31 @@ func (installer Installer) Install(ctx context.Context, running string) error {
 		return failure("download client", err)
 	}
 
-	if !isClient(client) {
-		return failure("check client", errNotClient)
-	}
-
 	if err := installer.checkTeam(ctx, running, client); err != nil {
 		return err
 	}
 
 	// The client starts the program beside it. This test uses the same layout.
-	trial := filepath.Join(work, programName)
-	if client != trial {
-		if err := os.Rename(client, trial); err != nil {
-			return failure("prepare client", err)
-		}
-	}
-
-	copied := filepath.Join(work, fullName)
-	if err := copyProgram(running, copied); err != nil {
+	if err := copyProgram(running, filepath.Join(work, fullName)); err != nil {
 		return err
 	}
 
-	if err := installer.checkVersion(ctx, running, trial); err != nil {
+	if err := installer.checkVersion(ctx, running, client); err != nil {
 		return err
 	}
 
-	// The full program must be in place before the client can start it.
-	if running != filepath.Join(folder, fullName) {
-		if err := os.Rename(copied, filepath.Join(folder, fullName)); err != nil {
-			return failure("install full program", err)
+	if err := os.Symlink(ClientBinary, filepath.Join(work, programName)); err != nil {
+		return failure("create link to client", err)
+	}
+
+	// The link is last, because it starts the two programs.
+	for _, name := range []string{fullName, ClientBinary, programName} {
+		if err := os.Rename(filepath.Join(work, name), filepath.Join(folder, name)); err != nil {
+			return failure("install "+name, err)
 		}
 	}
 
-	if err := os.Rename(trial, installed); err != nil {
-		return failure("install client", err)
-	}
-
-	slog.InfoContext(ctx, "hook client installed", "path", installed)
+	slog.InfoContext(ctx, "hook client installed", "path", filepath.Join(folder, programName))
 
 	return nil
 }
