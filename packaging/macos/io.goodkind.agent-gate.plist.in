@@ -21,6 +21,10 @@
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <!-- An agent waits for each answer. Without this key, macOS limits the CPU use of
+       the daemon and of the programs that it starts. -->
+  <key>ProcessType</key>
+  <string>Interactive</string>
   <key>ThrottleInterval</key>
   <integer>5</integer>
   <key>StandardOutPath</key>
