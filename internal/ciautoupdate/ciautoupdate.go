@@ -26,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"goodkind.io/agent-gate/internal/launcher"
 	"goodkind.io/go-makefile/selfupdate"
 )
 
@@ -65,6 +66,7 @@ var (
 	errDaemonWaitPanic     = errors.New("wait for daemon panic")
 	errDaemonExitedEarly   = errors.New("daemon exited before applying the update")
 	errUpdateTimedOut      = errors.New("automatic update did not apply within ten minutes")
+	errClientTimedOut      = errors.New("hook client was not installed within ten minutes")
 	errVersionFieldMissing = errors.New("version output has no version field")
 	errRootOutsideTemp     = errors.New("refuse to remove test root outside the temp directory")
 	errUnexpectedRoot      = errors.New("refuse to remove unexpected test root")
@@ -249,6 +251,23 @@ func (check *updateCheck) verify(ctx context.Context) error {
 	}
 
 	fmt.Fprintf(check.stdout, "automatic update applied: %s\n", selection.target.TagName)
+
+	// The service manager restarts the daemon after an update.
+	if err := check.child.stop(); err != nil {
+		return err
+	}
+
+	if err := check.startDaemon(ctx); err != nil {
+		return err
+	}
+
+	if err := check.waitForClient(ctx, selection.target.TagName); err != nil {
+		check.printDiagnostics()
+
+		return err
+	}
+
+	fmt.Fprintf(check.stdout, "hook client installed: %s\n", selection.target.TagName)
 
 	return nil
 }
@@ -804,6 +823,37 @@ func (check *updateCheck) waitForUpdate(ctx context.Context, targetTag string) e
 	slog.WarnContext(ctx, "ci.auto_update.timed_out", "err", errUpdateTimedOut)
 
 	return errUpdateTimedOut
+}
+
+// waitForClient waits until the updated daemon installs the hook client. The
+// client must start the full program of the same release.
+func (check *updateCheck) waitForClient(ctx context.Context, targetTag string) error {
+	record := filepath.Join(check.stateRoot, "agent-gate", "hook-client-version")
+
+	for attempt := 1; attempt <= maxUpdateAttempts; attempt++ {
+		recorded, readErr := os.ReadFile(filepath.Clean(record))
+		if readErr == nil && strings.TrimSpace(string(recorded)) == targetTag &&
+			launcher.FullPath(check.installBin) != check.installBin {
+			version, err := binaryVersion(ctx, check.installBin)
+			if err != nil {
+				return err
+			}
+
+			if version != targetTag {
+				return fmt.Errorf("%w %q, expected %q", errInstalledVersion, version, targetTag)
+			}
+
+			return nil
+		}
+
+		if err := wait(ctx, pollInterval); err != nil {
+			return err
+		}
+	}
+
+	slog.WarnContext(ctx, "ci.auto_update.client_timed_out", "err", errClientTimedOut)
+
+	return errClientTimedOut
 }
 
 func stateReportsApplied(path string) (bool, error) {

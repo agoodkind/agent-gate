@@ -25,6 +25,9 @@ use request::Event;
 
 /// The full program, in the folder of this program.
 const FULL_PROGRAM: &str = "agent-gate-full";
+/// The full program finds this text to identify the client. Keep it equal to
+/// `clientMark` in `internal/launcher`.
+const CLIENT_MARK: &str = "agent-gate hook client: start agent-gate-full";
 /// The largest event that the daemon accepts.
 const MAXIMUM_INPUT: u64 = 4 * 1024 * 1024;
 /// The full program must read an event that can have the recovery command.
@@ -62,7 +65,10 @@ fn main() {
     };
 
     let mut input = Vec::with_capacity(16 * 1024);
-    let read = io::stdin().lock().take(MAXIMUM_INPUT + 1).read_to_end(&mut input);
+    let read = io::stdin()
+        .lock()
+        .take(MAXIMUM_INPUT + 1)
+        .read_to_end(&mut input);
     // The full program reports the size or the read error of the remaining input.
     if read.is_err() || input.len() as u64 > MAXIMUM_INPUT {
         start_full_program(&arguments, Some(&input), false);
@@ -119,7 +125,9 @@ fn remaining_time(started: Instant) -> Option<Duration> {
         return Some(left + Duration::from_millis(1));
     }
 
-    configured_limit().checked_sub(used).filter(|left| !left.is_zero())
+    configured_limit()
+        .checked_sub(used)
+        .filter(|left| !left.is_zero())
 }
 
 fn configured_limit() -> Duration {
@@ -134,7 +142,15 @@ fn configured_limit() -> Duration {
     text.lines()
         .filter_map(|line| line.trim().strip_prefix("hook_evaluate_ms"))
         .filter_map(|rest| rest.trim_start().strip_prefix('='))
-        .filter_map(|value| value.split('#').next()?.trim().replace('_', "").parse().ok())
+        .filter_map(|value| {
+            value
+                .split('#')
+                .next()?
+                .trim()
+                .replace('_', "")
+                .parse()
+                .ok()
+        })
         .find(|milliseconds| *milliseconds > 0)
         .map_or(DEFAULT_LIMIT, Duration::from_millis)
 }
@@ -183,7 +199,7 @@ fn start_full_program(arguments: &[OsString], input: Option<&[u8]>, expired: boo
         Ok(mut command) => command.exec(),
         Err(error) => error,
     };
-    eprintln!("agent-gate: start {FULL_PROGRAM}: {error}");
+    eprintln!("{CLIENT_MARK}: {error}");
     exit(BLOCKED);
 }
 
@@ -217,12 +233,17 @@ fn full_command(
 /// Returns a file with the event that this process already read, and then the rest
 /// of the standard input. The file has no name, because the event can be private.
 fn replay(input: &[u8]) -> io::Result<File> {
-    let path = env::temp_dir().join(format!(
-        "agent-gate-hook-{}-{:?}",
-        std::process::id(),
-        Instant::now()
-    )
-    .replace(|letter: char| !letter.is_ascii_alphanumeric() && letter != '-', "-"));
+    let path = env::temp_dir().join(
+        format!(
+            "agent-gate-hook-{}-{:?}",
+            std::process::id(),
+            Instant::now()
+        )
+        .replace(
+            |letter: char| !letter.is_ascii_alphanumeric() && letter != '-',
+            "-",
+        ),
+    );
     let mut file = OpenOptions::new()
         .read(true)
         .write(true)

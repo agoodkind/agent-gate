@@ -90,6 +90,11 @@ func DefaultUpdateStatePath() string {
 	return filepath.Join(DefaultStateDir(), "update.json")
 }
 
+// DefaultHookClientPath returns the path of the installed hook client version.
+func DefaultHookClientPath() string {
+	return filepath.Join(DefaultStateDir(), "hook-client-version")
+}
+
 // DefaultAuditSQLitePath returns the XDG-derived path to the audit
 // SQLite database.
 func DefaultAuditSQLitePath() string {

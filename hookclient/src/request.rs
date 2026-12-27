@@ -33,8 +33,15 @@ const VARIABLES: [&str; 16] = [
     "VSCODE_PID",
 ];
 
-const PROVIDERS: [&str; 7] =
-    ["antigravity", "claude", "codex", "copilot", "cursor", "gemini", "vscode"];
+const PROVIDERS: [&str; 7] = [
+    "antigravity",
+    "claude",
+    "codex",
+    "copilot",
+    "cursor",
+    "gemini",
+    "vscode",
+];
 
 const OBSERVED: &str = "observed";
 const MISSING: &str = "missing";
@@ -88,7 +95,14 @@ impl<'a> Event<'a> {
         }
         let context = invocation_context(&arguments, &folder, &variables)?;
 
-        Ok(Self { input, hint, arguments, folder, variables, context })
+        Ok(Self {
+            input,
+            hint,
+            arguments,
+            folder,
+            variables,
+            context,
+        })
     }
 
     pub fn resolve_request(&self) -> Vec<u8> {
@@ -169,7 +183,9 @@ fn working_folder() -> Result<String, Failure> {
         None => env::current_dir()?,
     };
 
-    path.into_os_string().into_string().map_err(|_| Failure::Unusual)
+    path.into_os_string()
+        .into_string()
+        .map_err(|_| Failure::Unusual)
 }
 
 /// Writes text fields with the numbers 1, 2, 3, and so on.
@@ -212,7 +228,11 @@ fn invocation_context(
     let parent = ancestors.next().flatten().ok_or(Failure::Unusual)?;
 
     let mut output = Vec::with_capacity(2048);
-    put_message(&mut output, 1, &argument_value(arguments.get(1), "hook_subcommand"));
+    put_message(
+        &mut output,
+        1,
+        &argument_value(arguments.get(1), "hook_subcommand"),
+    );
     for tag in arguments.iter().skip(2) {
         let value = text_message(&[tag, "hook_tag", FROM_ARGUMENTS, OBSERVED]);
         put_message(&mut output, 2, &value);
@@ -240,7 +260,9 @@ fn invocation_context(
         put_message(&mut output, 7, &evidence);
     }
 
-    let managed = arguments.get(1).is_some_and(|command| *command == "managed-hook");
+    let managed = arguments
+        .get(1)
+        .is_some_and(|command| *command == "managed-hook");
     let registration = match arguments.get(2) {
         Some(provider) if managed => [*provider, "managed_registration", "hook_tag", OBSERVED],
         _ => ["", "managed_registration", "hook_tag", MISSING],
@@ -249,7 +271,11 @@ fn invocation_context(
     if variables.is_empty() {
         // The full program sends this exact text.
         let detail = "no classification environment signals observed";
-        put_message(&mut output, 9, &text_message(&["environment", MISSING, detail]));
+        put_message(
+            &mut output,
+            9,
+            &text_message(&["environment", MISSING, detail]),
+        );
     }
 
     Ok(output)
@@ -275,7 +301,11 @@ pub struct Answer {
 
 impl Answer {
     pub fn parse(mut answer: &[u8]) -> Result<Self, Failure> {
-        let mut result = Self { exit_code: 0, stdout: Vec::new(), stderr: Vec::new() };
+        let mut result = Self {
+            exit_code: 0,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        };
         while let Some((field, value)) = next_field(&mut answer)? {
             match (field, value) {
                 (1, Value::Number(code)) => {

@@ -87,6 +87,14 @@ agent-gate update apply --dry-run
 agent-gate update status
 ```
 
+## Start hooks faster
+
+An agent starts a new hook process for each event. Release installations use a small Rust client for that process. The client sends the event to the daemon and prints the answer.
+
+The daemon installs the client when a release starts with automatic updates in `apply` mode. It downloads the client of the same release, verifies the checksum and the attestation, and checks that both programs have the same macOS signing team. The full program then moves to `agent-gate-full` in the same folder, and the client takes the `agent-gate` path. The hook commands do not change.
+
+The client starts `agent-gate-full` for every other command, for a configuration recovery event, and when the daemon does not answer. The failure policy therefore has one implementation. If the client cannot be installed, hooks continue to use the full program, and the operational log records `hook client was not installed`.
+
 ## Limits
 
 Hooks depend on the supervised daemon for rule evaluation. A tool selector in `failure_policy` cannot match a call when Agent Gate cannot identify the tool. Provider event schemas and response capabilities differ. Inference decisions depend on the configured endpoint and its evidence. Expired history is absent from queries and exports.

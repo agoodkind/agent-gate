@@ -4,10 +4,12 @@ package updateopts
 import (
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
 	"time"
 
 	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/launcher"
 	"goodkind.io/agent-gate/internal/version"
 	gkversion "goodkind.io/gklog/version"
 	"goodkind.io/go-makefile/selfupdate"
@@ -55,13 +57,34 @@ func Options(cfg *config.Config, overrides Overrides) selfupdate.Options {
 			WebBaseURLEnv:   "AGENT_GATE_UPDATE_WEB_BASE_URL",
 		},
 		Client:         overrides.Client,
-		InstallPath:    overrides.InstallPath,
+		InstallPath:    installPath(overrides.InstallPath),
 		CacheDir:       filepath.Join(config.DefaultCacheDir(), "update"),
 		StatePath:      config.DefaultUpdateStatePath(),
 		DryRun:         overrides.DryRun,
 		Log:            overrides.Log,
 		RequiredAssets: nil,
 	}
+}
+
+// installPath returns the file that an update replaces. The hook client stays in
+// place when the installation has one.
+//
+// Example with the client:
+//
+//	/Users/person/.local/bin/agent-gate-full
+func installPath(override string) string {
+	if override != "" {
+		return override
+	}
+
+	path, err := os.Executable()
+	if err != nil {
+		slog.Warn("resolve update path failed", "err", err)
+
+		return ""
+	}
+
+	return launcher.FullPath(path)
 }
 
 func updateRepo(cfg *config.Config) string {

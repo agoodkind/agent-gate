@@ -142,7 +142,14 @@ mod macos {
         // SAFETY: the kernel writes at most `size` bytes, which is the size of the
         // buffer. A null buffer makes the kernel return only the size.
         let status = unsafe {
-            sysctl(name.as_mut_ptr(), count, address, &raw mut size, ptr::null_mut(), 0)
+            sysctl(
+                name.as_mut_ptr(),
+                count,
+                address,
+                &raw mut size,
+                ptr::null_mut(),
+                0,
+            )
         };
 
         (status == 0).then_some(size)
@@ -157,7 +164,9 @@ mod macos {
         }
 
         let number = |start: usize| -> Option<c_int> {
-            Some(c_int::from_ne_bytes(facts[start..start + 4].try_into().ok()?))
+            Some(c_int::from_ne_bytes(
+                facts[start..start + 4].try_into().ok()?,
+            ))
         };
         if number(PROCESS_ID)? != id {
             return None;

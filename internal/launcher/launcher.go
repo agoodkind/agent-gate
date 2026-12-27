@@ -23,7 +23,8 @@ const (
 
 	programName = "agent-gate"
 	fullName    = "agent-gate-full"
-	// clientMark is a text in every client and in no other program.
+	// clientMark is a text in every client. This program also has it, and the
+	// size limit excludes this program.
 	clientMark = "agent-gate hook client: start agent-gate-full"
 	// maximumClientBytes is larger than any client and smaller than this program.
 	maximumClientBytes = 8 << 20
@@ -78,7 +79,18 @@ func FullPath(path string) string {
 		return path
 	}
 
-	return filepath.Join(filepath.Dir(path), fullName)
+	full := filepath.Join(filepath.Dir(path), fullName)
+	if _, err := os.Stat(full); err == nil {
+		return full
+	}
+
+	// A symbolic link can start the client from another folder.
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return full
+	}
+
+	return filepath.Join(filepath.Dir(resolved), fullName)
 }
 
 func isClient(path string) bool {

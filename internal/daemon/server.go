@@ -25,6 +25,7 @@ import (
 	"goodkind.io/agent-gate/internal/hook"
 	"goodkind.io/agent-gate/internal/hotkv"
 	"goodkind.io/agent-gate/internal/intake"
+	"goodkind.io/agent-gate/internal/launcher"
 	"goodkind.io/agent-gate/internal/rules"
 	"goodkind.io/agent-gate/internal/version"
 	gkversion "goodkind.io/gklog/version"
@@ -829,7 +830,7 @@ func (s *Server) Status(
 
 	return &daemonpb.StatusResponse{
 		Pid:            int64(os.Getpid()),
-		ExecutablePath: exe,
+		ExecutablePath: launcher.InstalledPath(exe),
 		SocketPath:     config.DaemonSocketPath(),
 		Version:        gkversion.Version,
 		Commit:         gkversion.Commit,

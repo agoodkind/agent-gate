@@ -17,3 +17,35 @@ jobs:
     with:
       apt_packages: libpcre2-dev
       cgo: true
+
+  hookclient-check:
+    name: Hook client checks
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt --no-self-update
+      - name: Check
+        env:
+          RUSTUP_TOOLCHAIN: 1.95.0
+        run: make -C hookclient check
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install PCRE2
+        run: sudo apt-get install --update --yes libpcre2-dev
+      - name: Compare with the full program
+        env:
+          RUSTUP_TOOLCHAIN: 1.95.0
+        run: make -C hookclient compare
+
+  hookclient-build:
+    name: Hook client
+    uses: agoodkind/go-makefile/.github/workflows/_build.yml@main
+    permissions:
+      contents: read
+    with:
+      platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
+      working_directory: hookclient

@@ -5,9 +5,19 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+
+	"goodkind.io/agent-gate/internal/launcher"
 )
 
-// CanonicalExecutablePath returns an absolute path with all symlinks resolved.
+// CanonicalExecutablePath returns the absolute path that agents start.
+//
+// It resolves all symbolic links. The full program beside a hook client returns
+// the path of the client.
+//
+// Example:
+//
+//	/Users/person/.local/bin/agent-gate-full
+//	/Users/person/.local/bin/agent-gate
 func CanonicalExecutablePath(path string) (string, error) {
 	if path == "" {
 		return "", errors.New("--bin-path is required")
@@ -41,5 +51,5 @@ func CanonicalExecutablePath(path string) (string, error) {
 		return "", wrappedErr
 	}
 
-	return canonicalPath, nil
+	return launcher.InstalledPath(canonicalPath), nil
 }

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"goodkind.io/agent-gate/internal/launcher"
 )
 
 // ErrServiceAbsent is the typed result of a missing service or daemon query.
@@ -330,6 +332,8 @@ func waitForResetServiceAbsence(
 
 func daemonPIDs(ctx context.Context, options ServiceStatusOptions) ([]int, error) {
 	options = normalizeServiceStatus(options)
+	// The daemon is the full program, also when agents start the hook client.
+	program := launcher.FullPath(options.BinaryPath)
 	// The executable file identifies symlink-launched processes independently of argv.
 	// Exclude this reset process, which runs the same installed executable.
 	output, err := options.Runner.OutputContext(
@@ -344,7 +348,7 @@ func daemonPIDs(ctx context.Context, options ServiceStatusOptions) ([]int, error
 		"-d",
 		"txt",
 		"--",
-		options.BinaryPath,
+		program,
 	)
 	var exitError *exec.ExitError
 	if errors.Is(err, ErrServiceAbsent) ||

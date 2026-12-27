@@ -5,17 +5,18 @@ on:
   workflow_dispatch:
 jobs:
   release:
-    uses: agoodkind/go-makefile/.github/workflows/_release.yml@main
+    uses: agoodkind/go-makefile/.github/workflows/_release_modules.yml@main
     permissions:
       contents: write
       id-token: write
       attestations: write
     secrets: inherit
     with:
-      cgo: true
-      apt_packages: libpcre2-dev
+      modules: >-
+        [{"working_directory": ".", "cgo": true, "apt_packages": "libpcre2-dev"},
+        {"working_directory": "hookclient"}]
       require_darwin_codesign: true
-      binary: agent-gate
+      binary: agent-gate agent-gate-hook
 
   auto-update-debian:
     name: Auto Update Debian Trixie

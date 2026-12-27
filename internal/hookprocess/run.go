@@ -18,6 +18,10 @@ import (
 	"goodkind.io/agent-gate/internal/hook"
 )
 
+// ExpiredVariable is set by the hook client when the daemon did not answer in
+// time. The event then has the failure policy without another request.
+const ExpiredVariable = "AGENT_GATE_HOOK_EXPIRED"
+
 // Client evaluates hook events in the daemon.
 type Client interface {
 	ResolveHookEnvironment(
@@ -232,6 +236,13 @@ func (current *process) run(ctx context.Context) int {
 
 	current.cwd = invocation.WorkingDirectory.Value
 	current.call = hook.IdentifyCall(data, current.system, current.argv, environment, invocation)
+	if evidence.getenv != nil && evidence.getenv(ExpiredVariable) != "" {
+		return current.unchecked(
+			hook.FailOpenReasonRPCFailed,
+			"agent-gate: the daemon did not answer the hook client in time",
+		)
+	}
+
 	client, err := current.connect(ctx)
 	if err != nil {
 		return current.unchecked(

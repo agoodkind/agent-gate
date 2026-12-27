@@ -56,7 +56,9 @@ struct Frame {
 }
 
 fn put_frame(output: &mut Vec<u8>, kind: u8, flags: u8, stream: u32, payload: &[u8]) {
-    let size = u32::try_from(payload.len()).unwrap_or(u32::MAX).to_be_bytes();
+    let size = u32::try_from(payload.len())
+        .unwrap_or(u32::MAX)
+        .to_be_bytes();
     output.extend_from_slice(&size[1..]);
     output.push(kind);
     output.push(flags);
@@ -75,14 +77,13 @@ fn put_header(output: &mut Vec<u8>, name: &str, value: &str) {
 }
 
 fn big_endian(bytes: &[u8]) -> u32 {
-    bytes.iter().fold(0, |value, byte| value << 8 | u32::from(*byte))
+    bytes
+        .iter()
+        .fold(0, |value, byte| value << 8 | u32::from(*byte))
 }
 
 impl<'a> Connection<'a> {
-    pub fn open(
-        path: &Path,
-        remaining: &'a dyn Fn() -> Option<Duration>,
-    ) -> Result<Self, Failure> {
+    pub fn open(path: &Path, remaining: &'a dyn Fn() -> Option<Duration>) -> Result<Self, Failure> {
         Ok(Self {
             // A stopped daemon must select the failure policy, also when a full
             // connection queue would return the same error as a time limit.
@@ -114,7 +115,11 @@ impl<'a> Connection<'a> {
         let mut headers = Vec::with_capacity(160);
         put_header(&mut headers, ":method", "POST");
         put_header(&mut headers, ":scheme", "http");
-        put_header(&mut headers, ":path", &format!("/agentgate.AgentGateD/{method}"));
+        put_header(
+            &mut headers,
+            ":path",
+            &format!("/agentgate.AgentGateD/{method}"),
+        );
         put_header(&mut headers, ":authority", "localhost");
         put_header(&mut headers, "content-type", "application/grpc");
         put_header(&mut headers, "te", "trailers");
@@ -148,7 +153,10 @@ impl<'a> Connection<'a> {
         let mut rest = body;
         while !rest.is_empty() {
             let window = self.shared_window.min(self.stream_window);
-            let size = usize::try_from(window).unwrap_or(0).min(FRAME_LIMIT).min(rest.len());
+            let size = usize::try_from(window)
+                .unwrap_or(0)
+                .min(FRAME_LIMIT)
+                .min(rest.len());
             if size == 0 {
                 self.write(output)?;
                 self.receive(stream, answer)?;
@@ -245,7 +253,12 @@ impl<'a> Connection<'a> {
             self.used = 0;
         }
 
-        Ok(Frame { kind, flags, stream, payload })
+        Ok(Frame {
+            kind,
+            flags,
+            stream,
+            payload,
+        })
     }
 
     /// Reads until the buffer has this number of unused bytes.
@@ -275,7 +288,10 @@ fn data_of(frame: &Frame) -> Result<&[u8], Failure> {
     }
 
     let (padding, rest) = frame.payload.split_first().ok_or(Failure::Unusual)?;
-    let size = rest.len().checked_sub(usize::from(*padding)).ok_or(Failure::Unusual)?;
+    let size = rest
+        .len()
+        .checked_sub(usize::from(*padding))
+        .ok_or(Failure::Unusual)?;
 
     Ok(&rest[..size])
 }
