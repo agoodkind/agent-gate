@@ -1,12 +1,11 @@
 name: Upgrade
 
-# Test an update from earlier public releases to the signed builds of a commit.
-# This workflow does not publish a release.
+# Test an update from earlier public releases on Linux.
 on:
-  workflow_dispatch:
   push:
     branches-ignore: [main]
     paths:
+      - .github/workflows/_upgrade.yml
       - .github/workflows/release.yml
       - .github/workflows/upgrade.yml
       - hookclient/**
@@ -20,82 +19,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tag:
-    name: Tag
-    runs-on: ubuntu-24.04
-    permissions: {}
-    outputs:
-      tag: ${{ steps.tag.outputs.tag }}
-    steps:
-      # The updater requires the short commit at the end of the tag.
-      - id: tag
-        run: echo "tag=$(date -u +%Y%m%d%H%M)-fff-${GITHUB_SHA::7}" >> "${GITHUB_OUTPUT}"
-
-  compile:
-    name: Compile ${{ matrix.module.directory }}
-    needs: tag
-    strategy:
-      matrix:
-        module:
-          - { directory: ".", cgo: true, packages: libpcre2-dev }
-          - { directory: hookclient, cgo: false, packages: "" }
-    permissions:
-      contents: read
-    uses: agoodkind/go-makefile/.github/workflows/_build.yml@main
-    with:
-      apt_packages: ${{ matrix.module.packages }}
-      cgo: ${{ matrix.module.cgo }}
-      platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
-      release_tag: ${{ needs.tag.outputs.tag }}
-      working_directory: ${{ matrix.module.directory }}
-
-  package:
-    name: Package ${{ matrix.directory }}
-    needs: [tag, compile]
-    strategy:
-      matrix:
-        directory: [".", hookclient]
+  linux:
+    name: Linux
+    uses: ./.github/workflows/_upgrade.yml
     permissions:
       contents: read
       id-token: write
       attestations: write
-    uses: agoodkind/go-makefile/.github/workflows/_package.yml@main
     secrets: inherit
     with:
-      platforms: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
-      release_tag: ${{ needs.tag.outputs.tag }}
-      require_darwin_codesign: true
-      working_directory: ${{ matrix.directory }}
-
-  upgrade:
-    name: ${{ matrix.runner }} from ${{ matrix.from || 'latest' }}
-    needs: [tag, package]
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
-        from: ["", 202612240349-123-808b820, 202611212346-108-eb44535]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          path: archives
-          pattern: release*
-          merge-multiple: true
-      # Linux starts user services only for a user with a session.
-      - name: Start the user service manager
-        if: runner.os == 'Linux'
-        run: |
-          sudo loginctl enable-linger "$(id -un)"
-          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "${GITHUB_ENV}"
-          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "${GITHUB_ENV}"
-      - name: Upgrade
-        env:
-          FROM_VERSION: ${{ matrix.from }}
-          GITHUB_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.tag.outputs.tag }}
-        run: python3 scripts/upgrade_test.py --archives archives --tag "${TAG}" --from-version "${FROM_VERSION}"
+      platforms: linux/amd64 linux/arm64
+      runners: '["ubuntu-24.04", "ubuntu-24.04-arm"]'

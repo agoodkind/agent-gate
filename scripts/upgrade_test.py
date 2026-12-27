@@ -41,6 +41,7 @@ CLIENT_LIMIT_BYTES = 8 * 1024 * 1024
 WAIT_SECONDS = 420
 SETTLE_SECONDS = 5
 HOOK_TIMEOUT_SECONDS = 30
+LATEST = "latest"
 MARKER = "upgrade-test-block"
 FIRST_RESTART = "restart into the update"
 RULE = f"""
@@ -209,6 +210,20 @@ class Hooks:
         return wrong
 
 
+def start_service_manager() -> None:
+    """Start the systemd manager of this user.
+
+    Linux starts it only for a user with a session. macOS runners have a session.
+    """
+    if IS_MAC:
+        return
+    folder = Path(f"/run/user/{os.getuid()}")
+    os.environ["XDG_RUNTIME_DIR"] = str(folder)
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={folder}/bus"
+    run("sudo", "loginctl", "enable-linger", str(os.getuid()))
+    wait_for("the user service manager", (folder / "bus").exists)
+
+
 def service_restart() -> None:
     """Restart the service with its own manager."""
     if IS_MAC:
@@ -282,10 +297,13 @@ def make_update_due() -> None:
 def install(from_version: str) -> None:
     """Install the earlier release with the public installer of that release."""
     script = Path("public-install.sh").resolve()
-    source = from_version or "main"
+    source = from_version
+    arguments = ["--version", from_version]
+    if from_version == LATEST:
+        source = "main"
+        arguments = []
     address = f"https://raw.githubusercontent.com/{REPOSITORY}/{source}/install.sh"
     run("curl", "-fsSL", "-o", str(script), address)
-    arguments = ["--version", from_version] if from_version else []
     with open(os.devnull) as empty:
         done = subprocess.run(["bash", str(script), *arguments], stdin=empty, check=False)
     if done.returncode != 0:
@@ -301,13 +319,14 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--archives", type=Path, required=True)
     parser.add_argument("--tag", required=True)
-    parser.add_argument("--from-version", default="")
+    parser.add_argument("--from-version", default=LATEST)
     options = parser.parse_args()
 
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("run this test only on a disposable GitHub runner")
 
     server = ReleaseServer(options.archives, options.tag)
+    start_service_manager()
     install(options.from_version)
     print("installed:", version(GATE), "| service:", service_version(), "|", platform.platform())
     hooks = Hooks()

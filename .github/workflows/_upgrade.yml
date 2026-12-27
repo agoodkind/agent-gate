@@ -1,0 +1,89 @@
+name: Upgrade steps
+
+# Build and package a commit, and update earlier public releases to it. The caller
+# selects the platforms and the runners. This workflow does not publish a release.
+on:
+  workflow_call:
+    inputs:
+      platforms:
+        description: Space-separated os/arch targets to build.
+        required: true
+        type: string
+      runners:
+        description: JSON array of runner labels that run the update.
+        required: true
+        type: string
+
+jobs:
+  tag:
+    name: Tag
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      # The updater requires the short commit at the end of the tag.
+      - id: tag
+        run: echo "tag=$(date -u +%Y%m%d%H%M)-fff-${GITHUB_SHA::7}" >> "${GITHUB_OUTPUT}"
+
+  compile:
+    name: Compile ${{ matrix.module.directory }}
+    needs: tag
+    strategy:
+      matrix:
+        module:
+          - { directory: ".", cgo: true, packages: libpcre2-dev }
+          - { directory: hookclient, cgo: false, packages: "" }
+    permissions:
+      contents: read
+    uses: agoodkind/go-makefile/.github/workflows/_build.yml@main
+    with:
+      apt_packages: ${{ matrix.module.packages }}
+      cgo: ${{ matrix.module.cgo }}
+      platforms: ${{ inputs.platforms }}
+      release_tag: ${{ needs.tag.outputs.tag }}
+      working_directory: ${{ matrix.module.directory }}
+
+  package:
+    name: Package ${{ matrix.directory }}
+    needs: [tag, compile]
+    strategy:
+      matrix:
+        directory: [".", hookclient]
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: agoodkind/go-makefile/.github/workflows/_package.yml@main
+    secrets: inherit
+    with:
+      platforms: ${{ inputs.platforms }}
+      release_tag: ${{ needs.tag.outputs.tag }}
+      require_darwin_codesign: true
+      working_directory: ${{ matrix.directory }}
+
+  upgrade:
+    name: ${{ matrix.runner }} from ${{ matrix.from }}
+    needs: [tag, package]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+        from: [latest, 202612240349-123-808b820, 202611212346-108-eb44535]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: archives
+          pattern: release*
+          merge-multiple: true
+      - name: Upgrade
+        env:
+          FROM_VERSION: ${{ matrix.from }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: python3 scripts/upgrade_test.py --archives archives --tag "${TAG}" --from-version "${FROM_VERSION}"
