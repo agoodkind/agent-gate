@@ -218,12 +218,13 @@ the real file, and a script can behave differently in the real run. Before the f
 trial, Agent Gate tests that the sandbox stops writes, the network, system services, and
 signals.
 
-### CPU time
+### Reports of the system log
 
-A trial reads the macOS system log to find denied writes, deletes, reads, connections,
-and programs. It does not read the log when the rule selects only `credential` and
-`request` actions, without a `delete_policy` table or the result `observed`. Such a
-trial uses much less CPU time. Without the log, a read that `deny_read` stops has no
+A trial finds denied writes, deletes, reads, connections, and programs in the macOS
+system log. The daemon starts one reader for all trials, and stops it after five minutes
+without a trial. An open reader uses about 2% of one core. A rule that selects only
+`credential` and `request` actions, without a `delete_policy` table or the result
+`observed`, does not need the reader. Without it, a read that `deny_read` stops has no
 report.
 
 ### Commands without a trial

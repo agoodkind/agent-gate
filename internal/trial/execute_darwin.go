@@ -27,6 +27,9 @@ const (
 	// checkTime limits each command that tests the sandbox.
 	checkTime = 3 * time.Second
 	namePart  = "agent-gate-trial-"
+	// quietPart starts the label of a command without a monitor. The reader of the
+	// system log does not select it.
+	quietPart = "agent-gate-quiet-"
 )
 
 var errSandboxCheck = errors.New("the sandbox did not pass its test")
@@ -79,10 +82,12 @@ func Run(ctx context.Context, request Request) (Report, error) {
 
 	var log *monitor
 
-	name := namePart + rand.Text()
+	name := quietPart + rand.Text()
 
 	if request.ReportActions {
-		log, err = startMonitor(ctx, name, space.root)
+		name = namePart + rand.Text()
+
+		log, err = openMonitor(ctx, name, space.root)
 		if err != nil {
 			return report, err
 		}
@@ -322,7 +327,7 @@ func checkSandbox(ctx context.Context, space *workspace, request Request) error 
 		failure, err := space.run(
 			ctx,
 			request,
-			namePart+"check",
+			quietPart+"check",
 			space.root,
 			checkTime,
 			check.arguments,

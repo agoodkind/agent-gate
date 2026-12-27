@@ -286,3 +286,14 @@ func ReadKnownValues(sources []CredentialSource, projects []string) KnownValues 
 func (known KnownValues) Contains(text []byte) bool {
 	return len(known.index.find(text)) > 0
 }
+
+// resolved returns a path without symbolic links, or the same path when it
+// does not exist.
+func resolved(path string) string {
+	result, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return path
+	}
+
+	return result
+}

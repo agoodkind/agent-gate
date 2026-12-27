@@ -435,17 +435,6 @@ func (space *workspace) changeText(text string) string {
 	return changeFolders(text, changes)
 }
 
-// resolved returns a path without symbolic links, or the same path when it
-// does not exist.
-func resolved(path string) string {
-	result, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return path
-	}
-
-	return result
-}
-
 // copied returns the path in a copy for a path inside a copied folder. It
 // returns any other path without a change.
 func (space *workspace) copied(path string) string {
