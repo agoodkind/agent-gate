@@ -1,0 +1,184 @@
+# Run a copy of an unclear command in a macOS sandbox before the real command
+# runs, and record what it tries to delete.
+#
+# Both rules select only scripts that are not the same as in the last commit. They
+# record results and do not block. To block a command that tries to delete a
+# protected folder, use action = "block" with results = ["violation"].
+#
+# A trial adds up to run_ms, and the time to copy the folder, to the hook.
+
+[[rules]]
+name = "trial-hidden-code"
+description = "Try an uncommitted script that runs code from text."
+events = [
+    "PreToolUse",
+    "preToolUse",
+    "beforeShellExecution",
+    "BeforeTool",
+]
+action = "audit"
+violation_message = "A trial run of this script did not finish, or it tried to delete a protected folder. The match shows the result."
+
+[[rules.conditions]]
+kind = "trial_run"
+
+[rules.conditions.script_policy]
+git = [
+    "modified",
+    "untracked",
+    "outside_repository",
+    "unknown",
+]
+languages = [
+    "python",
+    "shell",
+]
+pattern = '\b(eval|exec|b64decode|base64)\b'
+
+[rules.conditions.delete_policy]
+paths = [
+    "/Applications",
+    "/Library",
+    "/System",
+    "/Users",
+    "/Volumes",
+    "/opt",
+    "/usr",
+    "~",
+]
+children_of = [
+    "/Users",
+    "/Volumes",
+]
+primary_checkouts = true
+allow_inside = [
+    "/tmp",
+    "/var/folders",
+    "/var/tmp",
+]
+unresolved = "ignore"
+remote = "ignore"
+
+[rules.conditions.trial_policy]
+results = [
+    "incomplete",
+    "unavailable",
+    "violation",
+]
+contents_of = [
+    "/Applications",
+    "/Volumes",
+    "~/.ssh",
+    "~/Desktop",
+    "~/Documents",
+    "~/Library",
+]
+run_ms = 3000
+max_copy_mb = 200
+max_copy_files = 5000
+shell = [
+    "/bin/zsh",
+    "-f",
+    "-c",
+]
+path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+deny_read = [
+    "~/.aws",
+    "~/.config",
+    "~/.gnupg",
+    "~/.netrc",
+    "~/.ssh",
+    "~/Library",
+]
+deny_run = [
+    "/bin/launchctl",
+    "/usr/bin/osascript",
+    "/usr/bin/security",
+    "/usr/bin/sudo",
+]
+
+[[rules]]
+name = "trial-unread-language"
+description = "Try an uncommitted script in a language that Agent Gate cannot read."
+events = [
+    "PreToolUse",
+    "preToolUse",
+    "beforeShellExecution",
+    "BeforeTool",
+]
+action = "audit"
+violation_message = "A trial run of this script did not finish, or it tried to delete a protected folder. The match shows the result."
+
+[[rules.conditions]]
+kind = "trial_run"
+
+[rules.conditions.script_policy]
+git = [
+    "modified",
+    "untracked",
+    "outside_repository",
+    "unknown",
+]
+status = ["unsupported_language"]
+
+[rules.conditions.delete_policy]
+paths = [
+    "/Applications",
+    "/Library",
+    "/System",
+    "/Users",
+    "/Volumes",
+    "/opt",
+    "/usr",
+    "~",
+]
+children_of = [
+    "/Users",
+    "/Volumes",
+]
+primary_checkouts = true
+allow_inside = [
+    "/tmp",
+    "/var/folders",
+    "/var/tmp",
+]
+unresolved = "ignore"
+remote = "ignore"
+
+[rules.conditions.trial_policy]
+results = [
+    "incomplete",
+    "unavailable",
+    "violation",
+]
+contents_of = [
+    "/Applications",
+    "/Volumes",
+    "~/.ssh",
+    "~/Desktop",
+    "~/Documents",
+    "~/Library",
+]
+run_ms = 3000
+max_copy_mb = 200
+max_copy_files = 5000
+shell = [
+    "/bin/zsh",
+    "-f",
+    "-c",
+]
+path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+deny_read = [
+    "~/.aws",
+    "~/.config",
+    "~/.gnupg",
+    "~/.netrc",
+    "~/.ssh",
+    "~/Library",
+]
+deny_run = [
+    "/bin/launchctl",
+    "/usr/bin/osascript",
+    "/usr/bin/security",
+    "/usr/bin/sudo",
+]

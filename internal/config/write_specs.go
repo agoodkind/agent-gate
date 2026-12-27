@@ -147,6 +147,7 @@ func conditionConsumesCmdWriteTargets(condition *Condition) bool {
 		ConditionKindShellRead,
 		ConditionKindShellDelete,
 		ConditionKindShellScript,
+		ConditionKindTrialRun,
 		ConditionKindGitRefMove:
 		return false
 	}

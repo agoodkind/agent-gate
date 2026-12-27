@@ -1,0 +1,39 @@
+(version 1)
+(allow default)
+
+; Write only inside the temporary folder of this trial.
+(deny file-write* (with message {{.Label}}))
+(allow file-write*
+    (literal "/dev/null") (literal "/dev/tty") (subpath {{.Folder}}))
+
+; Do not contact another program, a service, or another computer.
+(deny network* (with message {{.Label}}))
+(deny mach-lookup (with message {{.Label}}))
+(deny mach-register (with message {{.Label}}))
+(deny appleevent-send (with message {{.Label}}))
+(deny iokit-open (with message {{.Label}}))
+(deny signal (with message {{.Label}}))
+(allow signal (target same-sandbox))
+{{- if .DenyRead}}
+
+; Do not read the folders in deny_read.
+(deny file-read* (with message {{.Label}})
+{{- range .DenyRead}}
+    (subpath {{.}})
+{{- end}})
+(allow file-read* (subpath {{.Folder}}))
+{{- end}}
+{{- if .DenyRun}}
+
+; Do not start the programs in deny_run.
+(deny process-exec (with message {{.Label}})
+{{- range .DenyRun}}
+    (literal {{.}})
+{{- end}})
+{{- end}}
+
+; Use only a terminal that this sandbox created.
+(allow pseudo-tty)
+(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))
+(allow file-read* file-write* file-ioctl
+    (require-all (regex #"^/dev/ttys[0-9]+") (extension "com.apple.sandbox.pty")))

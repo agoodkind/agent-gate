@@ -113,6 +113,8 @@ type FieldSet struct {
 	protectedSource      func(string) bool
 	// scripts shares the script files between the rules of one event.
 	scripts *scriptMemo
+	// trials shares the trial results between the checks of one event.
+	trials *trialMemo
 }
 
 // FirstString returns the user-facing path and value of the first selector

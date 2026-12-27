@@ -29,10 +29,10 @@ func compileCondition(
 	}
 
 	switch ConditionKind(condition.Kind) {
-	case ConditionKindRegex, ConditionKindCommand, ConditionKindProject, ConditionKindDiff,
+	case ConditionKindRegex, ConditionKindCommand, ConditionKindProject, ConditionKindExec,
 		ConditionKindShellRead, ConditionKindShellWrite, ConditionKindShellDelete,
-		ConditionKindShellScript, ConditionKindExec, ConditionKindGitDefaultBranch,
-		ConditionKindGitPrimaryCheckout, ConditionKindGitRefMove, ConditionKindInfer:
+		ConditionKindShellScript, ConditionKindTrialRun, ConditionKindInfer, ConditionKindDiff,
+		ConditionKindGitDefaultBranch, ConditionKindGitPrimaryCheckout, ConditionKindGitRefMove:
 	default:
 		log.Error(
 			"compile condition kind failed",

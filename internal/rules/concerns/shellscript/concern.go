@@ -163,7 +163,9 @@ func (facts *Facts) Select(policy *config.ScriptPolicy) []*Script {
 		if allows(policy.Status, string(script.Status)) &&
 			allows(policy.Languages, script.Lang.String()) &&
 			(len(policy.Git) == 0 || allows(policy.Git, string(script.Git()))) &&
-			(!policy.UnknownCommands || script.HasUnknownCommand()) {
+			(!policy.UnknownCommands || script.HasUnknownCommand()) &&
+			(policy.Pattern == "" ||
+				policy.CompiledPattern().MatchString(string(script.Content))) {
 			selected = append(selected, script)
 		}
 	}

@@ -4,10 +4,12 @@ package shelldelete
 
 import (
 	"os"
+	"slices"
 	"strings"
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/gitbranch"
+	"goodkind.io/agent-gate/internal/rules/canonpath"
 	"goodkind.io/gksyntax/shelldecomp"
 )
 
@@ -84,6 +86,38 @@ func Select(
 	}
 
 	return selected
+}
+
+// ExpandHome replaces ~ at the start of each path with the home folder.
+//
+// It omits a path with ~ when the home folder is unknown.
+//
+//   - ~/.ssh returns /Users/person/.ssh.
+//   - /usr/bin/sudo returns the same path.
+func ExpandHome(paths []string) []string {
+	return expandHome(paths, homeFolder())
+}
+
+// Inside reports whether a path is inside one of the folders.
+//
+// It returns false for a path inside AllowInside of the policy.
+//
+//   - /a/b/file returns true for the folder /a.
+//   - /c/file returns false for the same folder.
+func Inside(path string, folders []string, policy *config.DeletePolicy) bool {
+	home := homeFolder()
+	location := entryPath(path)
+
+	if newSelector(policy, home, nil).allows(location, nil) {
+		return false
+	}
+
+	return slices.ContainsFunc(
+		expandHome(folders, home),
+		func(folder string) bool {
+			return isInside(location, canonpath.Resolve("", folder).Canonical)
+		},
+	)
 }
 
 // targetSpan finds the source text of a target. Text from embedded code can

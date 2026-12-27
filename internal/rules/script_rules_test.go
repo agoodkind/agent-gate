@@ -203,7 +203,7 @@ func TestScriptPolicyValidation(t *testing.T) {
 	missing := strings.Split(scriptRule("shell_script", ""), "[rules.conditions.script_policy]")[0]
 	cases := map[string]string{
 		missing:                   "requires a script_policy table",
-		scriptRule("project", ""): "requires kind shell_script or shell_delete",
+		scriptRule("project", ""): "requires kind shell_script, shell_delete, or trial_run",
 		scriptRule("shell_script", "git = [\"new\"]\n"):         "script_policy.git",
 		scriptRule("shell_script", "status = [\"bad\"]\n"):      "script_policy.status",
 		scriptRule("shell_script", "languages = [\"cobol\"]\n"): "script_policy.languages",

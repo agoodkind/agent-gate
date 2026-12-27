@@ -16,7 +16,7 @@ const (
 
 var (
 	errDeletePolicyMissing = errors.New("shell_delete requires a delete_policy table")
-	errDeletePolicyKind    = errors.New("delete_policy requires kind shell_delete")
+	errDeletePolicyKind    = errors.New("delete_policy requires kind shell_delete or trial_run")
 	errDeletePolicyEmpty   = errors.New("delete_policy does not select any target")
 	errDeletePolicyFact    = errors.New("must be match or ignore")
 	errDeletePolicyPath    = errors.New("must be absolute or start with ~/, without a glob")
@@ -53,6 +53,10 @@ func validateTargetConfig(ruleName string, index int, condition *Condition) erro
 		return err
 	}
 
+	if err := validateTrialPolicy(ruleName, index, condition); err != nil {
+		return err
+	}
+
 	return validateDeletePolicy(ruleName, index, condition)
 }
 
@@ -79,7 +83,7 @@ func checkDeletePolicy(condition *Condition) error {
 		return nil
 	}
 
-	if !isDelete {
+	if !isDelete && ConditionKind(condition.Kind) != ConditionKindTrialRun {
 		return errDeletePolicyKind
 	}
 

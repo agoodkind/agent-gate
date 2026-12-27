@@ -135,6 +135,7 @@ type Condition struct {
 	MatchUnresolved   *bool              `toml:"match_unresolved"`
 	DeletePolicy      *DeletePolicy      `toml:"delete_policy"`
 	ScriptPolicy      *ScriptPolicy      `toml:"script_policy"`
+	TrialPolicy       *TrialPolicy       `toml:"trial_policy"`
 
 	// Exec condition fields. Command is the argv executed synchronously as an
 	// external validator (no shell). TimeoutMs bounds the run. RetryCount is the
