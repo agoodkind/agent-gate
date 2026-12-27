@@ -254,6 +254,48 @@ func TestLoadLimits(t *testing.T) {
 	}
 }
 
+// TestCopyStops checks that a copy between volumes stops with the trial.
+func TestCopyStops(t *testing.T) {
+	t.Parallel()
+
+	source := t.TempDir()
+	writeFile(t, filepath.Join(source, "a"), "a")
+	writeFile(t, filepath.Join(source, "b"), "b")
+
+	if err := os.Symlink("a", filepath.Join(source, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	stopped := errors.New("no time left")
+	opened := 0
+	files := limitedFiles{
+		files: os.DirFS(source),
+		check: func() error {
+			opened++
+			if opened > 2 {
+				return stopped
+			}
+
+			return nil
+		},
+	}
+
+	if err := os.CopyFS(filepath.Join(t.TempDir(), "copy"), files); !errors.Is(err, stopped) {
+		t.Errorf("copy error = %v, want %v", err, stopped)
+	}
+
+	files.check = func() error { return nil }
+	target := filepath.Join(t.TempDir(), "copy")
+
+	if err := os.CopyFS(target, files); err != nil {
+		t.Fatal(err)
+	}
+
+	if link, err := os.Readlink(filepath.Join(target, "link")); err != nil || link != "a" {
+		t.Errorf("copied link = %q, %v", link, err)
+	}
+}
+
 func writeFile(t *testing.T, path string, content string) {
 	t.Helper()
 

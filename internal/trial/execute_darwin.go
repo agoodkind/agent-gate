@@ -21,6 +21,9 @@ import (
 const (
 	// maximumRuns is the number of trials that run at the same time.
 	maximumRuns = 2
+	// maximumTime limits a whole trial, with the time to wait and to copy. The hook
+	// waits longer than this for an answer.
+	maximumTime = 7 * time.Second
 	// checkTime limits each command that tests the sandbox.
 	checkTime = 3 * time.Second
 	namePart  = "agent-gate-trial-"
@@ -45,6 +48,9 @@ var (
 //   - A script that returns an error has a reason in Incomplete.
 func Run(ctx context.Context, request Request) (Report, error) {
 	report := Report{Actions: nil, Incomplete: ""}
+
+	ctx, cancel := context.WithTimeout(ctx, maximumTime)
+	defer cancel()
 
 	select {
 	case runSlots <- struct{}{}:
@@ -205,7 +211,7 @@ func (space *workspace) run(
 		case <-timeout.C:
 			return "the command did not finish in " + limit.String(), nil
 		case <-ctx.Done():
-			return "the hook ended before the command finished", nil
+			return "the trial did not finish in time", nil
 		}
 	}
 }

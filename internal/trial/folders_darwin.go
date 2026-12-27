@@ -214,7 +214,8 @@ func (space *workspace) add(ctx context.Context, request Request, folder string)
 	// A clone shares its data with the source until one of them changes. It needs
 	// both folders on one volume.
 	if unix.Clonefile(source, target, unix.CLONE_NOFOLLOW) != nil {
-		if err := os.CopyFS(target, os.DirFS(source)); err != nil {
+		files := limitedFiles{files: os.DirFS(source), check: ctx.Err}
+		if err := os.CopyFS(target, files); err != nil {
 			slog.ErrorContext(ctx, "copy trial source failed", "err", err)
 
 			return fmt.Errorf("copy source folder: %w", err)
@@ -229,6 +230,72 @@ func (space *workspace) add(ctx context.Context, request Request, folder string)
 	)
 
 	return nil
+}
+
+// limitedFiles stops a copy when check returns an error. A copy between two
+// volumes can take longer than the trial.
+type limitedFiles struct {
+	files fs.FS
+	check func() error
+}
+
+// Open opens a file when check allows it.
+//
+// A copy opens each file once, and the error of check then ends the copy.
+//
+// Example error text:
+//
+//	"copy stopped: context deadline exceeded"
+func (limited limitedFiles) Open(name string) (fs.File, error) {
+	if err := limited.check(); err != nil {
+		slog.Warn("trial copy stopped", "err", err)
+
+		return nil, fmt.Errorf("copy stopped: %w", err)
+	}
+
+	file, err := limited.files.Open(name)
+	if err != nil {
+		slog.Warn("open trial source file failed", "err", err)
+
+		return nil, fmt.Errorf("open source file: %w", err)
+	}
+
+	return file, nil
+}
+
+// ReadLink returns the target of a symbolic link.
+//
+// It does not check whether the target exists.
+//
+// Example result:
+//
+//	"../shared/config"
+func (limited limitedFiles) ReadLink(name string) (string, error) {
+	target, err := fs.ReadLink(limited.files, name)
+	if err != nil {
+		slog.Warn("read trial source link failed", "err", err)
+
+		return "", fmt.Errorf("read source link: %w", err)
+	}
+
+	return target, nil
+}
+
+// Lstat returns the facts of a file.
+//
+// It does not follow a symbolic link.
+//
+//   - A link to a folder returns the facts of the link.
+//   - A missing file returns an error.
+func (limited limitedFiles) Lstat(name string) (fs.FileInfo, error) {
+	info, err := fs.Lstat(limited.files, name)
+	if err != nil {
+		slog.Warn("read trial source facts failed", "err", err)
+
+		return nil, fmt.Errorf("read source facts: %w", err)
+	}
+
+	return info, nil
 }
 
 // measure returns the paths inside a folder and the size of its files.
