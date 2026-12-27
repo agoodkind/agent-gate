@@ -394,6 +394,8 @@ github.com/xanzy/ssh-agent v0.3.3 h1:+/15pJfg/RsTxqYcX6fHqOXZwwMP+2VyYWJeWM2qQFM
 github.com/xanzy/ssh-agent v0.3.3/go.mod h1:6dzNDKs0J9rVPHPhaGCukekBHKqfl+L3KghI1Bc68Uw=
 github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78 h1:ilQV1hzziu+LLM3zUTJ0trRztfwgjqKnBWNtSRkbmwM=
 github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78/go.mod h1:aL8wCCfTfSfmXjznFBSZNN13rSJjlIOI1fUNAtF7rmI=
+github.com/yuin/goldmark v1.8.8 h1:3d904NfCeRD2QNSLf6VB0NRJlQTiYQZG5rBdaiaA5CI=
+github.com/yuin/goldmark v1.8.8/go.mod h1:ip/1k0VRfGynBgxOz0yCqHrbZXhcjxyuS66Brc7iBKg=
 github.com/zalando/go-keyring v0.2.6 h1:r7Yc3+H+Ux0+M72zacZoItR3UDxeWfKTcabvkI8ua9s=
 github.com/zalando/go-keyring v0.2.6/go.mod h1:2TCrxYrbUNYfNS/Kgy/LSrkSQzZ5UPVH85RwfczwvcI=
 go.opentelemetry.io/auto/sdk v1.2.2 h1:ErNn7NW2t1F9CFBLb9iyPMyLRbcEd07l5m/StCe9AEE=
@@ -422,6 +424,8 @@ go.opentelemetry.io/otel/trace v1.48.0 h1:iHfNaHEbGEuR+KbEI9A53POz65oqZN4Et+QcRm
 go.opentelemetry.io/otel/trace v1.48.0/go.mod h1:bwi5DwkYvU0t4AhGnAkfZ4YJDQosiB0zKnba7+bxvTU=
 go.opentelemetry.io/proto/otlp v1.12.0 h1:QCPOHxzH43EdCgIvfayKyU2/2HFG9xgvE5dhI/YF1iM=
 go.opentelemetry.io/proto/otlp v1.12.0/go.mod h1:A3BYvmmDraYqR7B9xZBGvYyXw+fN4Rd7N2uoZLO2dLI=
+go.starlark.net v0.0.0-20261221180255-43101ead1d42 h1:wRVoGafKFJGPHtZ1OG0+SBVtZrlf1No3UP2H1O6UW4Q=
+go.starlark.net v0.0.0-20261221180255-43101ead1d42/go.mod h1:Iue6g6iirlfLoVi/DYCi5/x0h/bAOuWF3dULTKpt2Vo=
 go.step.sm/crypto v0.91.1 h1:ZMMdj/A2rQ+Zr8hyCo4BHJd++c5T8VQIXJ8Sljg57p0=
 go.step.sm/crypto v0.91.1/go.mod h1:Sin2AcA+BgYfx1Ulku2Rt0NwS1ky22joBoETFTG1fD4=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=
@@ -469,8 +473,8 @@ goodkind.io/clyde v0.0.0-20261210054600-ca4a94aa50c9 h1:fZUxdyya+AQInfkwitMDaMSr
 goodkind.io/clyde v0.0.0-20261210054600-ca4a94aa50c9/go.mod h1:0pZ0BkyY2jvina/JQsWmz0lc6u3D4vHmQ2hKzq7cmco=
 goodkind.io/gklog v0.5.1 h1:p3mHC5lSXyH6oGEFhvTqbya8fBEMaSafowgXN3PnNTk=
 goodkind.io/gklog v0.5.1/go.mod h1:ZOhFpBe5xkxnfhwZJPlybM6UkbVpHI3byxOaNC4gS9Y=
-goodkind.io/gksyntax v0.1.1-0.20261226234801-2ed553467713 h1:pPzME9syPotEI0x1emtXPt+Wryt13WIWwkPoe/h1wUQ=
-goodkind.io/gksyntax v0.1.1-0.20261226234801-2ed553467713/go.mod h1:xtEPy/lW+Z5HNq0xCoc7Ewik/w37mR+u4OA/2x4gioo=
+goodkind.io/gksyntax v0.1.1-0.20261227041212-c7d7c4338ca5 h1:N6eXEeKDgEEQCHIen5/FtwxP8nWlUYvgZCmqUUWUt+M=
+goodkind.io/gksyntax v0.1.1-0.20261227041212-c7d7c4338ca5/go.mod h1:MYFCP8/nzav9IHCvVZKR2+wBQgw6zzr9jtELrphlx98=
 goodkind.io/go-makefile v0.1.1 h1:Q4oQIvSjobNCxqyTa1z0dKwkVXC2gm+vd8MUmubsSiM=
 goodkind.io/go-makefile v0.1.1/go.mod h1:YS4arzqT6Kmfci5Pfp0a/DIHXfDqsOS9yf8rH8sMT2M=
 goodkind.io/lm-semantic-search v0.0.0-20261210092845-bd3059c2a308 h1:xBaTUTGOGuMIdySk17R7BeOGaM46Ng3fLKS2asEibsw=

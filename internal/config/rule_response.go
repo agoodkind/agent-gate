@@ -24,7 +24,12 @@ func (r *Rule) OutputText() string {
 	return r.output
 }
 
-var errUnknownAction = errors.New("unknown action")
+var (
+	errUnknownAction          = errors.New("unknown action")
+	errResponseOutputRequired = errors.New(
+		"inject and mutate rules require output, output_file, an exec condition, or a starlark condition",
+	)
+)
 
 // normalizeRuleAction validates the Action field and derives AuditOnly from
 // it. The action field replaces the legacy class field; the previous "sync"
@@ -116,12 +121,13 @@ func resolveRuleOutput(log *slog.Logger, r *Rule, configDirectory string) error 
 		return nil
 	}
 
-	return errors.New("inject and mutate rules require output, output_file, or an exec condition")
+	return errResponseOutputRequired
 }
 
 func ruleHasExecCondition(r *Rule) bool {
 	for index := range r.Conditions {
-		if ConditionKind(r.Conditions[index].Kind) == ConditionKindExec {
+		kind := ConditionKind(r.Conditions[index].Kind)
+		if kind == ConditionKindExec || kind == ConditionKindStarlark {
 			return true
 		}
 	}

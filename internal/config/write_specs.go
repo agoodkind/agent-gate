@@ -140,7 +140,7 @@ func conditionConsumesCmdWriteTargets(condition *Condition) bool {
 	case ConditionKindShellWrite:
 		return true
 	case ConditionKindRegex, ConditionKindExec, ConditionKindGitDefaultBranch,
-		ConditionKindGitPrimaryCheckout, ConditionKindInfer:
+		ConditionKindGitPrimaryCheckout, ConditionKindInfer, ConditionKindStarlark:
 	case ConditionKindCommand,
 		ConditionKindDiff,
 		ConditionKindProject,

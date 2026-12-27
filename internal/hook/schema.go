@@ -865,7 +865,7 @@ func isKnownConditionKind(kind string) bool {
 		config.ConditionKindTrialRun,
 		config.ConditionKindExec, config.ConditionKindGitDefaultBranch,
 		config.ConditionKindGitPrimaryCheckout, config.ConditionKindGitRefMove,
-		config.ConditionKindInfer:
+		config.ConditionKindInfer, config.ConditionKindStarlark:
 		return true
 	default:
 		return false

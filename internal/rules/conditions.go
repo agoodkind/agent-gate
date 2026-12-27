@@ -112,6 +112,8 @@ func conditionGateMatches(
 		return execConditionGateMatch(ctx, fields, rule, conditionIndex, condition)
 	case config.ConditionKindInfer:
 		return inferConditionGateMatch(ctx, fields, rule, conditionIndex, condition)
+	case config.ConditionKindStarlark:
+		return starlarkConditionGateMatch(ctx, fields, rule, condition)
 	default:
 		return false
 	}

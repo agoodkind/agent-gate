@@ -188,6 +188,12 @@ type Condition struct {
 	ContextMaxCharsPerTurn int             `toml:"context_max_chars_per_turn"`
 	ContextOnError         string          `toml:"context_on_error"`
 
+	// Starlark condition fields.
+	Script       string `toml:"script"`
+	ScriptFile   string `toml:"script_file"`
+	MaxSteps     uint64 `toml:"max_steps"`
+	MaxReadBytes int64  `toml:"max_read_bytes"`
+
 	compiled                 *regex.Regexp
 	compiledNot              *regex.Regexp
 	compiledPath             *regex.Regexp
@@ -200,6 +206,8 @@ type Condition struct {
 	contextWorkspaceSelector FieldSelectorSpec
 	contextSessionSelector   FieldSelectorSpec
 	responseJSONValue        TOMLScalarValue
+	starlarkSource           string
+	starlarkFilename         string
 }
 
 // ShellReadSpec describes one configurable shell command shape for the

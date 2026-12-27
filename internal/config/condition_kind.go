@@ -19,4 +19,5 @@ const (
 	ConditionKindGitPrimaryCheckout ConditionKind = "git_primary_checkout"
 	ConditionKindGitRefMove         ConditionKind = "git_ref_move"
 	ConditionKindInfer              ConditionKind = "infer"
+	ConditionKindStarlark           ConditionKind = "starlark"
 )
