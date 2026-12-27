@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -41,8 +40,8 @@ type clientRecorder struct {
 
 	mutex    sync.Mutex
 	requests []proto.Message
-	// silent makes each evaluation wait until the client stops the call.
-	silent bool
+	// delay is the time of each evaluation. The client can stop the call.
+	delay time.Duration
 	// old answers as a release without the call of the Rust client.
 	old bool
 }
@@ -81,10 +80,10 @@ func (server *clientRecorder) EvaluateHook(
 ) (*daemonpb.EvaluateHookResponse, error) {
 	server.keep(request)
 
-	if server.silent {
-		<-ctx.Done()
-
+	select {
+	case <-ctx.Done():
 		return nil, ctx.Err()
+	case <-time.After(server.delay):
 	}
 
 	return &daemonpb.EvaluateHookResponse{
@@ -415,25 +414,67 @@ func TestClientAllowsRecovery(t *testing.T) {
 	}
 }
 
+// saveFallback writes the file of a daemon with this failure policy.
+func saveFallback(t *testing.T, install clientInstallation, policy string) string {
+	t.Helper()
+
+	path := filepath.Join(install.root, "config", "agent-gate", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(policy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.LoadExisting(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	folder := filepath.Join(install.root, "run", "agent-gate")
+	if err := saveHookFallback(folder, hookFallback(cfg)); err != nil {
+		t.Fatal(err)
+	}
+
+	return filepath.Join(folder, fallbackName)
+}
+
 // TestClientWithoutAnswer checks that the client follows the file of the daemon, and
-// that it allows the call without that file.
+// that it allows the call without a file that it can trust.
 func TestClientWithoutAnswer(t *testing.T) {
 	t.Parallel()
 
-	const limit = 700 * time.Millisecond
+	keep := func(string) error { return nil }
 
 	for name, example := range map[string]struct {
 		policy string
-		file   bool
-		silent bool
+		change func(path string) error
 		code   int
 	}{
-		"stopped, without file":   {"", false, false, 0},
-		"stopped":                 {"", true, false, 0},
-		"stopped, block":          {blockPolicy, true, false, blockedCode},
-		"slow":                    {"", true, true, 0},
-		"slow, block":             {blockPolicy, true, true, blockedCode},
-		"stopped, block, no file": {blockPolicy, false, false, 0},
+		"allow": {"", keep, 0},
+		"block": {blockPolicy, keep, blockedCode},
+		"no file": {
+			blockPolicy,
+			func(path string) error { return os.Rename(path, path+"-other") },
+			0,
+		},
+		"other users can write": {
+			blockPolicy,
+			func(path string) error { return os.Chmod(path, 0o622) },
+			0,
+		},
+		"link": {
+			blockPolicy,
+			func(path string) error {
+				if err := os.Rename(path, path+"-target"); err != nil {
+					return err
+				}
+
+				return os.Symlink(path+"-target", path)
+			},
+			0,
+		},
 	} {
 		t.Run(
 			name,
@@ -441,43 +482,11 @@ func TestClientWithoutAnswer(t *testing.T) {
 				t.Parallel()
 
 				install := installPrograms(t)
-				source := fmt.Sprintf(
-					"%s\n[performance.timeouts]\nhook_evaluate_ms = %d\n"+
-						"exec_max_ms = 500\nexec_default_ms = 500\n"+
-						"infer_max_ms = 500\ninfer_default_ms = 500\n",
-					example.policy,
-					limit.Milliseconds(),
-				)
-				path := filepath.Join(install.root, "config", "agent-gate", "config.toml")
-
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				if err := example.change(saveFallback(t, install, example.policy)); err != nil {
 					t.Fatal(err)
 				}
 
-				if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
-					t.Fatal(err)
-				}
-
-				if example.file {
-					cfg, err := config.LoadExisting(path)
-					if err != nil {
-						t.Fatal(err)
-					}
-
-					folder := filepath.Join(install.root, "run", "agent-gate")
-					if err := saveHookFallback(folder, hookFallback(cfg)); err != nil {
-						t.Fatal(err)
-					}
-				}
-
-				if example.silent {
-					serveClient(t, install).silent = true
-				}
-
-				started := time.Now()
 				got := install.start(t, "agent-gate", clientEvent, nil, "managed-hook", "claude")
-				waited := time.Since(started)
-
 				if got.code != example.code || got.stderr == "" {
 					t.Errorf("result = %+v, want exit code %d and a message", got, example.code)
 				}
@@ -485,11 +494,72 @@ func TestClientWithoutAnswer(t *testing.T) {
 				if strings.Contains(got.stdout+got.stderr, "rpc error") {
 					t.Errorf("result = %+v, want a message without a gRPC error", got)
 				}
-
-				if (example.silent && waited < limit) || waited > 10*limit {
-					t.Errorf("waited %s with the limit %s", waited, limit)
-				}
 			},
 		)
+	}
+}
+
+// TestClientIgnoresShortLimit checks that a changed file cannot skip the daemon.
+func TestClientIgnoresShortLimit(t *testing.T) {
+	t.Parallel()
+
+	install := installPrograms(t)
+	serveClient(t, install).delay = 300 * time.Millisecond
+
+	folder := filepath.Join(install.root, "run", "agent-gate")
+	if err := saveHookFallback(folder, &daemonpb.HookFallback{WaitMs: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := install.start(t, "agent-gate", clientEvent, nil, "managed-hook", "claude")
+	if got.code != blockedCode || got.stderr != "blocked\n" {
+		t.Errorf("exit code = %d, stderr = %q, want the daemon answer", got.code, got.stderr)
+	}
+}
+
+// TestClientStopsWaiting checks the limit for a daemon that never answers.
+func TestClientStopsWaiting(t *testing.T) {
+	t.Parallel()
+
+	const minimum = 12 * time.Second
+
+	install := installPrograms(t)
+	serveClient(t, install).delay = time.Hour
+
+	started := time.Now()
+	got := install.start(t, "agent-gate", clientEvent, nil, "managed-hook", "claude")
+
+	if waited := time.Since(started); waited < minimum || waited > 2*minimum {
+		t.Errorf("waited %s, want about %s", waited, minimum)
+	}
+
+	if got.code != 0 || got.stderr == "" {
+		t.Errorf("result = %+v, want an allowed call and a message", got)
+	}
+}
+
+// TestInstructWithin checks that the daemon answers a slow check at its limit.
+func TestInstructWithin(t *testing.T) {
+	t.Parallel()
+
+	late := &daemonpb.HookInstruction{ExitCode: blockedCode}
+
+	for name, instruct := range map[string]func(context.Context) (*daemonpb.HookInstruction, error){
+		"slow": func(context.Context) (*daemonpb.HookInstruction, error) {
+			<-t.Context().Done()
+
+			return nil, t.Context().Err()
+		},
+		"panic": func(context.Context) (*daemonpb.HookInstruction, error) { panic("test") },
+	} {
+		got, err := instructWithin(
+			t.Context(),
+			time.Millisecond,
+			instruct,
+			func(context.Context) *daemonpb.HookInstruction { return late },
+		)
+		if err != nil || got != late {
+			t.Errorf("%s: instruction = %v, error = %v", name, got, err)
+		}
 	}
 }

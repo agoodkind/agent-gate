@@ -5,8 +5,10 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"time"
 
 	"goodkind.io/agent-gate/api/daemonpb"
+	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hook"
 	"goodkind.io/agent-gate/internal/launcher"
 	"goodkind.io/agent-gate/internal/recovery"
@@ -37,7 +39,75 @@ func (s *Server) HookProcess(
 	ctx context.Context,
 	request *daemonpb.HookProcessRequest,
 ) (*daemonpb.HookInstruction, error) {
-	return instructHook(ctx, s, request)
+	var cfg *config.Config
+	if snapshot := s.runtime.Load(); snapshot != nil {
+		cfg = snapshot.cfg
+	}
+
+	return instructWithin(
+		ctx,
+		cfg.HookEvaluateTimeout(),
+		func(ctx context.Context) (*daemonpb.HookInstruction, error) {
+			return instructHook(ctx, s, request)
+		},
+		func(ctx context.Context) *daemonpb.HookInstruction {
+			complete, _ := completeHookRequest(request)
+
+			return writeAnswer(
+				s.unevaluated(
+					ctx,
+					complete,
+					cfg.FailurePolicies(),
+					hook.FailOpenReasonRPCFailed,
+					"the check did not finish within the time limit",
+				),
+			)
+		},
+	)
+}
+
+// instructWithin answers at the time limit of the configuration.
+//
+// The client has a longer limit, because a changed file must not shorten it.
+//
+// Example warning for a slow check:
+//
+//	the check did not finish within the time limit
+func instructWithin(
+	ctx context.Context,
+	limit time.Duration,
+	instruct func(context.Context) (*daemonpb.HookInstruction, error),
+	late func(context.Context) *daemonpb.HookInstruction,
+) (*daemonpb.HookInstruction, error) {
+	type outcome struct {
+		instruction *daemonpb.HookInstruction
+		err         error
+	}
+
+	limited, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+
+	// The channel has space for a result after the limit.
+	finished := make(chan outcome, 1)
+
+	go func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				slog.ErrorContext(ctx, "hook instruction panicked", "err", recovered)
+				finished <- outcome{instruction: late(context.WithoutCancel(ctx)), err: nil}
+			}
+		}()
+
+		instruction, err := instruct(limited)
+		finished <- outcome{instruction: instruction, err: err}
+	}()
+
+	select {
+	case result := <-finished:
+		return result.instruction, result.err
+	case <-limited.Done():
+		return late(context.WithoutCancel(ctx)), nil
+	}
 }
 
 func instructHook(

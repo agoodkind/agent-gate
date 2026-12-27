@@ -11,14 +11,12 @@ package launcher
 
 import (
 	"context"
-	_ "embed" // The client also reads the file with the name of this program.
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 const (
@@ -26,13 +24,10 @@ const (
 	ClientBinary = "agent-gate-hook"
 
 	programName = "agent-gate"
+	// fullName has the value of FULL_PROGRAM in the client.
+	fullName    = "agent-gate-full"
 	programMode = 0o755
 )
-
-//go:embed full-program.txt
-var fullProgramFile string
-
-var fullName = strings.TrimSpace(fullProgramFile)
 
 var (
 	errWrongTeam = errors.New("the hook client does not have the signing team of agent-gate")

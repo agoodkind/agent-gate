@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -16,6 +17,8 @@ import (
 const (
 	fallbackName = "hook-fallback"
 	fallbackMode = 0o600
+	// answerMargin lets the daemon answer at its limit before the client stops.
+	answerMargin = time.Second
 )
 
 // hookFallback returns the actions of the Rust client without an answer.
@@ -39,7 +42,7 @@ func hookFallback(cfg *config.Config) *daemonpb.HookFallback {
 	}
 
 	return &daemonpb.HookFallback{
-		WaitMs:       cfg.HookEvaluateTimeout().Milliseconds(),
+		WaitMs:       (cfg.HookEvaluateTimeout() + answerMargin).Milliseconds(),
 		Instructions: instructions,
 	}
 }

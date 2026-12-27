@@ -12,7 +12,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, exit};
@@ -22,15 +22,20 @@ use prost::Message;
 
 use grpc::messages::{HookFallback, HookInstruction};
 
-/// The file name of the full program, which `internal/launcher` also reads.
-const FULL_PROGRAM: &str = include_str!("../../internal/launcher/full-program.txt").trim_ascii();
+/// The file name of the full program. `fullName` in `internal/launcher` has the same
+/// value, and the comparison test fails when they differ.
+const FULL_PROGRAM: &str = "agent-gate-full";
 /// The largest event that the daemon accepts.
 const MAXIMUM_INPUT: u64 = 4 * 1024 * 1024;
 /// Tells the full program that the daemon did not answer.
 const EXPIRED_VARIABLE: &str = "AGENT_GATE_HOOK_EXPIRED";
 
+/// The file can only increase this time. A shorter time in a changed file would skip
+/// a daemon that is running. The daemon applies a shorter configured limit itself.
+const MINIMUM_WAIT: Duration = Duration::from_secs(12);
+/// The largest file that the daemon writes is much smaller.
+const MAXIMUM_FALLBACK: u64 = 64 * 1024;
 /// The built-in answer allows the call.
-const DEFAULT_WAIT: Duration = Duration::from_secs(12);
 const DEFAULT_STDOUT: &[u8] = b"{}\n";
 const DEFAULT_STDERR: &[u8] = b"agent-gate did not evaluate this call. No rule applied to it.\n";
 
@@ -56,8 +61,8 @@ fn main() {
         let wait = fallback
             .as_ref()
             .and_then(|file| u64::try_from(file.wait_ms).ok())
-            .filter(|wait| *wait > 0)
-            .map_or(DEFAULT_WAIT, Duration::from_millis);
+            .map_or(MINIMUM_WAIT, Duration::from_millis)
+            .max(MINIMUM_WAIT);
         grpc::ask(&folder, request::collect(&arguments, &input), wait)
     } else {
         None
@@ -91,8 +96,28 @@ fn built_in() -> HookInstruction {
     }
 }
 
+/// Reads the file of the daemon. Only this user or the system can own it, and other
+/// users cannot write to it.
 fn read_fallback(folder: &Path) -> Option<HookFallback> {
-    let content = std::fs::read(folder.join("hook-fallback")).ok()?;
+    let file = OpenOptions::new()
+        .read(true)
+        // Do not follow a link, and do not wait for a special file.
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(folder.join("hook-fallback"))
+        .ok()?;
+    let facts = file.metadata().ok()?;
+    // SAFETY: the function has no arguments and cannot fail.
+    let user = unsafe { libc::geteuid() };
+    let trusted = facts.is_file()
+        && (facts.uid() == user || facts.uid() == 0)
+        && facts.mode() & 0o022 == 0
+        && facts.nlink() == 1;
+    if !trusted {
+        return None;
+    }
+
+    let mut content = Vec::new();
+    file.take(MAXIMUM_FALLBACK).read_to_end(&mut content).ok()?;
     HookFallback::decode(content.as_slice()).ok()
 }
 

@@ -95,7 +95,7 @@ The daemon installs the client when a release starts with automatic updates in `
 
 The client starts `agent-gate-full` for every other command, when an older daemon does not know its request, and when `failure_policy` can block a call without an answer.
 
-The daemon writes the time limit and the action for a missing answer to a small file beside its socket. It updates the file after each configuration change. The client follows that file when the daemon does not answer in time. Without the file, the client waits at most 12 seconds and then allows the call. The fail-open log omits calls without an answer that the client allows. If the client cannot be installed, hooks continue to use the full program, and the operational log records `hook client was not installed`.
+The daemon writes the time limit and the action for a missing answer to a small file beside its socket. It updates the file after each configuration change. The client follows that file when the daemon does not answer in time. The client waits at least 12 seconds, and a changed file cannot shorten that time. The daemon applies a shorter `hook_evaluate_ms` itself. The client ignores a file that is a link, that another user owns, or that other users can write to. Without the file, it allows the call. The fail-open log omits calls without an answer that the client allows. If the client cannot be installed, hooks continue to use the full program, and the operational log records `hook client was not installed`.
 
 ## Limits
 
