@@ -7,6 +7,7 @@ name = "agent-gate-hookclient"
 version = "0.0.0"
 dependencies = [
  "hyper-util",
+ "libc",
  "prost",
  "protox",
  "tokio",

@@ -6,20 +6,18 @@
 //! failure policy, the recovery command, and every other command.
 
 mod grpc;
-mod process;
+mod lock;
 mod request;
 
 use std::env;
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, exit};
 use std::time::{Duration, Instant};
-
-use request::Event;
 
 /// The full program, in the folder of this program.
 const FULL_PROGRAM: &str = "agent-gate-full";
@@ -32,9 +30,7 @@ const MAXIMUM_INPUT: u64 = 4 * 1024 * 1024;
 const RECOVERY_NAME: &[u8] = b"AGENT_GATE_RECOVERY_TOKEN";
 /// Tells the full program to apply its failure policy without another request.
 const EXPIRED_VARIABLE: &str = "AGENT_GATE_HOOK_EXPIRED";
-/// The time limit when the configuration does not set one.
-const DEFAULT_LIMIT: Duration = Duration::from_secs(12);
-/// The client reads the configured limit only after this time.
+/// The client asks for the configured limit only after this time.
 const SHORT_WAIT: Duration = Duration::from_secs(1);
 /// The exit code that makes an agent stop the call.
 const BLOCKED: i32 = 2;
@@ -58,9 +54,13 @@ impl From<io::Error> for Failure {
 
 fn main() {
     let arguments: Vec<OsString> = env::args_os().collect();
-    let Some(hint) = request::provider_hint(&arguments) else {
+    // The full program runs every other command.
+    let is_hook = arguments
+        .get(1)
+        .is_some_and(|command| command.as_encoded_bytes().ends_with(b"-hook"));
+    if !is_hook {
         start_full_program(&arguments, None, false);
-    };
+    }
 
     let mut input = Vec::with_capacity(16 * 1024);
     let read = io::stdin()
@@ -72,7 +72,7 @@ fn main() {
         start_full_program(&arguments, Some(&input), false);
     }
 
-    match evaluate(&arguments, hint, &input) {
+    match evaluate(&arguments, &input) {
         Ok(answer) => {
             // The agent can close a stream early. The exit code still applies.
             let _ = io::stdout().write_all(&answer.stdout_data);
@@ -88,7 +88,6 @@ fn main() {
 
 fn evaluate(
     arguments: &[OsString],
-    hint: &'static str,
     input: &[u8],
 ) -> Result<grpc::messages::EvaluateHookResponse, Failure> {
     if contains(input, RECOVERY_NAME) {
@@ -96,28 +95,23 @@ fn evaluate(
     }
 
     let started = Instant::now();
-    let event = Event::collect(arguments, hint, input)?;
+    let mut event = request::collect(arguments, input)?;
     let folder = runtime_folder();
     // The daemon is not replaced while this file has a lock.
-    let _lock = deployment_lock(&folder)?;
+    let _lock = lock::share(&folder)?;
     let remaining = || remaining_time(started);
     let work = async {
         let mut client = grpc::open(folder.join("daemon.sock")).await?;
 
         // JSON can write a dollar sign as itself or as a Unicode escape. The daemon
         // then selects the variables that the command uses.
-        let mut names = Vec::new();
         if input.contains(&b'$') || contains(input, b"\\u") {
-            let answer = client
-                .resolve_hook_environment(event.resolve_request())
-                .await;
-            names = answer
-                .map_err(|_| Failure::Unusual)?
-                .into_inner()
-                .referenced_names;
+            let answer = client.resolve_hook_process(event.clone()).await;
+            let names = answer.map_err(|_| Failure::Unusual)?.into_inner();
+            request::add_paths(&mut event, names.referenced_names);
         }
 
-        let answer = client.evaluate_hook(event.evaluate_request(&names)).await;
+        let answer = client.evaluate_hook_process(event).await;
         Ok(answer.map_err(|_| Failure::Unusual)?.into_inner())
     };
 
@@ -132,34 +126,21 @@ fn remaining_time(started: Instant) -> Option<Duration> {
         return Some(left + Duration::from_millis(1));
     }
 
-    configured_limit()
-        .checked_sub(used)
+    configured_limit()?
+        .checked_sub(started.elapsed())
         .filter(|left| !left.is_zero())
 }
 
-fn configured_limit() -> Duration {
-    let folder = env::var_os("XDG_CONFIG_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
-    let text = folder
-        .and_then(|folder| std::fs::read_to_string(folder.join("agent-gate/config.toml")).ok())
-        .unwrap_or_default();
+/// Asks the full program for the limit, because only that program reads the
+/// configuration.
+fn configured_limit() -> Option<Duration> {
+    let answer = Command::new(full_program().ok()?)
+        .arg("hook-limit")
+        .output()
+        .ok()?;
+    let milliseconds = std::str::from_utf8(&answer.stdout).ok()?;
 
-    text.lines()
-        .filter_map(|line| line.trim().strip_prefix("hook_evaluate_ms"))
-        .filter_map(|rest| rest.trim_start().strip_prefix('='))
-        .filter_map(|value| {
-            value
-                .split('#')
-                .next()?
-                .trim()
-                .replace('_', "")
-                .parse()
-                .ok()
-        })
-        .find(|milliseconds| *milliseconds > 0)
-        .map_or(DEFAULT_LIMIT, Duration::from_millis)
+    milliseconds.trim().parse().ok().map(Duration::from_millis)
 }
 
 fn runtime_folder() -> PathBuf {
@@ -169,30 +150,6 @@ fn runtime_folder() -> PathBuf {
         .find(|value| !value.is_empty())
         .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from)
         .join("agent-gate")
-}
-
-/// Shares the lock of the deployment. The kernel releases it when the file closes.
-fn deployment_lock(folder: &std::path::Path) -> Result<File, Failure> {
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .custom_flags(process::LOCK_FILE_FLAGS)
-        .open(folder.join("deployment.lock"))?;
-    let facts = file.metadata()?;
-    let private = facts.is_file()
-        && facts.mode().trailing_zeros() >= 6
-        && facts.uid() == process::effective_user()
-        && facts.nlink() == 1;
-    if !private {
-        return Err(Failure::Unusual);
-    }
-
-    process::share_lock(&file)?;
-
-    Ok(file)
 }
 
 fn contains(text: &[u8], part: &[u8]) -> bool {
@@ -210,18 +167,22 @@ fn start_full_program(arguments: &[OsString], input: Option<&[u8]>, expired: boo
     exit(BLOCKED);
 }
 
+fn full_program() -> io::Result<PathBuf> {
+    let own_path = env::current_exe()?;
+    let path = own_path.with_file_name(FULL_PROGRAM);
+    if path.exists() {
+        return Ok(path);
+    }
+
+    Ok(own_path.canonicalize()?.with_file_name(FULL_PROGRAM))
+}
+
 fn full_command(
     arguments: &[OsString],
     input: Option<&[u8]>,
     expired: bool,
 ) -> io::Result<Command> {
-    let own_path = env::current_exe()?;
-    let mut path = own_path.with_file_name(FULL_PROGRAM);
-    if !path.exists() {
-        path = own_path.canonicalize()?.with_file_name(FULL_PROGRAM);
-    }
-
-    let mut command = Command::new(path);
+    let mut command = Command::new(full_program()?);
     if let Some(name) = arguments.first() {
         command.arg0(name);
     }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/deployment"
 )
 
@@ -33,6 +34,15 @@ func Run[Route comparable](
 		args := os.Args[1:]
 		if len(args) > 0 && args[0] == "deploy" {
 			code = deployment.Run(args[1:], os.Stderr, authorized(os.Getenv))
+
+			return
+		}
+
+		// The Rust client asks for the time limit when a daemon is slow.
+		if len(args) == 1 && args[0] == "hook-limit" {
+			limit := config.HookEvaluateTimeoutFromFile()
+			_, _ = fmt.Fprintln(os.Stdout, limit.Milliseconds())
+			code = 0
 
 			return
 		}

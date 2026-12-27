@@ -1,9 +1,10 @@
-package launcher_test
+package daemon
 
 import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
@@ -29,22 +31,24 @@ const (
 // logTime is the start of a log line. The two programs run at different times.
 var logTime = regexp.MustCompile(`(?m)^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d `)
 
-// recorder answers hook events and keeps each request.
-type recorder struct {
+// clientRecorder answers hook events and keeps each request.
+type clientRecorder struct {
 	daemonpb.UnimplementedAgentGateDServer
 
 	mutex    sync.Mutex
 	requests []proto.Message
+	// silent makes each evaluation wait until the client stops the call.
+	silent bool
 }
 
-func (server *recorder) keep(request proto.Message) {
+func (server *clientRecorder) keep(request proto.Message) {
 	server.mutex.Lock()
 	defer server.mutex.Unlock()
 
 	server.requests = append(server.requests, request)
 }
 
-func (server *recorder) take() []proto.Message {
+func (server *clientRecorder) take() []proto.Message {
 	server.mutex.Lock()
 	defer server.mutex.Unlock()
 
@@ -54,7 +58,7 @@ func (server *recorder) take() []proto.Message {
 	return requests
 }
 
-func (server *recorder) ResolveHookEnvironment(
+func (server *clientRecorder) ResolveHookEnvironment(
 	_ context.Context,
 	request *daemonpb.ResolveHookEnvironmentRequest,
 ) (*daemonpb.ResolveHookEnvironmentResponse, error) {
@@ -65,11 +69,17 @@ func (server *recorder) ResolveHookEnvironment(
 	}, nil
 }
 
-func (server *recorder) EvaluateHook(
-	_ context.Context,
+func (server *clientRecorder) EvaluateHook(
+	ctx context.Context,
 	request *daemonpb.EvaluateHookRequest,
 ) (*daemonpb.EvaluateHookResponse, error) {
 	server.keep(request)
+
+	if server.silent {
+		<-ctx.Done()
+
+		return nil, ctx.Err()
+	}
 
 	return &daemonpb.EvaluateHookResponse{
 		ExitCode:   blockedCode,
@@ -78,31 +88,57 @@ func (server *recorder) EvaluateHook(
 	}, nil
 }
 
-type result struct {
+func (server *clientRecorder) ResolveHookProcess(
+	ctx context.Context,
+	request *daemonpb.HookProcessRequest,
+) (*daemonpb.ResolveHookEnvironmentResponse, error) {
+	complete, err := completeHookRequest(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+
+	server.keep(complete)
+
+	return server.ResolveHookEnvironment(ctx, nil)
+}
+
+func (server *clientRecorder) EvaluateHookProcess(
+	ctx context.Context,
+	request *daemonpb.HookProcessRequest,
+) (*daemonpb.EvaluateHookResponse, error) {
+	complete, err := completeHookRequest(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+
+	return server.EvaluateHook(ctx, complete)
+}
+
+type clientResult struct {
 	code   int
 	stdout string
 	stderr string
 }
 
-// installation has the client and the full program in one folder.
-type installation struct {
+// clientInstallation has the client and the full program in one folder.
+type clientInstallation struct {
 	root        string
 	environment []string
 }
 
-func (install installation) path(name string) string {
+func (install clientInstallation) path(name string) string {
 	return filepath.Join(install.root, "bin", name)
 }
 
 // start gives both programs the same first argument, because it is a part of the
 // request.
-func (install installation) start(
+func (install clientInstallation) start(
 	t *testing.T,
 	program string,
 	event string,
 	variables []string,
 	arguments ...string,
-) result {
+) clientResult {
 	t.Helper()
 
 	var stdout, stderr bytes.Buffer
@@ -122,14 +158,14 @@ func (install installation) start(
 		t.Fatal(err)
 	}
 
-	return result{
+	return clientResult{
 		code:   command.ProcessState.ExitCode(),
 		stdout: stdout.String(),
 		stderr: logTime.ReplaceAllString(stderr.String(), ""),
 	}
 }
 
-func copyFile(t *testing.T, source string, target string) {
+func copyClientFile(t *testing.T, source string, target string) {
 	t.Helper()
 
 	content, err := os.ReadFile(filepath.Clean(source))
@@ -145,7 +181,7 @@ func copyFile(t *testing.T, source string, target string) {
 
 // installPrograms copies both programs. A socket path has a length limit on
 // macOS, and the default test folder is too long for it.
-func installPrograms(t *testing.T) installation {
+func installPrograms(t *testing.T) clientInstallation {
 	t.Helper()
 
 	client, full := os.Getenv(clientVariable), os.Getenv(fullVariable)
@@ -165,7 +201,7 @@ func installPrograms(t *testing.T) installation {
 		t.Fatal(err)
 	}
 
-	install := installation{
+	install := clientInstallation{
 		root: root,
 		environment: []string{
 			"HOME=" + root,
@@ -183,13 +219,13 @@ func installPrograms(t *testing.T) installation {
 		}
 	}
 
-	copyFile(t, client, install.path("agent-gate"))
-	copyFile(t, full, install.path("agent-gate-full"))
+	copyClientFile(t, client, install.path("agent-gate"))
+	copyClientFile(t, full, install.path("agent-gate-full"))
 
 	return install
 }
 
-func serve(t *testing.T, install installation) *recorder {
+func serveClient(t *testing.T, install clientInstallation) *clientRecorder {
 	t.Helper()
 
 	listener, err := new(net.ListenConfig).Listen(
@@ -201,7 +237,7 @@ func serve(t *testing.T, install installation) *recorder {
 		t.Fatal(err)
 	}
 
-	recorded := new(recorder)
+	recorded := new(clientRecorder)
 	server := grpc.NewServer()
 	daemonpb.RegisterAgentGateDServer(server, recorded)
 
@@ -212,9 +248,9 @@ func serve(t *testing.T, install installation) *recorder {
 	return recorded
 }
 
-// evaluation returns the final request without the path of the program itself,
+// clientEvaluation returns the final request without the path of the program itself,
 // which is the only correct difference.
-func evaluation(t *testing.T, requests []proto.Message) *daemonpb.EvaluateHookRequest {
+func clientEvaluation(t *testing.T, requests []proto.Message) *daemonpb.EvaluateHookRequest {
 	t.Helper()
 
 	if len(requests) == 0 {
@@ -235,9 +271,20 @@ func TestClientSendsRequestOfFullProgram(t *testing.T) {
 	t.Parallel()
 
 	install := installPrograms(t)
-	recorded := serve(t, install)
+	recorded := serveClient(t, install)
 
 	const event = `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`
+
+	list, err := os.ReadFile("../hook/classification-variables.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	every := []string{}
+
+	for name := range strings.FieldsSeq(string(list)) {
+		every = append(every, name+"=value-of-"+name)
+	}
 
 	for name, example := range map[string]struct {
 		event     string
@@ -250,7 +297,8 @@ func TestClientSendsRequestOfFullProgram(t *testing.T) {
 			[]string{"CLAUDE_CODE_ENTRYPOINT=cli", "AI_AGENT=claude", "CODEX_CI="},
 			[]string{"managed-hook", "claude"},
 		},
-		"older command": {event, nil, []string{"codex-hook"}},
+		"every variable": {event, every, []string{"managed-hook", "codex"}},
+		"older command":  {event, nil, []string{"codex-hook"}},
 		"command variables": {
 			strings.Replace(event, "ls", "ls $PROJECT $PRIVATE $ABSENT", 1),
 			[]string{"PROJECT=/work/project", "PRIVATE=private-value"},
@@ -269,7 +317,7 @@ func TestClientSendsRequestOfFullProgram(t *testing.T) {
 			example.variables,
 			example.arguments...,
 		)
-		wantRequest := evaluation(t, recorded.take())
+		wantRequest := clientEvaluation(t, recorded.take())
 
 		got := install.start(
 			t,
@@ -278,7 +326,7 @@ func TestClientSendsRequestOfFullProgram(t *testing.T) {
 			example.variables,
 			example.arguments...,
 		)
-		gotRequest := evaluation(t, recorded.take())
+		gotRequest := clientEvaluation(t, recorded.take())
 
 		if want.code != blockedCode || got != want {
 			t.Errorf("%s: exit code = %d, want %d, and the same output", name, got.code, want.code)
@@ -309,5 +357,48 @@ func TestClientStartsFullProgram(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: result = %+v, want %+v", name, got, want)
 		}
+	}
+}
+
+// TestClientStopsAtConfiguredLimit checks that a silent daemon blocks the call. The
+// client asks the full program for the limit.
+func TestClientStopsAtConfiguredLimit(t *testing.T) {
+	t.Parallel()
+
+	const (
+		event = `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`
+		limit = 1200 * time.Millisecond
+	)
+
+	install := installPrograms(t)
+	serveClient(t, install).silent = true
+
+	folder := filepath.Join(install.root, "config", "agent-gate")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	config := fmt.Sprintf(
+		"[performance.timeouts]\nhook_evaluate_ms = %d\nexec_max_ms = 500\ninfer_max_ms = 500\n",
+		limit.Milliseconds(),
+	)
+	if err := os.WriteFile(
+		filepath.Join(folder, "config.toml"),
+		[]byte(config),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	started := time.Now()
+	got := install.start(t, "agent-gate", event, nil, "managed-hook", "claude")
+	waited := time.Since(started)
+
+	if got.code != blockedCode || !strings.Contains(got.stderr, "did not answer the hook client") {
+		t.Errorf("result = %+v, want a blocked call", got)
+	}
+
+	if waited < limit || waited > 4*limit {
+		t.Errorf("waited %s, want about %s", waited, limit)
 	}
 }

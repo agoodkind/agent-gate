@@ -1743,29 +1743,5 @@ func isConfigRecoveryCommand(command string, cwd string) bool {
 }
 
 func envFingerprint() map[string]string {
-	keys := []string{
-		"AI_AGENT",
-		"CLAUDE_CODE_ENTRYPOINT",
-		"CODEX_CI",
-		"CODEX_THREAD_ID",
-		"COPILOT_OTEL_ENABLED",
-		"COPILOT_OTEL_EXPORTER_TYPE",
-		"COPILOT_OTEL_FILE_EXPORTER_PATH",
-		"CURSOR_MODE",
-		"CURSOR_VERSION",
-		"CURSOR_WORKSPACE_NAME",
-		"GEMINI_CLI",
-		"VSCODE_IPC_HOOK",
-		"VSCODE_PID",
-		"AGENT_GATE_HOOK_EVENT",
-		"AGENT_GATE_HOOK_PROVIDER",
-		"AGENT_GATE_HOOK_REGISTRATION",
-	}
-	out := make(map[string]string)
-	for _, key := range keys {
-		if v := os.Getenv(key); v != "" {
-			out[key] = v
-		}
-	}
-	return out
+	return hook.ClassificationEnvironment(os.Getenv)
 }

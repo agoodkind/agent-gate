@@ -9,6 +9,7 @@ publish = false
 # the threads of the runtime.
 [dependencies]
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+libc = "0.2"
 prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
 tokio = { version = "1", default-features = false, features = ["net", "rt", "time"] }
 tonic = { version = "0.14.11", default-features = false, features = ["channel", "codegen"] }

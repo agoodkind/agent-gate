@@ -17,7 +17,7 @@ compare:
 	go -C .. build -o hookclient/dist/agent-gate-full ./cmd/agent-gate
 	AGENT_GATE_TEST_CLIENT="$(CURDIR)/target/release/agent-gate-hookclient" \
 	AGENT_GATE_TEST_FULL_PROGRAM="$(CURDIR)/dist/agent-gate-full" \
-	go -C .. test -count=1 -run '^TestClient' ./internal/launcher
+	go -C .. test -count=1 -run '^TestClient' ./internal/daemon
 
 release-compile:
 	@bash ../scripts/build-hookclient.sh

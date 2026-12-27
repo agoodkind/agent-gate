@@ -705,7 +705,7 @@ func completeInvocationEnvironment(
 				Name:       name,
 				Value:      filtered[name],
 				Category:   "provider_environment",
-				Source:     "environment",
+				Source:     environmentSource,
 				Provenance: "inherited_environment",
 				Status:     SignalStatusObserved,
 			},

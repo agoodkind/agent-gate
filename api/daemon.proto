@@ -13,6 +13,13 @@ service AgentGateD {
   // EvaluateHook forwards raw hook input to the daemon-owned enforcement engine.
   rpc EvaluateHook(EvaluateHookRequest) returns (EvaluateHookResponse);
 
+  // ResolveHookProcess is ResolveHookEnvironment for the Rust client.
+  rpc ResolveHookProcess(HookProcessRequest) returns (ResolveHookEnvironmentResponse);
+
+  // EvaluateHookProcess is EvaluateHook for the Rust client. The daemon collects
+  // the other facts about the hook process.
+  rpc EvaluateHookProcess(HookProcessRequest) returns (EvaluateHookResponse);
+
   // Status returns process and build metadata for the connected daemon.
   rpc Status(StatusRequest) returns (StatusResponse);
 
@@ -50,6 +57,20 @@ message EvaluateHookRequest {
   repeated string argv = 4;
   map<string, string> env_fingerprint = 5;
   HookInvocationContext invocation_context = 6;
+}
+
+// HookProcessRequest has only the facts that the hook process knows.
+message HookProcessRequest {
+  // raw_json is the raw JSON payload read from hook stdin.
+  bytes raw_json = 1;
+  repeated string argv = 2;
+  string cwd = 3;
+  string executable = 4;
+  int64 parent_pid = 5;
+
+  // environment has the variables that identify an agent, and the paths of the
+  // variables that ResolveHookProcess returned.
+  map<string, string> environment = 6;
 }
 
 message ObservedHookValue {
