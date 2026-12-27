@@ -11,8 +11,8 @@ import "context"
 //
 // Example report and error text:
 //
-//	Report{Deletes: nil, Incomplete: ""}
+//	Report{Actions: nil, Incomplete: ""}
 //	"trial runs need macOS"
 func Run(_ context.Context, _ Request) (Report, error) {
-	return Report{Deletes: nil, Incomplete: ""}, ErrUnsupported
+	return Report{Actions: nil, Incomplete: ""}, ErrUnsupported
 }

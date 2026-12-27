@@ -19,7 +19,6 @@ import (
 const (
 	logProgram     = "/usr/bin/log"
 	sandboxProgram = "/usr/bin/sandbox-exec"
-	deleteAction   = "file-write-unlink"
 	lossEvent      = "lossEvent"
 	// markerWait is the time that one marker has to arrive.
 	markerWait = 200 * time.Millisecond
@@ -35,7 +34,7 @@ var (
 	errMarkerAllowed = errors.New("the sandbox did not stop a test write")
 	errMonitorSilent = errors.New("the system log did not deliver a sandbox report")
 
-	reportPattern = regexp.MustCompile(`(?s)Sandbox: .*? deny\(\d+\) (\S+) ?(.*)$`)
+	reportPattern = regexp.MustCompile(`(?s)Sandbox: .*? (?:deny\(\d+\)|allow) (\S+) ?(.*)$`)
 )
 
 // monitor reads the reports about denied actions for one trial.
@@ -45,7 +44,7 @@ type monitor struct {
 	process *exec.Cmd
 
 	mu      sync.Mutex
-	deletes []string
+	actions []Action
 	markers map[string]bool
 	lost    bool
 	changed chan struct{}
@@ -90,7 +89,7 @@ func startMonitor(ctx context.Context, name string, folder string) (*monitor, er
 		folder:  folder,
 		process: process,
 		mu:      sync.Mutex{},
-		deletes: nil,
+		actions: nil,
 		markers: map[string]bool{},
 		lost:    false,
 		changed: make(chan struct{}, 1),
@@ -156,8 +155,10 @@ func (log *monitor) add(event logEvent) {
 		switch {
 		case label != log.label():
 			log.markers[label] = true
-		case report != nil && report[1] == deleteAction:
-			log.deletes = append(log.deletes, report[2])
+		case report != nil && len(log.actions) < maximumActions:
+			if action, found := reportedAction(report[1], report[2]); found {
+				log.actions = append(log.actions, action)
+			}
 		}
 	}
 
@@ -167,6 +168,30 @@ func (log *monitor) add(event logEvent) {
 	case log.changed <- struct{}{}:
 	default:
 	}
+}
+
+// reportedAction returns the action for one sandbox report. It ignores devices
+// and system services, because every program uses them. It also ignores a read
+// of the size or date of a file, because programs such as lsof read them.
+func reportedAction(operation string, target string) (Action, bool) {
+	kind := ""
+
+	switch {
+	case strings.HasPrefix(target, "/dev/"):
+	case operation == "file-write-unlink":
+		kind = ActionDelete
+	case strings.HasPrefix(operation, "file-write"):
+		kind = ActionWrite
+	case operation == "file-read-data":
+		kind = ActionRead
+	case strings.HasPrefix(operation, "process-exec"):
+		kind = ActionRun
+	case strings.HasPrefix(operation, "network"):
+		kind = ActionConnect
+		target = strings.TrimPrefix(target, "remote:")
+	}
+
+	return Action{Kind: kind, Target: target}, kind != ""
 }
 
 // mark makes one denied write and waits for its report. The log delivers
@@ -212,9 +237,9 @@ func (log *monitor) mark(ctx context.Context, marker string) bool {
 	}
 }
 
-// finish returns the deletes that macOS denied. It reports false when a report
+// finish returns the reported actions. It reports false when a report
 // can be missing.
-func (log *monitor) finish(ctx context.Context) ([]string, bool) {
+func (log *monitor) finish(ctx context.Context) ([]Action, bool) {
 	complete := false
 	for attempt := 0; attempt < endMarkers && !complete; attempt++ {
 		complete = log.mark(ctx, fmt.Sprintf("end%d", attempt))
@@ -223,7 +248,7 @@ func (log *monitor) finish(ctx context.Context) ([]string, bool) {
 	log.mu.Lock()
 	defer log.mu.Unlock()
 
-	return append([]string(nil), log.deletes...), complete && !log.lost
+	return append([]Action(nil), log.actions...), complete && !log.lost
 }
 
 func (log *monitor) stop() {

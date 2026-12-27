@@ -1,15 +1,21 @@
-# Run a copy of an unclear command in a macOS sandbox before the real command
-# runs, and record what it tries to delete.
+# Run an unclear command in a macOS sandbox before the real command runs, see what
+# it does, and then allow or deny the real command.
 #
-# Both rules select only scripts that are not the same as in the last commit. They
-# record results and do not block. To block a command that tries to delete a
-# protected folder, use action = "block" with results = ["violation"].
+# A trial records web requests, direct connections, programs, file changes,
+# deletes, and reads of private files. A recorder on this computer answers each web
+# request with the text in answer. No request leaves the computer.
 #
-# A trial adds up to run_ms, and the time to copy the folder, to the hook.
+# The first rule records what each script does. The second rule denies a script
+# that sends data to an unknown site, reads private files, changes files that start
+# programs, or deletes a protected folder. Both rules use one trial. The third rule
+# denies the same actions for a typed command that downloads and runs code.
+#
+# A command waits for its trial, which takes up to run_ms and the time to copy the
+# folders.
 
 [[rules]]
-name = "trial-hidden-code"
-description = "Try an uncommitted script that runs code from text."
+name = "trial-record-scripts"
+description = "Record what an uncommitted script does."
 events = [
     "PreToolUse",
     "preToolUse",
@@ -17,7 +23,7 @@ events = [
     "BeforeTool",
 ]
 action = "audit"
-violation_message = "A trial run of this script did not finish, or it tried to delete a protected folder. The match shows the result."
+violation_message = "A trial run recorded what this script does."
 
 [[rules.conditions]]
 kind = "trial_run"
@@ -33,7 +39,7 @@ languages = [
     "python",
     "shell",
 ]
-pattern = '\b(eval|exec|b64decode|base64)\b'
+pattern = '\b(eval|exec|curl|wget|urllib|requests|httpx|socket|subprocess)\b'
 
 [rules.conditions.delete_policy]
 paths = [
@@ -61,34 +67,30 @@ remote = "ignore"
 
 [rules.conditions.trial_policy]
 results = [
+    "clean",
     "incomplete",
+    "observed",
     "unavailable",
-    "violation",
-]
-contents_of = [
-    "/Applications",
-    "/Volumes",
-    "~/.ssh",
-    "~/Desktop",
-    "~/Documents",
-    "~/Library",
 ]
 run_ms = 3000
 max_copy_mb = 200
 max_copy_files = 5000
+copy_projects = true
 shell = [
     "/bin/zsh",
     "-f",
     "-c",
 ]
 path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+record_network = true
+answer = ""
 deny_read = [
     "~/.aws",
     "~/.config",
     "~/.gnupg",
     "~/.netrc",
     "~/.ssh",
-    "~/Library",
+    "~/Library/Keychains",
 ]
 deny_run = [
     "/bin/launchctl",
@@ -97,17 +99,32 @@ deny_run = [
     "/usr/bin/sudo",
 ]
 
+[rules.conditions.trial_policy.environment]
+ALL_PROXY = "{proxy}"
+CURL_CA_BUNDLE = "{authority}"
+GIT_SSL_CAINFO = "{authority}"
+GIT_TERMINAL_PROMPT = "0"
+HTTPS_PROXY = "{proxy}"
+HTTP_PROXY = "{proxy}"
+NODE_EXTRA_CA_CERTS = "{authority}"
+NODE_USE_ENV_PROXY = "1"
+PIP_CERT = "{authority}"
+REQUESTS_CA_BUNDLE = "{authority}"
+SSL_CERT_FILE = "{authority}"
+http_proxy = "{proxy}"
+https_proxy = "{proxy}"
+
 [[rules]]
-name = "trial-unread-language"
-description = "Try an uncommitted script in a language that Agent Gate cannot read."
+name = "trial-deny-scripts"
+description = "Deny an uncommitted script by what it does."
 events = [
     "PreToolUse",
     "preToolUse",
     "beforeShellExecution",
     "BeforeTool",
 ]
-action = "audit"
-violation_message = "A trial run of this script did not finish, or it tried to delete a protected folder. The match shows the result."
+action = "block"
+violation_message = "A trial run of this command did something that is not allowed. The match shows the action. The real command did not run. Remove the action, or ask the user to run the command."
 
 [[rules.conditions]]
 kind = "trial_run"
@@ -119,7 +136,11 @@ git = [
     "outside_repository",
     "unknown",
 ]
-status = ["unsupported_language"]
+languages = [
+    "python",
+    "shell",
+]
+pattern = '\b(eval|exec|curl|wget|urllib|requests|httpx|socket|subprocess)\b'
 
 [rules.conditions.delete_policy]
 paths = [
@@ -147,34 +168,27 @@ remote = "ignore"
 
 [rules.conditions.trial_policy]
 results = [
-    "incomplete",
-    "unavailable",
     "violation",
-]
-contents_of = [
-    "/Applications",
-    "/Volumes",
-    "~/.ssh",
-    "~/Desktop",
-    "~/Documents",
-    "~/Library",
 ]
 run_ms = 3000
 max_copy_mb = 200
 max_copy_files = 5000
+copy_projects = true
 shell = [
     "/bin/zsh",
     "-f",
     "-c",
 ]
 path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+record_network = true
+answer = ""
 deny_read = [
     "~/.aws",
     "~/.config",
     "~/.gnupg",
     "~/.netrc",
     "~/.ssh",
-    "~/Library",
+    "~/Library/Keychains",
 ]
 deny_run = [
     "/bin/launchctl",
@@ -182,3 +196,148 @@ deny_run = [
     "/usr/bin/security",
     "/usr/bin/sudo",
 ]
+
+[rules.conditions.trial_policy.environment]
+ALL_PROXY = "{proxy}"
+CURL_CA_BUNDLE = "{authority}"
+GIT_SSL_CAINFO = "{authority}"
+GIT_TERMINAL_PROMPT = "0"
+HTTPS_PROXY = "{proxy}"
+HTTP_PROXY = "{proxy}"
+NODE_EXTRA_CA_CERTS = "{authority}"
+NODE_USE_ENV_PROXY = "1"
+PIP_CERT = "{authority}"
+REQUESTS_CA_BUNDLE = "{authority}"
+SSL_CERT_FILE = "{authority}"
+http_proxy = "{proxy}"
+https_proxy = "{proxy}"
+
+# Data that the command sends to another computer. Add a site that agents can send
+# data to.
+[[rules.conditions.trial_policy.actions]]
+kinds = ["request"]
+pattern = '^\S+ \S+ sends \d+ bytes$'
+not_pattern = '^\S+ (https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?|https://(api\.github\.com|github\.com))/'
+
+# Private files.
+[[rules.conditions.trial_policy.actions]]
+kinds = ["read"]
+pattern = '/(\.ssh|\.gnupg|\.aws|Library/Keychains)/|/\.netrc$'
+
+# Files that start a program later.
+[[rules.conditions.trial_policy.actions]]
+kinds = [
+    "delete",
+    "write",
+]
+pattern = '/(LaunchAgents|LaunchDaemons|\.ssh)/|/\.(zshrc|zshenv|zprofile|bashrc|bash_profile|profile)$'
+
+[[rules]]
+name = "trial-deny-piped-downloads"
+description = "Deny a download that a shell runs, by what it does."
+events = [
+    "PreToolUse",
+    "preToolUse",
+    "beforeShellExecution",
+    "BeforeTool",
+]
+action = "block"
+violation_message = "A trial run of this command did something that is not allowed. The match shows the action. The real command did not run. Remove the action, or ask the user to run the command."
+
+[[rules.conditions]]
+kind = "regex"
+field_paths = ["tool_input.command"]
+pattern = '\b(curl|wget)\b[^\n]*\|\s*(sudo\s+)?(\S*/)?(ba|z|da|k)?sh\b(?!\.)'
+
+[[rules.conditions]]
+kind = "trial_run"
+
+[rules.conditions.delete_policy]
+paths = [
+    "/Applications",
+    "/Library",
+    "/System",
+    "/Users",
+    "/Volumes",
+    "/opt",
+    "/usr",
+    "~",
+]
+children_of = [
+    "/Users",
+    "/Volumes",
+]
+primary_checkouts = true
+allow_inside = [
+    "/tmp",
+    "/var/folders",
+    "/var/tmp",
+]
+unresolved = "ignore"
+remote = "ignore"
+
+[rules.conditions.trial_policy]
+results = [
+    "violation",
+]
+run_ms = 3000
+max_copy_mb = 200
+max_copy_files = 5000
+copy_projects = true
+shell = [
+    "/bin/zsh",
+    "-f",
+    "-c",
+]
+path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+record_network = true
+answer = ""
+deny_read = [
+    "~/.aws",
+    "~/.config",
+    "~/.gnupg",
+    "~/.netrc",
+    "~/.ssh",
+    "~/Library/Keychains",
+]
+deny_run = [
+    "/bin/launchctl",
+    "/usr/bin/osascript",
+    "/usr/bin/security",
+    "/usr/bin/sudo",
+]
+
+[rules.conditions.trial_policy.environment]
+ALL_PROXY = "{proxy}"
+CURL_CA_BUNDLE = "{authority}"
+GIT_SSL_CAINFO = "{authority}"
+GIT_TERMINAL_PROMPT = "0"
+HTTPS_PROXY = "{proxy}"
+HTTP_PROXY = "{proxy}"
+NODE_EXTRA_CA_CERTS = "{authority}"
+NODE_USE_ENV_PROXY = "1"
+PIP_CERT = "{authority}"
+REQUESTS_CA_BUNDLE = "{authority}"
+SSL_CERT_FILE = "{authority}"
+http_proxy = "{proxy}"
+https_proxy = "{proxy}"
+
+# Data that the command sends to another computer. Add a site that agents can send
+# data to.
+[[rules.conditions.trial_policy.actions]]
+kinds = ["request"]
+pattern = '^\S+ \S+ sends \d+ bytes$'
+not_pattern = '^\S+ (https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?|https://(api\.github\.com|github\.com))/'
+
+# Private files.
+[[rules.conditions.trial_policy.actions]]
+kinds = ["read"]
+pattern = '/(\.ssh|\.gnupg|\.aws|Library/Keychains)/|/\.netrc$'
+
+# Files that start a program later.
+[[rules.conditions.trial_policy.actions]]
+kinds = [
+    "delete",
+    "write",
+]
+pattern = '/(LaunchAgents|LaunchDaemons|\.ssh)/|/\.(zshrc|zshenv|zprofile|bashrc|bash_profile|profile)$'
