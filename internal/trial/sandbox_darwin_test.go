@@ -158,7 +158,6 @@ func checkRun(t *testing.T, base string, name string, test runCase) {
 		Request{
 			Command:       "bash " + script,
 			CWD:           source,
-			Source:        source,
 			Folders:       []string{source, filepath.Join(base, "project")},
 			Scripts:       []string{script},
 			WorkFolder:    filepath.Join(base, "work"),
@@ -242,17 +241,12 @@ func TestLoadLimits(t *testing.T) {
 
 	var request Request
 
-	request.Source = large
-	if _, err := load(t.Context(), request); err == nil {
-		t.Error("a source folder over the limit did not return an error")
-	}
-
-	request.Source = ""
+	// The command still runs, and the sandbox reports what it does.
 	request.Folders = []string{large}
 
 	space, err := load(t.Context(), request)
 	if err != nil || len(space.copies) != 0 {
-		t.Errorf("another folder over the limit: copies = %v, error = %v", space.copies, err)
+		t.Errorf("a folder over the limit: copies = %v, error = %v", space.copies, err)
 	}
 }
 

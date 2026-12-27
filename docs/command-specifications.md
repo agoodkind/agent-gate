@@ -158,10 +158,16 @@ A `script_policy` table selects the scripts that start a trial. Without that tab
 trial starts for every command that the earlier conditions of the rule select. A trial
 starts only when no other deterministic rule blocks the command. A rule with
 `action = "audit"` also runs its trial before the real command, and does not repeat it
-later. The command waits for the trial. Rules with the same limits share one trial.
+later. The command waits for the trial.
+
+Rules with the same limits share one trial, which copies the folders and collects the
+reports that all of them need. Different values for these settings start another trial:
+`shell`, `path`, `run_ms`, `max_copy_mb`, `max_copy_files`, `deny_read`, `deny_run`,
+`record_network`, `answer`, and `environment`.
 
 The trial copies the checkout of the script, or the folder of a script outside a
-checkout. The command can write only in the temporary folder that contains the copies.
+checkout. It does not copy a folder over the limits, and the command then reads the real
+folder. The command can write only in the temporary folder that contains the copies.
 It cannot contact another computer or a system service, or signal a program outside the
 sandbox. It receives only the `HOME`, `TMPDIR`, and `PATH` variables and the variables
 in `environment`. Agent Gate checks its output for credentials and does not save

@@ -70,7 +70,7 @@ func TestCredentials(t *testing.T) {
 
 				request.Command = "bash " + script
 				request.CWD = project
-				request.Source = project
+				request.Folders = []string{project}
 				request.Scripts = []string{script}
 				request.WorkFolder = filepath.Join(base, "work")
 				request.Shell = []string{"/bin/bash", "-c"}

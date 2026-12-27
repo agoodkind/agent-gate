@@ -154,15 +154,9 @@ func allowWrites(folder string) {
 }
 
 // load copies the folders, and changes the paths in the copied scripts. It
-// returns an error when it cannot copy Source. It skips another folder that is
-// too large, and the command can then read the real folder and not change it.
+// skips a folder that is too large, and the command can then read the real
+// folder and not change it.
 func (space *workspace) load(ctx context.Context, request Request) error {
-	if request.Source != "" {
-		if err := space.add(ctx, request, request.Source); err != nil {
-			return err
-		}
-	}
-
 	for _, folder := range request.Folders {
 		if space.overlaps(folder) {
 			continue
