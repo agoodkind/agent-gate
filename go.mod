@@ -23,7 +23,7 @@ require (
 	goodkind.io/clyde v0.0.0-20261210054600-ca4a94aa50c9
 	goodkind.io/gklog v0.5.1
 	goodkind.io/gksyntax v0.1.1-0.20261227041212-c7d7c4338ca5
-	goodkind.io/go-makefile v0.1.1
+	goodkind.io/go-makefile v0.1.2-0.20261228012758-9cf257165fa8
 	goodkind.io/lm-semantic-search v0.0.0-20261210092845-bd3059c2a308
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
@@ -67,7 +67,6 @@ require (
 	github.com/go-openapi/validate v1.0.4 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
-	github.com/google/certificate-transparency-go v1.5.0 // indirect
 	github.com/google/go-containerregistry v0.22.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
@@ -87,10 +86,10 @@ require (
 	github.com/sergi/go-diff v1.4.5 // indirect
 	github.com/shibumi/go-pathspec v1.3.0 // indirect
 	github.com/sigstore/protobuf-specs v0.5.3-0.20261112181914-a84bc5ff572a // indirect
-	github.com/sigstore/rekor v1.6.5 // indirect
-	github.com/sigstore/rekor-tiles/v2 v2.4.9 // indirect
+	github.com/sigstore/rekor v1.6.6 // indirect
+	github.com/sigstore/rekor-tiles/v2 v2.4.11 // indirect
 	github.com/sigstore/sigstore v1.11.4 // indirect
-	github.com/sigstore/sigstore-go v1.4.1 // indirect
+	github.com/sigstore/sigstore-go v1.4.2 // indirect
 	github.com/sigstore/timestamp-authority/v2 v2.2.2 // indirect
 	github.com/skeema/knownhosts v1.3.3 // indirect
 	github.com/theupdateframework/go-tuf/v2 v2.6.0 // indirect
@@ -134,7 +133,6 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
-	k8s.io/klog/v2 v2.140.0 // indirect
 	mvdan.cc/sh/v3 v3.15.0 // indirect
 )
 
