@@ -318,8 +318,23 @@ func trialRequest(
 		}
 	}
 
-	policy := condition.TrialPolicy
 	request.CWD = fields.BaseCWD()
+	addTrialSettings(&request, condition)
+
+	if condition.TrialPolicy.CopyProjects {
+		request.Folders = addNew(request.Folders, projects())
+	}
+
+	if len(request.KnownValues) > 0 {
+		request.Projects = projects()
+	}
+
+	return request, true
+}
+
+// addTrialSettings adds the settings that do not depend on the command.
+func addTrialSettings(request *trial.Request, condition *config.Condition) {
+	policy := condition.TrialPolicy
 	request.WorkFolder = filepath.Join(config.DefaultCacheDir(), trialFolder)
 	request.Shell = policy.Shell
 	request.Path = policy.Path
@@ -333,17 +348,38 @@ func trialRequest(
 	request.Answer = policy.Answer
 	request.Environment = policy.Environment
 
-	if policy.CopyProjects {
-		request.Folders = addNew(request.Folders, projects())
-	}
-
 	for _, source := range policy.Credentials {
 		source.Paths = shelldelete.ExpandHome(source.Paths)
 		request.KnownValues = append(request.KnownValues, source)
-		request.Projects = projects()
+	}
+}
+
+// PrepareTrials starts a sandbox for the next typed command, when a rule needs
+// one.
+//
+// macOS needs more time to start a sandbox than to run a short command. The
+// daemon prepares the first one at its start, and after each new configuration.
+//
+//   - A rule checks the output of every command. A sandbox is ready for it.
+//   - A rule checks only scripts. Each script starts its own sandbox.
+func PrepareTrials(ctx context.Context, ruleSet []config.Rule) {
+	var requests []trial.Request
+
+	for index := range ruleSet {
+		for position := range ruleSet[index].Conditions {
+			condition := &ruleSet[index].Conditions[position]
+			if condition.TrialPolicy == nil || condition.ScriptPolicy != nil {
+				continue
+			}
+
+			var request trial.Request
+
+			addTrialSettings(&request, condition)
+			requests = append(requests, request)
+		}
 	}
 
-	return request, true
+	trial.KeepReady(ctx, requests)
 }
 
 // needsReports reports whether the policies select something that only the

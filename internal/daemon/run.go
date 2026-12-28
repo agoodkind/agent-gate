@@ -15,6 +15,7 @@ import (
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/processlock"
+	"goodkind.io/agent-gate/internal/rules"
 )
 
 // Run starts the daemon gRPC server on the XDG runtime Unix socket.
@@ -74,6 +75,7 @@ func Run(log *slog.Logger, cfg *config.Config) error {
 		func() {
 			log.InfoContext(ctx, "daemon listening", "socket", socketPath)
 			srv.StartAuditScheduler(ctx)
+			srv.prepareTrials(ctx)
 		},
 	); err != nil {
 		log.ErrorContext(ctx, "grpc serve failed", "err", err)
@@ -81,6 +83,13 @@ func Run(log *slog.Logger, cfg *config.Config) error {
 	}
 
 	return nil
+}
+
+// prepareTrials starts a sandbox for the rules of the current configuration.
+func (s *Server) prepareTrials(ctx context.Context) {
+	if snapshot := s.runtime.Load(); snapshot != nil {
+		rules.PrepareTrials(ctx, snapshot.cfg.Rules)
+	}
 }
 
 type readinessListener struct {

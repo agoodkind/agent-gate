@@ -2,7 +2,6 @@ package trial
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -64,11 +63,16 @@ func Run(ctx context.Context, request Request) (Report, error) {
 		return report, nil
 	}
 
-	space, err := newWorkspace(request.WorkFolder)
+	// The next trial can use a sandbox that starts after this one ends.
+	defer ready.refill(ctx, request)
+
+	prepared, err := prepareRun(request)
 	if err != nil {
 		return report, err
 	}
-	defer removeFolder(space.root)
+	defer prepared.close()
+
+	space := prepared.space
 
 	if err := checkSandbox(ctx, space, request); err != nil {
 		return report, err
@@ -82,45 +86,35 @@ func Run(ctx context.Context, request Request) (Report, error) {
 
 	var log *monitor
 
-	name := quietPart + rand.Text()
-
 	if request.ReportActions {
-		name = namePart + rand.Text()
-
-		log, err = openMonitor(ctx, name, space.root)
+		log, err = openMonitor(ctx, prepared.name, space.root)
 		if err != nil {
 			return report, err
 		}
 		defer log.stop()
+
+		log.marker = prepared.marker
 	}
 
 	var known *credentialIndex
 
 	if len(request.KnownValues) > 0 {
 		known = readCredentials(request.KnownValues, request.Projects)
-
-		space.output, err = newOutputReader()
-		if err != nil {
-			return report, err
-		}
 	}
 
-	if request.RecordNetwork {
-		space.recorder, err = startRecorder(ctx, space.authority(), request.Answer, known)
-		if err != nil {
-			return report, err
-		}
-		defer space.recorder.stop()
+	if err := space.open(ctx, request); err != nil {
+		return report, err
 	}
+
+	space.recorder.know(known)
 
 	arguments := append(slices.Clone(request.Shell), space.changeText(request.Command))
 
-	report.Incomplete, err = space.run(
+	report.Incomplete, err = prepared.execute(
 		ctx,
 		request,
-		runLabel(name),
+		runLabel(prepared.name),
 		space.copied(request.CWD),
-		request.RunTime,
 		arguments,
 	)
 
@@ -177,6 +171,47 @@ func (space *workspace) actions(
 	return uniqueActions(append(actions, space.missing()...)), complete
 }
 
+// open starts the readers for the output and for the network. It does not open
+// them again.
+func (space *workspace) open(ctx context.Context, request Request) error {
+	var err error
+
+	if space.output == nil && len(request.KnownValues) > 0 {
+		if space.output, err = newOutputReader(); err != nil {
+			return err
+		}
+	}
+
+	if space.recorder == nil && request.RecordNetwork {
+		if space.recorder, err = startRecorder(ctx, space.authority(), request.Answer); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (space *workspace) close() {
+	if space.recorder != nil {
+		space.recorder.stop()
+	}
+
+	if space.output != nil {
+		space.output.stop()
+	}
+}
+
+// startedCommand is a process in a sandbox. The channel has one result after
+// the process ends.
+type startedCommand struct {
+	command *exec.Cmd
+	done    chan error
+}
+
+func (started *startedCommand) ended() bool {
+	return len(started.done) > 0
+}
+
 // run returns the reason why the command did not finish, or an empty string. It
 // never logs the output, which can contain private data.
 func (space *workspace) run(
@@ -187,6 +222,26 @@ func (space *workspace) run(
 	limit time.Duration,
 	arguments []string,
 ) (string, error) {
+	processes := newFamily()
+
+	started, err := space.start(ctx, request, label, cwd, arguments, nil)
+	if err != nil {
+		return "", err
+	}
+
+	return space.wait(ctx, started, processes, limit), nil
+}
+
+// start starts a program in the sandbox. The program can read script as its
+// fourth file.
+func (space *workspace) start(
+	ctx context.Context,
+	request Request,
+	label string,
+	cwd string,
+	arguments []string,
+	script *os.File,
+) (*startedCommand, error) {
 	port := ""
 	if space.recorder != nil {
 		port = space.recorder.port()
@@ -194,12 +249,11 @@ func (space *workspace) run(
 
 	rules, err := profile(label, space.root, port, request)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	// The cleanup must finish after the caller cancels the trial.
 	background := context.WithoutCancel(ctx)
-	processes := newFamily()
 	// #nosec G204 -- the sandbox limits the command, and Run tests the sandbox first.
 	command := exec.CommandContext(
 		background,
@@ -228,16 +282,24 @@ func (space *workspace) run(
 		command.Stderr = space.output.write
 	}
 
+	if script != nil {
+		command.ExtraFiles = []*os.File{script}
+	}
+
 	command.SysProcAttr = new(syscall.SysProcAttr)
 	command.SysProcAttr.Setpgid = true
 
+	slog.DebugContext(ctx, "start trial process", "label", label)
+
+	return startCommand(ctx, command)
+}
+
+func startCommand(ctx context.Context, command *exec.Cmd) (*startedCommand, error) {
 	if err := command.Start(); err != nil {
 		slog.ErrorContext(ctx, "start trial failed", "err", err)
 
-		return "", fmt.Errorf("start trial: %w", err)
+		return nil, fmt.Errorf("start trial: %w", err)
 	}
-
-	defer processes.kill(command.Process.Pid, space.root)
 
 	done := make(chan error, 1)
 
@@ -251,6 +313,20 @@ func (space *workspace) run(
 		done <- command.Wait()
 	}()
 
+	return &startedCommand{command: command, done: done}, nil
+}
+
+// wait returns the reason why the command did not finish, or an empty string.
+// It then stops every process of the command.
+func (space *workspace) wait(
+	ctx context.Context,
+	started *startedCommand,
+	processes *family,
+	limit time.Duration,
+) string {
+	first := started.command.Process.Pid
+	defer processes.kill(first, space.root)
+
 	timeout := time.NewTimer(limit)
 	defer timeout.Stop()
 
@@ -259,18 +335,18 @@ func (space *workspace) run(
 
 	for {
 		select {
-		case err := <-done:
+		case err := <-started.done:
 			if err != nil {
-				return "the command stopped with an error: " + err.Error(), nil
+				return "the command stopped with an error: " + err.Error()
 			}
 
-			return "", nil
+			return ""
 		case <-poll.C:
-			processes.update(command.Process.Pid)
+			processes.update(first)
 		case <-timeout.C:
-			return "the command did not finish in " + limit.String(), nil
+			return "the command did not finish in " + limit.String()
 		case <-ctx.Done():
-			return "the trial did not finish in time", nil
+			return "the trial did not finish in time"
 		}
 	}
 }
@@ -353,6 +429,10 @@ func checkSandbox(ctx context.Context, space *workspace, request Request) error 
 	checkPassed = true
 
 	return nil
+}
+
+func containsAction(actions []Action, wanted Action) bool {
+	return slices.Contains(actions, wanted)
 }
 
 // uniqueActions removes repeated actions and keeps the order.

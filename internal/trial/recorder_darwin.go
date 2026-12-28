@@ -57,7 +57,6 @@ func startRecorder(
 	ctx context.Context,
 	certificatePath string,
 	answer string,
-	known *credentialIndex,
 ) (*recorder, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -107,7 +106,7 @@ func startRecorder(
 		authority: authority,
 		key:       key,
 		answer:    answer,
-		known:     known,
+		known:     nil,
 		mu:        sync.Mutex{},
 		actions:   nil,
 	}
@@ -149,6 +148,26 @@ func (record *recorder) port() string {
 	}
 
 	return port
+}
+
+// know sets the credentials to find in the requests. A recorder can start
+// before its trial, and the credentials can change until then.
+func (record *recorder) know(known *credentialIndex) {
+	if record == nil {
+		return
+	}
+
+	record.mu.Lock()
+	defer record.mu.Unlock()
+
+	record.known = known
+}
+
+func (record *recorder) credentials() *credentialIndex {
+	record.mu.Lock()
+	defer record.mu.Unlock()
+
+	return record.known
 }
 
 func (record *recorder) stop() {
@@ -210,16 +229,18 @@ func (record *recorder) addCredentials(
 ) {
 	var headers strings.Builder
 
+	known := record.credentials()
+
 	for _, values := range request.Header {
 		headers.WriteString(strings.Join(values, "\n") + "\n")
 	}
 
-	for _, source := range record.known.find([]byte(headers.String())) {
+	for _, source := range known.find([]byte(headers.String())) {
 		record.add(ActionKnownValue, "used "+source+" for "+site)
 	}
 
 	sent := append([]byte(request.URL.RequestURI()+"\n"), content...)
-	for _, source := range record.known.find(sent) {
+	for _, source := range known.find(sent) {
 		record.add(ActionKnownValue, "sent "+source+" to "+site)
 	}
 }
