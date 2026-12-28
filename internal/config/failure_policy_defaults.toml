@@ -1,9 +1,7 @@
 # Block a shell command or a file edit when Agent Gate cannot check it.
 #
-# This list omits three reasons:
-#
-# - daemon_unavailable and rpc_failed: the daemon did not answer, and the call runs.
-# - verdict_not_recorded: the rules allowed the call, and only its record is missing.
+# This list omits daemon_unavailable and rpc_failed. The daemon did not answer, and
+# the call runs.
 [[failure_policy]]
 action = "block"
 events = ["PreToolUse", "preToolUse", "beforeShellExecution", "BeforeTool"]
@@ -14,6 +12,5 @@ reasons = [
     "panic_recovered",
     "config_unusable",
     "payload_unreadable",
-    "intake_write_failed",
 ]
 message = "The call did not run. Retry the same call. If it fails again, stop and tell the user that Agent Gate is not working."

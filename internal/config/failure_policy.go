@@ -35,9 +35,10 @@ const (
 	FailureOverloaded FailureReason = "daemon_overloaded"
 	// FailurePayloadUnreadable means the daemon could not decode the payload.
 	FailurePayloadUnreadable FailureReason = "payload_unreadable"
-	// FailureIntakeWrite means the daemon could not write the intake record.
+	// FailureIntakeWrite is valid in older configurations. A failed save does not
+	// change an answer.
 	FailureIntakeWrite FailureReason = "intake_write_failed"
-	// FailureVerdictNotRecorded means the daemon could not save an allow decision.
+	// FailureVerdictNotRecorded is valid in older configurations, as above.
 	FailureVerdictNotRecorded FailureReason = "verdict_not_recorded"
 )
 

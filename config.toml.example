@@ -75,16 +75,16 @@ events = ["PreToolUse", "preToolUse", "beforeShellExecution", "BeforeTool"]
 # Each provider declares its shell and file edit tools. Omit tools to match every
 # tool, including an unknown one.
 tools = ["shell", "file_edit"] # shell | file_edit
-# Omit reasons to match every reason. Four more values exist: daemon_unavailable,
-# rpc_failed, stdin_read_failed, and verdict_not_recorded for an allowed call
-# without a saved audit record.
+# Omit reasons to match every reason. Three more values exist: daemon_unavailable,
+# rpc_failed, and stdin_read_failed. The values intake_write_failed and
+# verdict_not_recorded remain valid and do not match a call. A failed save does not
+# change an answer.
 reasons = [
     "daemon_not_ready",
     "daemon_overloaded",
     "panic_recovered",
     "config_unusable",
     "payload_unreadable",
-    "intake_write_failed",
 ]
 message = "The call did not run. Retry the same call. If it fails again, stop and tell the user that Agent Gate is not working."
 
