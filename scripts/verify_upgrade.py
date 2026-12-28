@@ -330,10 +330,12 @@ def main() -> None:
     print("installed:", version(GATE), "| service:", service_version(), "|", platform.platform())
     hooks = Hooks()
     print("hook command:", hooks.command)
+    had_client = has_client()
+    print("client in the earlier release:", had_client)
     hooks.thread.start()
     time.sleep(SETTLE_SECONDS)
 
-    # The old updater replaces the program. The client is not available yet.
+    # The old updater replaces the program. The new client is not available yet.
     hooks.phase = FIRST_RESTART
     service_environment("AGENT_GATE_UPDATE_WEB_BASE_URL", server.address)
     service_environment("AGENT_GATE_UPDATE_API_BASE_URL", server.address)
@@ -348,15 +350,21 @@ def main() -> None:
         lambda: any("404" in line and "agent-gate-hook" in line for line in server.requests),
     )
     time.sleep(SETTLE_SECONDS)
-    hooks.phase = "updated, without the client"
+    hooks.phase = "updated, without the new client"
     time.sleep(SETTLE_SECONDS)
-    if has_client():
-        raise SystemExit("the client was installed without a download")
+    if has_client() != had_client:
+        raise SystemExit("the failed download changed the installed client")
 
     # A later start of the service installs the client.
     server.hide_client = False
     hooks.phase = "restart to install the client"
     service_restart()
+    wait_for(
+        "the client download",
+        lambda: any(
+            line.startswith("200") and "agent-gate-hook" in line for line in server.requests
+        ),
+    )
     wait_for("the client", has_client)
     wait_for("the service", lambda: service_version() == options.tag)
     hooks.phase = "client"
