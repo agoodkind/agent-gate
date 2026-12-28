@@ -186,9 +186,8 @@ func aggregateResults(results []pipeline.Result, fields FieldSet, memo *execEven
 	// Track which condition-based rules fired but produced no regex matches.
 	// Key is rule pointer (same slice element across conditions for one rule).
 	type ruleState struct {
-		rule        *config.Rule
-		matchedGate bool
-		matchCount  int
+		rule       *config.Rule
+		matchCount int
 	}
 	var gateRules []*ruleState
 	ruleStateByPtr := map[*config.Rule]*ruleState{}
@@ -205,18 +204,15 @@ func aggregateResults(results []pipeline.Result, fields FieldSet, memo *execEven
 			continue
 		}
 
-		if out.rule != nil && out.isConditionBased {
+		if out.rule != nil && out.isConditionBased && out.gateMatched {
 			rs, exists := ruleStateByPtr[out.rule]
 			if !exists {
-				rs = &ruleState{rule: out.rule, matchedGate: false, matchCount: 0}
+				rs = &ruleState{rule: out.rule, matchCount: 0}
 				ruleStateByPtr[out.rule] = rs
 				gateRules = append(gateRules, rs)
 			}
 
-			if out.gateMatched {
-				rs.matchedGate = true
-				rs.matchCount += len(out.violations)
-			}
+			rs.matchCount += len(out.violations)
 		}
 
 		violations = append(violations, out.violations...)
@@ -225,7 +221,7 @@ func aggregateResults(results []pipeline.Result, fields FieldSet, memo *execEven
 	// Emit fallback for condition-based rules where the gate matched but no regex
 	// conditions produced a violation.
 	for _, rs := range gateRules {
-		if rs.matchedGate && rs.matchCount == 0 {
+		if rs.matchCount == 0 {
 			violations = append(violations, conditionFallbackViolation(fields, rs.rule))
 		}
 	}

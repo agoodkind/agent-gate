@@ -3,6 +3,7 @@ package rules
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/fileaccess"
@@ -48,7 +49,7 @@ func conditionRule(condition pipeline.Condition) *config.Rule {
 
 // Keep a rule's gate, match budget and condition order together.
 func groupRules(conditions []pipeline.Condition) []ruleJob {
-	var jobs []ruleJob
+	jobs := make([]ruleJob, 0, len(conditions))
 
 	for len(conditions) > 0 {
 		rule := conditionRule(conditions[0])
@@ -103,11 +104,43 @@ func (job ruleJob) execute(
 }
 
 type ruleQueue struct {
-	jobs    []ruleJob
-	pending chan int
-	answers chan ruleAnswer
-	waiting chan struct{}
-	memo    *execEventMemo
+	jobs      []ruleJob
+	pending   chan int
+	mu        sync.Mutex
+	results   [][]pipeline.Result
+	skipped   map[string]string
+	done      chan struct{}
+	completed int
+	closed    bool
+	waiting   chan struct{}
+	memo      *execEventMemo
+}
+
+// Record each answer in declaration order. Wake the caller once, when a
+// denial is final or every rule has returned. Late workers keep their own
+// results and cannot modify a completed decision.
+func (queue *ruleQueue) submit(ctx context.Context, answer ruleAnswer) bool {
+	queue.mu.Lock()
+	defer queue.mu.Unlock()
+
+	if queue.closed {
+		return true
+	}
+
+	queue.completed++
+	if answer.err != nil {
+		worklimit.Fail(ctx, answer.err)
+		queue.skipped[queue.jobs[answer.index].rule.Name] = "execution_failed"
+	} else {
+		queue.results[answer.index] = answer.results
+	}
+
+	if answer.block || queue.completed == len(queue.jobs) {
+		queue.closed = true
+		close(queue.done)
+	}
+
+	return queue.closed
 }
 
 func (queue *ruleQueue) start(ctx context.Context, fields FieldSet) {
@@ -117,7 +150,7 @@ func (queue *ruleQueue) start(ctx context.Context, fields FieldSet) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
 				worklimit.Fail(ctx, worklimit.ErrPanic)
-				queue.reject(worklimit.ErrPanic)
+				queue.reject(ctx, worklimit.ErrPanic)
 			}
 		}()
 
@@ -125,12 +158,12 @@ func (queue *ruleQueue) start(ctx context.Context, fields FieldSet) {
 	}()
 }
 
-func (queue *ruleQueue) reject(err error) {
+func (queue *ruleQueue) reject(ctx context.Context, err error) {
 	for index := range queue.pending {
 		var answer ruleAnswer
 		answer.index = index
 		answer.err = err
-		queue.answers <- answer
+		queue.submit(ctx, answer)
 	}
 }
 
@@ -138,7 +171,7 @@ func (queue *ruleQueue) work(ctx context.Context, fields FieldSet) {
 	ctx = worklimit.OnWait(ctx, func() { queue.waiting <- struct{}{} })
 	ctx, finish, err := worklimit.Start(ctx)
 	if err != nil {
-		queue.reject(err)
+		queue.reject(ctx, err)
 
 		return
 	}
@@ -153,28 +186,38 @@ func (queue *ruleQueue) work(ctx context.Context, fields FieldSet) {
 			var answer ruleAnswer
 			answer.index = index
 			answer.err = ctx.Err()
-			queue.answers <- answer
+			queue.submit(ctx, answer)
+			queue.reject(ctx, ctx.Err())
 
-			continue
+			return
 		}
 
 		var answer ruleAnswer
 		answer.index = index
 		queue.jobs[index].execute(ctx, &fields, queue.memo, &answer)
-		queue.answers <- answer
-		if answer.block {
+		if queue.submit(ctx, answer) {
 			return
 		}
 	}
 }
 
-func newRuleQueue(ctx context.Context, jobs []ruleJob, memo *execEventMemo) *ruleQueue {
+func newRuleQueue(
+	ctx context.Context,
+	jobs []ruleJob,
+	memo *execEventMemo,
+	skipped map[string]string,
+) *ruleQueue {
 	queue := &ruleQueue{
-		jobs:    jobs,
-		pending: make(chan int, len(jobs)),
-		answers: make(chan ruleAnswer, len(jobs)),
-		waiting: make(chan struct{}, len(jobs)),
-		memo:    memo,
+		jobs:      jobs,
+		pending:   make(chan int, len(jobs)),
+		mu:        sync.Mutex{},
+		results:   make([][]pipeline.Result, len(jobs)),
+		skipped:   skipped,
+		done:      make(chan struct{}),
+		completed: 0,
+		closed:    false,
+		waiting:   make(chan struct{}, len(jobs)),
+		memo:      memo,
 	}
 
 	for index, job := range jobs {
@@ -184,7 +227,7 @@ func newRuleQueue(ctx context.Context, jobs []ruleJob, memo *execEventMemo) *rul
 			answer.index = index
 			answer.results = make([]pipeline.Result, 1)
 			answer.results[0].Outcome, _ = unit.simpleOutcome(ctx)
-			queue.answers <- answer
+			queue.submit(ctx, answer)
 
 			continue
 		}
@@ -215,13 +258,15 @@ func runRules(
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	jobs := groupRules(orch.Conditions)
-	if len(jobs) == 0 && len(orch.Conditions) != 0 {
-		worklimit.Fail(ctx, worklimit.ErrPanic)
+	if len(jobs) == 0 {
+		if len(orch.Conditions) != 0 {
+			worklimit.Fail(ctx, worklimit.ErrPanic)
+		}
 
 		return nil
 	}
 
-	queue := newRuleQueue(ctx, jobs, memo)
+	queue := newRuleQueue(ctx, jobs, memo, skipped)
 	const initialWorkers = 2
 
 	workers := min(initialWorkers, len(queue.pending))
@@ -229,37 +274,25 @@ func runRules(
 		queue.start(ctx, fields)
 	}
 
-	results := make([][]pipeline.Result, len(jobs))
-	for received := 0; received < len(jobs); {
+	for {
 		select {
 		case <-queue.waiting:
 			if len(queue.pending) > 0 && workers < len(jobs) {
 				queue.start(ctx, fields)
 				workers++
 			}
-		case answer := <-queue.answers:
-			received++
-			if answer.err != nil {
-				worklimit.Fail(ctx, answer.err)
-				skipped[jobs[answer.index].rule.Name] = "execution_failed"
-
-				continue
-			}
-
-			results[answer.index] = answer.results
-			if answer.block {
+		case <-queue.done:
+			if queue.completed < len(jobs) {
 				cancel(worklimit.ErrDecided)
 
 				for index, job := range jobs {
-					if results[index] == nil && skipped[job.rule.Name] == "" {
+					if queue.results[index] == nil && skipped[job.rule.Name] == "" {
 						skipped[job.rule.Name] = "prior_block"
 					}
 				}
-
-				return slices.Concat(results...)
 			}
+
+			return slices.Concat(queue.results...)
 		}
 	}
-
-	return slices.Concat(results...)
 }
