@@ -232,7 +232,7 @@ func TestAuditEventChildQueryPlans(t *testing.T) {
 
 	for _, expected := range []string{
 		"SEARCH o USING INDEX sqlite_autoindex_operations_1 (event_id=?)",
-		"SEARCH d USING INDEX sqlite_autoindex_decisions_1 (event_id=?)",
+		"SEARCH row USING INDEX sqlite_autoindex_decision_rows_1 (event_id=?)",
 	} {
 		if !strings.Contains(parentPlan, expected) {
 			t.Errorf("parent query plan lacks %q: %s", expected, parentPlan)

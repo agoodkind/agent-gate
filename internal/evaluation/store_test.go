@@ -364,8 +364,10 @@ func TestStoreSchemaHasForeignKeysAndIndices(t *testing.T) {
 	})
 
 	assertForeignKey(t, database, "gate_evaluations", "intake_receipts")
-	assertForeignKey(t, database, "gate_evaluation_layers", "gate_evaluations")
-	assertForeignKey(t, database, "gate_evaluation_layers", "gate_evaluation_layers")
+	assertForeignKey(t, database, "gate_evaluation_layer_rows", "gate_evaluations")
+	assertForeignKey(t, database, "gate_evaluation_layer_rows", "gate_evaluation_layer_rows")
+	assertForeignKey(t, database, "gate_evaluation_layer_rows", "shared_values")
+	assertForeignKey(t, database, "decision_rows", "shared_values")
 	assertForeignKey(t, database, "gate_evaluation_labels", "gate_evaluations")
 	assertIndex(t, database, "gate_evaluations", "evaluation_event_idx")
 	assertIndex(t, database, "gate_evaluations", "evaluation_attempt_idx")
