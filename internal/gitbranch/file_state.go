@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"path/filepath"
 
+	"goodkind.io/agent-gate/internal/fileaccess"
+
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/storer"
@@ -39,8 +41,8 @@ var errNoRepository = errors.New("repository metadata not found")
 //
 //   - /work/app/src/main.go returns /work/app when that folder is a checkout.
 //   - /usr/bin/true returns an empty string.
-func WorktreeRoot(path string) string {
-	root, _, err := findWorktreeRoot(cleanStatePath(path))
+func WorktreeRoot(files *fileaccess.Check, path string) string {
+	root, _, err := findWorktreeRoot(files, cleanStatePath(path))
 	if err != nil {
 		return ""
 	}
@@ -69,8 +71,8 @@ type Folders struct {
 //		Private: "/work/app/.git/worktrees/topic",
 //		Shared:  "/work/app/.git",
 //	}
-func FindFolders(path string) (Folders, error) {
-	root, private, err := findWorktreeRoot(cleanStatePath(path))
+func FindFolders(files *fileaccess.Check, path string) (Folders, error) {
+	root, private, err := findWorktreeRoot(files, cleanStatePath(path))
 	if err != nil {
 		return Folders{Root: "", Private: "", Shared: ""}, err
 	}
@@ -88,10 +90,10 @@ func FindFolders(path string) (Folders, error) {
 //
 //   - A new script returns FileUntracked, also after git add.
 //   - A script in /tmp returns FileOutsideRepository.
-func ReadFileState(path string, content []byte) FileState {
+func ReadFileState(files *fileaccess.Check, path string, content []byte) FileState {
 	resolved := cleanStatePath(path)
 
-	root, gitDir, err := findWorktreeRoot(filepath.Dir(resolved))
+	root, gitDir, err := findWorktreeRoot(files, filepath.Dir(resolved))
 	if errors.Is(err, errNoRepository) {
 		return FileOutsideRepository
 	}

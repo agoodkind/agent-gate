@@ -12,7 +12,8 @@ import (
 const (
 	defaultHookMinimumHotConcurrency = 4
 	defaultHookHotConcurrencyFactor  = 4
-	defaultHookHotQueueWait          = 25 * time.Millisecond
+	defaultHookHotQueueWait          = 2 * time.Second
+	defaultHookHotSlotLimit          = time.Second
 	defaultHookInferencePhaseTimeout = 4 * time.Second
 	defaultHookDeferredQueueLimit    = 8192
 	defaultHookDeferredWorkers       = 1
@@ -40,6 +41,20 @@ func (c *Config) HookHotQueueWait() time.Duration {
 	}
 
 	return defaultHookHotQueueWait
+}
+
+// HookHotSlotLimit returns when a check can release its evaluation slot.
+//
+// The check keeps its slot if all slots for slow checks are busy.
+//
+//   - Without a setting, the result is 1 second.
+//   - With hot_slot_limit_ms = 200, the result is 200 milliseconds.
+func (c *Config) HookHotSlotLimit() time.Duration {
+	if c != nil && c.Performance.Hook.HotSlotLimitMS > 0 {
+		return time.Duration(c.Performance.Hook.HotSlotLimitMS) * time.Millisecond
+	}
+
+	return defaultHookHotSlotLimit
 }
 
 // HookInferencePhaseTimeout returns the shared deadline for infer-bearing hot rules.
@@ -107,7 +122,13 @@ func (c *Config) HookCachePruneInterval() time.Duration {
 	return hotkv.DefaultPruneInterval
 }
 
+var errNegativeSlotLimit = errors.New("performance.hook.hot_slot_limit_ms must be non-negative")
+
 func validateHookPerformance(performance HookPerformance, limits LimitPerformance) error {
+	if performance.HotSlotLimitMS < 0 {
+		return errNegativeSlotLimit
+	}
+
 	if performance.InferencePhaseTimeoutMS < 0 {
 		return errors.New("performance.hook.inference_phase_timeout_ms must be non-negative")
 	}

@@ -33,7 +33,7 @@ func (fields FieldSet) scriptFacts() *shellscript.Facts {
 	}
 
 	memo.once.Do(func() {
-		memo.facts = shellscript.Read(fields.deleteCommand(), fields.BaseCWD())
+		memo.facts = shellscript.Read(fields.files, fields.deleteCommand(), fields.BaseCWD())
 	})
 
 	return memo.facts

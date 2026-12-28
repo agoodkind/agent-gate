@@ -1258,6 +1258,79 @@ func TestEvaluateHook_OverloadBlocksShellCommand(t *testing.T) {
 	assertBlockedUnchecked(t, resp, hook.FailOpenReasonOverloaded)
 }
 
+// A stuck check must not stop other checks, a new runtime, or the shutdown.
+func TestEvaluateHook_StuckCheckDoesNotDelayOthers(t *testing.T) {
+	setDaemonTestDirs(t)
+	srv, err := newReadyTestServer(newDiscardLogger(), daemonTestConfig(t))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer srv.Close()
+
+	snapshot := setEvaluateAdmissionForTest(t, srv, 1, time.Minute)
+	snapshot.evaluateSlotLimit = 0
+	started := make(chan struct{})
+	resume := make(chan struct{})
+	finished := make(chan struct{})
+	defer func() {
+		close(resume)
+		<-finished
+	}()
+
+	setHotEvaluatorForTest(
+		t,
+		srv,
+		func(
+			ctx context.Context,
+			input hook.EvaluationInput,
+			cfg *config.Config,
+			getenv func(string) string,
+			eventID string,
+		) hook.HotEvaluation {
+			select {
+			case <-started:
+				return defaultHotEvaluate(ctx, input, cfg, getenv, eventID)
+			default:
+				close(started)
+				<-resume
+				close(finished)
+
+				return hook.HotEvaluation{}
+			}
+		},
+	)
+
+	request := blockingLedgerRequest(t)
+	limited, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	stuck := make(chan error, 1)
+	go func() {
+		_, err := srv.EvaluateHook(limited, request)
+		stuck <- err
+	}()
+
+	<-started
+
+	for range 3 {
+		assertCommandDecision(t, srv, "go test ./...", 0, "no-broad-go-test")
+	}
+
+	if !srv.runtimeMu.TryLock() {
+		t.Fatal("a stuck check prevents a new runtime")
+	}
+
+	srv.runtimeMu.Unlock()
+
+	cancel()
+
+	if err := <-stuck; status.Code(err) != codes.Canceled {
+		t.Fatalf("stuck check returned %v", err)
+	}
+
+	srv.Close()
+}
+
 func TestEvaluateHook_ConcurrentBurstCompletes(t *testing.T) {
 	setDaemonTestDirs(t)
 	srv, err := newReadyTestServer(newDiscardLogger(), daemonTestConfig(t))
@@ -2511,6 +2584,7 @@ func setEvaluateAdmissionForTest(
 	}
 
 	snapshot.evaluateSlots = make(chan struct{}, concurrency)
+	snapshot.slowSlots = make(chan struct{}, concurrency)
 	snapshot.evaluateQueueWait = wait
 
 	return snapshot

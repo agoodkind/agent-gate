@@ -2,6 +2,9 @@ package daemon
 
 import (
 	"context"
+	"errors"
+
+	"google.golang.org/grpc/status"
 
 	"goodkind.io/agent-gate/api/daemonpb"
 	"goodkind.io/agent-gate/internal/config"
@@ -20,6 +23,27 @@ func (s *Server) watchFileAccess(ctx context.Context, cfg *config.Config) {
 	}
 
 	fileaccess.Shared.Configure(cfg.FileAccessTimeout(), report)
+}
+
+// unfinished answers a call when its check panicked. The caller of the daemon
+// answers a call after the time limit.
+func (s *Server) unfinished(
+	ctx context.Context,
+	req *daemonpb.EvaluateHookRequest,
+	cfg *config.Config,
+	err error,
+) (*daemonpb.EvaluateHookResponse, error) {
+	if errors.Is(err, errEvaluationPanic) {
+		return s.unevaluated(
+			ctx,
+			req,
+			cfg.FailurePolicies(),
+			hook.FailOpenReasonPanic,
+			err.Error(),
+		), nil
+	}
+
+	return nil, status.Error(status.FromContextError(err).Code(), err.Error())
 }
 
 // missedFile answers a call when the system blocked a file during its check.

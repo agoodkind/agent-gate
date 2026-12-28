@@ -61,6 +61,9 @@ file_access = true
 # Zero selects the runtime default for every field.
 hot_concurrency = 0
 hot_queue_wait_ms = 0
+# After this time, up to hot_concurrency slow checks can continue in separate
+# slots. New calls can use the slots that those checks release.
+hot_slot_limit_ms = 0
 inference_phase_timeout_ms = 0
 deferred_queue_limit = 0
 deferred_workers = 0

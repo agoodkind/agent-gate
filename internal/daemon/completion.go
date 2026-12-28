@@ -104,6 +104,11 @@ func instructWithin(
 
 	select {
 	case result := <-finished:
+		// Both channels can be ready at the limit.
+		if result.err != nil && limited.Err() != nil {
+			return late(context.WithoutCancel(ctx)), nil
+		}
+
 		return result.instruction, result.err
 	case <-limited.Done():
 		return late(context.WithoutCancel(ctx)), nil

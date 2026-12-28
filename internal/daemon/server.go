@@ -52,8 +52,12 @@ type runtimeSnapshot struct {
 	evaluationRecorder   evaluationRecorder
 	deferredProcessor    *deferredProcessor
 	evaluateSlots        chan struct{}
+	slowSlots            chan struct{}
 	evaluateQueueWait    time.Duration
-	hotEvaluate          func(
+	evaluateSlotLimit    time.Duration
+	// users counts the unfinished calls of this runtime.
+	users       sync.WaitGroup
+	hotEvaluate func(
 		context.Context,
 		hook.EvaluationInput,
 		*config.Config,
@@ -122,6 +126,7 @@ func zeroConfig() *config.Config {
 			Hook: config.HookPerformance{
 				HotConcurrency:          0,
 				HotQueueWaitMS:          0,
+				HotSlotLimitMS:          0,
 				InferencePhaseTimeoutMS: 0,
 				DeferredQueueLimit:      0,
 				DeferredWorkers:         0,
@@ -195,6 +200,8 @@ func (s *runtimeSnapshot) close(ctx context.Context, log *slog.Logger) {
 	if s == nil {
 		return
 	}
+
+	s.users.Wait()
 
 	if s.eventLogger != nil {
 		drainContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -428,9 +435,9 @@ func (s *Server) EvaluateHook(
 	ctx context.Context,
 	req *daemonpb.EvaluateHookRequest,
 ) (*daemonpb.EvaluateHookResponse, error) {
-	s.runtimeMu.RLock()
-	defer s.runtimeMu.RUnlock()
-	snapshot := s.runtime.Load()
+	snapshot, giveBack := s.borrowRuntime()
+	defer giveBack()
+
 	if snapshot == nil {
 		return s.unevaluated(
 			ctx,
@@ -441,37 +448,23 @@ func (s *Server) EvaluateHook(
 		), nil
 	}
 
+	if response := s.admit(ctx, req, snapshot); response != nil {
+		return response, nil
+	}
+
+	slot := s.limitSlot(snapshot)
+	defer slot.finish()
+
 	requestLog := s.log
 	if peerInfo, ok := peer.FromContext(ctx); ok && peerInfo.Addr != nil {
 		requestLog = requestLog.With("peer_addr", peerInfo.Addr.String())
 	}
 
-	if response := s.admit(ctx, req, snapshot); response != nil {
-		return response, nil
-	}
-
-	defer s.releaseEvaluateSlot(snapshot)
-
 	ctx = hookEvaluationContext(ctx, snapshot)
 	ctx = hook.WithObservationStore(ctx, s.hotKV)
-	envFingerprint := req.GetEnvFingerprint()
-	evaluationInput, normalizationErr := prepareHookEvaluationInput(req)
-
-	getenv := func(key string) string {
-		if envFingerprint == nil {
-			return ""
-		}
-
-		return envFingerprint[key]
-	}
-
-	refusals := fileaccess.Shared.Refusals()
+	ctx, files := fileaccess.WithCheck(ctx, s.pauseForFile(ctx, snapshot, slot))
 	evalStart := hotEvalNow()
-	prepared, intakeErr := prepareHookIntakeRecord(
-		evaluationInput,
-		envFingerprint,
-		normalizationErr,
-	)
+	evaluationInput, prepared, intakeErr := prepareRequest(req)
 
 	appendResult, err := snapshot.intakeStore.Append(ctx, prepared.Record)
 	if err != nil {
@@ -498,8 +491,17 @@ func (s *Server) EvaluateHook(
 			req.GetCwd(),
 		)
 	} else {
-		ctx, syncCfg := snapshot.syncPlan.Evaluation(ctx)
-		result = snapshot.hotEvaluate(ctx, evaluationInput, syncCfg, getenv, appendResult.EventID)
+		result, err = s.evaluateWithin(
+			ctx,
+			snapshot,
+			slot,
+			evaluationInput,
+			req.GetEnvFingerprint(),
+			appendResult.EventID,
+		)
+		if err != nil {
+			return s.unfinished(ctx, req, snapshot.cfg, err)
+		}
 	}
 
 	response := s.commitHotEvaluation(
@@ -518,11 +520,20 @@ func (s *Server) EvaluateHook(
 		},
 	)
 
-	if fileaccess.Shared.Refusals() != refusals {
+	if files.Missed() {
 		return s.missedFile(ctx, req, snapshot.cfg, result, response), nil
 	}
 
 	return response, nil
+}
+
+func prepareRequest(
+	req *daemonpb.EvaluateHookRequest,
+) (hook.EvaluationInput, preparedIntake, error) {
+	input, err := prepareHookEvaluationInput(req)
+	prepared, intakeErr := prepareHookIntakeRecord(input, req.GetEnvFingerprint(), err)
+
+	return input, prepared, intakeErr
 }
 
 func intakeFailure(

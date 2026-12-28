@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"goodkind.io/agent-gate/internal/fileaccess"
+
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/gitbranch"
 	"goodkind.io/agent-gate/internal/rules/concerns/shelldelete"
@@ -106,7 +108,7 @@ func (memo *trialMemo) find(fields FieldSet, condition *config.Condition) *share
 
 func (memo *trialMemo) newTrial(fields FieldSet, condition *config.Condition) *sharedTrial {
 	request, found := trialRequest(fields, condition, memo.projects)
-	if !found || trialskip.Allows(condition.TrialPolicy.Skip, request) {
+	if !found || trialskip.Allows(fields.files, condition.TrialPolicy.Skip, request) {
 		return nil
 	}
 
@@ -301,7 +303,7 @@ func trialRequest(
 
 	for _, script := range fields.scriptFacts().Select(condition.ScriptPolicy) {
 		if script.Content != nil {
-			request.Folders = []string{checkoutFolder(script.Path)}
+			request.Folders = []string{checkoutFolder(fields.files, script.Path)}
 
 			break
 		}
@@ -400,8 +402,8 @@ func needsReports(condition *config.Condition) bool {
 		)
 }
 
-func checkoutFolder(path string) string {
-	if root := gitbranch.WorktreeRoot(path); root != "" {
+func checkoutFolder(files *fileaccess.Check, path string) string {
+	if root := gitbranch.WorktreeRoot(files, path); root != "" {
 		return root
 	}
 
@@ -431,7 +433,7 @@ func namedProjects(fields FieldSet) []string {
 	}
 
 	for _, path := range paths {
-		root := gitbranch.WorktreeRoot(path)
+		root := gitbranch.WorktreeRoot(fields.files, path)
 		if root != "" && !slices.Contains(projects, root) {
 			projects = append(projects, root)
 		}

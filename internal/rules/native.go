@@ -95,7 +95,7 @@ func matchNativePath(
 
 	switch condition.Native {
 	case config.NativeProjectFile:
-		return projectFileMatch(condition, path)
+		return projectFileMatch(ctx, condition, path)
 	case config.NativeScriptPattern:
 		return scriptPatternMatch(ctx, condition, path, source)
 	case config.NativePathPattern:

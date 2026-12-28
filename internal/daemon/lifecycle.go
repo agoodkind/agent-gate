@@ -59,6 +59,10 @@ func (s *Server) close() {
 	s.cfgMu.Unlock()
 	s.lifecycleMu.Unlock()
 
+	if snapshot != nil {
+		snapshot.users.Wait()
+	}
+
 	if s.configWatcher != nil {
 		_ = s.configWatcher.Close()
 	}

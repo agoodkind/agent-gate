@@ -40,7 +40,7 @@ func TestReadFileState(t *testing.T) {
 	}
 
 	for _, test := range cases {
-		if got := gitbranch.ReadFileState(test.path, []byte(test.content)); got != test.want {
+		if got := gitbranch.ReadFileState(nil, test.path, []byte(test.content)); got != test.want {
 			t.Errorf("ReadFileState(%s, %q) = %s, want %s", test.path, test.content, got, test.want)
 		}
 	}

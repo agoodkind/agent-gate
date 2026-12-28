@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"goodkind.io/agent-gate/internal/fileaccess"
+
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/gitbranch"
 	"goodkind.io/agent-gate/internal/rules/canonpath"
@@ -27,6 +29,7 @@ var errDoubt = errors.New("the entry needs a trial")
 // checker compares names and files with the known credentials. Each function
 // returns true only when it checked everything and found none.
 type checker struct {
+	files *fileaccess.Check
 	known trial.KnownValues
 	stop  time.Time
 	limit int64
@@ -54,7 +57,7 @@ func (check checker) form(form *config.TrialSkipCommand, found invocation) bool 
 	paths := found.operands
 
 	if form.Refs || form.Tracked || form.Untracked {
-		folders, err := gitbranch.FindFolders(found.cwd)
+		folders, err := gitbranch.FindFolders(check.files, found.cwd)
 		if err != nil || !check.entry(folders.Root, false, false) ||
 			!check.repository(folders, form.Refs) {
 			return false
@@ -126,7 +129,8 @@ func (check checker) committed(path string) bool {
 
 	content, err := os.ReadFile(path)
 
-	return err == nil && gitbranch.ReadFileState(path, content) == gitbranch.FileCommitted
+	return err == nil &&
+		gitbranch.ReadFileState(check.files, path, content) == gitbranch.FileCommitted
 }
 
 // path checks a file, or the entries of a folder.

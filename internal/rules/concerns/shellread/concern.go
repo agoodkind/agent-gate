@@ -57,6 +57,7 @@ type ReadTarget struct {
 // probes local files when possible, and returns a match when file content
 // matches contentPattern or when probing cannot safely answer for a risky path.
 func EvalShellReadSecretMatches(
+	files *fileaccess.Check,
 	fields FieldAccessor,
 	commandSelector config.FieldSelector,
 	contentPattern Matcher,
@@ -99,7 +100,14 @@ func EvalShellReadSecretMatches(
 	filePath := fields.FilePathValue()
 
 	for _, target := range targets {
-		reason := targetMatchReason(target, contentPattern, pathPattern, maxBytes, remotePolicy)
+		reason := targetMatchReason(
+			files,
+			target,
+			contentPattern,
+			pathPattern,
+			maxBytes,
+			remotePolicy,
+		)
 		if reason == "" {
 			continue
 		}
@@ -123,6 +131,7 @@ func EvalShellReadSecretMatches(
 }
 
 func targetMatchReason(
+	files *fileaccess.Check,
 	target ReadTarget,
 	contentPattern Matcher,
 	pathPattern Matcher,
@@ -133,7 +142,7 @@ func targetMatchReason(
 		return remoteMatchReason(target.Path, pathPattern, remotePolicy)
 	}
 
-	if localFileContainsSecret(target.Path, contentPattern, maxBytes) {
+	if localFileContainsSecret(files, target.Path, contentPattern, maxBytes) {
 		return "content_match"
 	}
 
@@ -165,9 +174,14 @@ func remoteMatchReason(path string, pathPattern Matcher, remotePolicy string) st
 	}
 }
 
-func localFileContainsSecret(path string, contentPattern Matcher, maxBytes int) bool {
+func localFileContainsSecret(
+	files *fileaccess.Check,
+	path string,
+	contentPattern Matcher,
+	maxBytes int,
+) bool {
 	found := false
-	err := fileaccess.Shared.Within(
+	err := files.Within(
 		path,
 		func() { found = searchLocalFile(path, contentPattern, maxBytes) },
 	)
