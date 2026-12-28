@@ -26,7 +26,7 @@ func Maintain(stateDir string) (result error) {
 		name  string
 		prune func(*os.File) error
 	}{
-		{SupervisorName, func(file *os.File) error { return keepTail(file, SupervisorMaxBytes) }},
+		{SupervisorName, trimSupervisor},
 		{FailOpenName, func(file *os.File) error { return pruneFailOpen(directory, file, 0) }},
 	} {
 		err := withLockedFile(directory, entry.name, unix.O_RDWR, entry.prune)
@@ -61,17 +61,18 @@ func readTail(file *os.File, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-func keepTail(file *os.File, limit int64) error {
+// trimSupervisor removes the oldest lines when the file is over its limit.
+func trimSupervisor(file *os.File) error {
 	info, err := file.Stat()
 	if err != nil {
 		return wrapError("stat supervisor log", err)
 	}
 
-	if info.Size() <= limit {
+	if info.Size() <= SupervisorMaxBytes {
 		return nil
 	}
 
-	data, err := readTail(file, limit)
+	data, err := readTail(file, supervisorKeepBytes)
 	if err != nil {
 		return err
 	}

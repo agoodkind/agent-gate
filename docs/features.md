@@ -54,7 +54,13 @@ Agent Gate cannot check a call when the daemon is stopped, overloaded, or too sl
 
 The daemon applies the policy when it can answer. Otherwise, the hook process applies it. The configuration recovery command runs before the policy, and an agent can still repair a broken configuration.
 
-A rule decision to block or continue applies even when the daemon cannot save its audit record. Each failure adds an entry to the fail-open log. The log keeps the newest entries within its size limit, and `agent-gate daemon status` reports the totals.
+Each unchecked call adds an entry to the fail-open log. The log keeps the newest entries within its size limit, and `agent-gate daemon status` reports the totals.
+
+## Save audit records
+
+The daemon answers a call before it saves the audit record. A background task saves the waiting calls about once each second in one database transaction. A failed save adds an error to the daemon log and does not change an answer.
+
+The daemon saves the waiting calls before it stops or starts a new audit file. A crash or a power failure can lose about one second of audit records. The database remains valid.
 
 ## Query durable state
 

@@ -434,7 +434,7 @@ func prepareDeferredJob(
 			return nil, nil, wrapServerError("prepare deferred store", err)
 		}
 
-		adapter := &sqliteIntakeStore{store: retained, log: s.log}
+		adapter := &sqliteIntakeStore{store: retained, log: s.log, saver: nil, source: nil}
 		store = adapter
 		recorder = adapter.Evaluations()
 	}

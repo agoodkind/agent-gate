@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -244,46 +243,6 @@ func (recorder *recordingEvaluationRecorder) snapshot() []evaluation.Record {
 	return append([]evaluation.Record(nil), recorder.records...)
 }
 
-func TestEvaluateHookEvaluationCommitPrecedesBlockingResponse(t *testing.T) {
-	setDaemonTestDirs(t)
-	server, err := newReadyTestServer(newDiscardLogger(), daemonTestConfig(t))
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	defer server.Close()
-	recorder := &recordingEvaluationRecorder{
-		mu:      sync.Mutex{},
-		records: nil,
-		err:     nil,
-		started: make(chan struct{}),
-		release: make(chan struct{}),
-	}
-	server.runtime.Load().evaluationRecorder = recorder
-	responses := make(chan *daemonpb.EvaluateHookResponse, 1)
-	go func() {
-		response, _ := server.EvaluateHook(context.Background(), blockingLedgerRequest(t))
-		responses <- response
-	}()
-	<-recorder.started
-	select {
-	case response := <-responses:
-		t.Fatalf("blocking response escaped before evaluation commit: %+v", response)
-	default:
-	}
-
-	close(recorder.release)
-	response := <-responses
-	if len(response.StdoutData) == 0 {
-		t.Fatalf("response = %+v, want blocking response", response)
-	}
-
-	records := recorder.snapshot()
-	if len(records) != 1 || records[0].Evaluation.FinalVerdict != "block" ||
-		!records[0].Evaluation.Enforced {
-		t.Fatalf("records = %+v", records)
-	}
-}
-
 func TestEvaluateHookLedgerFailureKeepsBlock(t *testing.T) {
 	setDaemonTestDirs(t)
 	server, err := newReadyTestServer(newDiscardLogger(), daemonTestConfig(t))
@@ -308,73 +267,6 @@ func TestEvaluateHookLedgerFailureKeepsBlock(t *testing.T) {
 	}
 
 	assertKeepsRuleBlock(t, response)
-}
-
-func TestEvaluateHookAtomicHotCommitFailureRecordsAndKeepsBlock(t *testing.T) {
-	setDaemonTestDirs(t)
-	server, err := newReadyTestServer(newDiscardLogger(), daemonTestConfig(t))
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	defer server.Close()
-	snapshot := server.runtime.Load()
-	recorder := &recordingEvaluationRecorder{
-		mu:      sync.Mutex{},
-		records: nil,
-		err:     nil,
-		hotErr:  errors.New("atomic hot commit unavailable"),
-		started: nil,
-		release: nil,
-	}
-	snapshot.evaluationRecorder = recorder
-	response, err := server.EvaluateHook(context.Background(), blockingLedgerRequest(t))
-	if err != nil {
-		t.Fatalf("EvaluateHook: %v", err)
-	}
-
-	if response.ExitCode != 0 {
-		t.Fatalf("pending failure exit = %d, want 0", response.ExitCode)
-	}
-
-	assertKeepsRuleBlock(t, response)
-	records := recorder.snapshot()
-	if len(records) != 1 || records[0].Evaluation.FinalVerdict != "error" ||
-		records[0].Evaluation.EnforcementAction != "deny" {
-		t.Fatalf("records = %+v", records)
-	}
-}
-
-func TestEvaluateHookFallbackLedgerFailureLogsDistinctStatus(t *testing.T) {
-	setDaemonTestDirs(t)
-	var logs bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	server, err := newReadyTestServer(logger, daemonTestConfig(t))
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	defer server.Close()
-	server.runtime.Load().evaluationRecorder = &recordingEvaluationRecorder{
-		mu:      sync.Mutex{},
-		records: nil,
-		err:     errors.New("fallback ledger unavailable"),
-		hotErr:  errors.New("atomic hot commit unavailable"),
-		started: nil,
-		release: nil,
-	}
-
-	response, err := server.EvaluateHook(context.Background(), blockingLedgerRequest(t))
-	if err != nil {
-		t.Fatalf("EvaluateHook: %v", err)
-	}
-
-	if response.ExitCode != 0 {
-		t.Fatalf("fallback failure exit = %d, want 0", response.ExitCode)
-	}
-
-	assertKeepsRuleBlock(t, response)
-	if !strings.Contains(logs.String(), "status_class=fallback_evaluation_persistence_failed") {
-		t.Fatalf("logs missing fallback persistence status: %s", logs.String())
-	}
 }
 
 func TestEvaluateHookDuplicateReceiptsCreateDistinctEvaluations(t *testing.T) {
@@ -634,8 +526,8 @@ func TestIntakeFailurePreservesNormalizationError(t *testing.T) {
 	}
 }
 
-// assertKeepsRuleBlock checks that the agent receives the rule decision after
-// the daemon fails to save it.
+// assertKeepsRuleBlock checks that a failed save does not change the rule
+// decision.
 func assertKeepsRuleBlock(t *testing.T, response *daemonpb.EvaluateHookResponse) {
 	t.Helper()
 	body := string(response.StdoutData) + string(response.StderrData)
@@ -644,7 +536,7 @@ func assertKeepsRuleBlock(t *testing.T, response *daemonpb.EvaluateHookResponse)
 	}
 
 	summary, err := FailOpenRecordSummary()
-	if err != nil || summary.Withheld != 1 || summary.Count != 0 {
-		t.Fatalf("summary = %+v, %v, want one withheld call", summary, err)
+	if err != nil || summary.Withheld != 0 || summary.Count != 0 {
+		t.Fatalf("summary = %+v, %v, want an empty log", summary, err)
 	}
 }

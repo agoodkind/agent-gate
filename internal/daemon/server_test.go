@@ -1853,15 +1853,11 @@ func TestHotPathBlocksBeforeDeferredQueue(t *testing.T) {
 		t.Fatalf("EvaluateHook: %v", err)
 	}
 
-	if hotCalled {
-		t.Fatal("hot evaluator ran after intake append failed, want append-before-eval fail-open")
+	if !hotCalled {
+		t.Fatal("the rules did not run after a failed record")
 	}
 
-	if resp.ExitCode != 0 {
-		t.Fatalf("exit_code = %d, want fail-open exit 0", resp.ExitCode)
-	}
-
-	assertBlockedUnchecked(t, resp, hook.FailOpenReasonIntakeWriteFailed)
+	assertKeepsRuleBlock(t, resp)
 }
 
 func TestDeferredReplayAfterRestart(t *testing.T) {

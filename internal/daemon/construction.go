@@ -136,7 +136,13 @@ func newRuntimeSnapshotForBucket(
 		return nil, fmt.Errorf("create intake store: %w", err)
 	}
 
-	intakeStore := &sqliteIntakeStore{store: store, log: log}
+	saver, err := owner.callSaver(ctx, store, log)
+	if err != nil {
+		return nil, err
+	}
+
+	source := new(callSource)
+	intakeStore := &sqliteIntakeStore{store: store, log: log, saver: saver, source: source}
 
 	if inference == nil {
 		inference = &inferenceOwner{
@@ -203,6 +209,7 @@ func newRuntimeSnapshotForBucket(
 		inferRuntime:         inference.runtime,
 		inference:            inference,
 	}
+	snapshot.connectCalls(source, log)
 
 	return snapshot, nil
 }

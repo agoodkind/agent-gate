@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -166,6 +167,29 @@ func TestMaintainPreservesSupervisorDescriptor(t *testing.T) {
 
 	if !bytes.HasSuffix(readFile(t, path), []byte("after maintenance\n")) {
 		t.Fatal("the open supervisor descriptor cannot append after maintenance")
+	}
+}
+
+func TestMaintainDoesNotTrimAfterEachLine(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, logstorage.SupervisorName)
+	writeFile(t, path, []byte(strings.Repeat("old line\n", logstorage.SupervisorMaxBytes/4)))
+
+	if err := logstorage.Maintain(directory); err != nil {
+		t.Fatal(err)
+	}
+
+	trimmed := readFile(t, path)
+	added := []byte(strings.Repeat("new line\n", 1000))
+	want := slices.Concat(trimmed, added)
+	writeFile(t, path, want)
+
+	if err := logstorage.Maintain(directory); err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(readFile(t, path), want) {
+		t.Error("maintenance trimmed the log again after a few new lines")
 	}
 }
 

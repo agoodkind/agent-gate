@@ -56,33 +56,8 @@ func (s *Server) commitHotEvaluation(
 		SystemError:     systemError,
 		ErrorMessage:    errorMessage,
 	})
-	if input.Snapshot.evaluationRecorder == nil {
-		s.logHotEvaluationFailure(
-			ctx,
-			input,
-			record.Evaluation.EvaluationID,
-			"evaluation_recorder_unavailable",
-		)
-
-		return s.unrecordedVerdict(ctx, input, "evaluation recorder unavailable")
-	}
-
 	deferredPending := result.Deferred.Valid && systemError == ""
-	var auditEntries []audit.NormalizedEntry
-	if systemError == "" {
-		auditEntries = captureHotAudit(ctx, result.Deferred, input.Snapshot.eventLogger)
-	}
-
-	if err := input.Snapshot.evaluationRecorder.CommitHotEvaluation(
-		ctx,
-		input.AppendResult.EventID,
-		input.AppendResult.ReceiptID,
-		deferredPending,
-		record,
-		auditEntries,
-	); err != nil {
-		return s.discardHotCommit(ctx, input, record, configHash, result, err)
-	}
+	saved := s.saveHotEvaluation(ctx, input, record, deferredPending, systemError == "")
 
 	if systemError == "" && len(result.Stdout) > 0 {
 		for _, output := range result.TemporalResponseOutputs {
@@ -97,7 +72,8 @@ func (s *Server) commitHotEvaluation(
 		}
 	}
 
-	if deferredPending {
+	// The saver submits a call after its save.
+	if saved && deferredPending && !savesLater(input.Snapshot.evaluationRecorder) {
 		input.Snapshot.deferredProcessor.submit(input.Snapshot.bucket, input.AppendResult.ReceiptID)
 	}
 
@@ -106,6 +82,54 @@ func (s *Server) commitHotEvaluation(
 		StdoutData: append([]byte(nil), result.Stdout...),
 		StderrData: append([]byte(nil), result.Stderr...),
 	}
+}
+
+// saveHotEvaluation gives an answered call to the recorder. It writes an error
+// to the log, because a save must not change the answer.
+func (s *Server) saveHotEvaluation(
+	ctx context.Context,
+	input hotEvaluationCommitInput,
+	record evaluation.Record,
+	deferredPending bool,
+	audited bool,
+) bool {
+	if input.Snapshot.evaluationRecorder == nil || input.AppendResult.ReceiptID == 0 {
+		return false
+	}
+
+	var entries []audit.NormalizedEntry
+	if audited {
+		entries = captureHotAudit(ctx, input.Result.Deferred, input.Snapshot.eventLogger)
+	}
+
+	err := input.Snapshot.evaluationRecorder.CommitHotEvaluation(
+		ctx,
+		input.AppendResult.EventID,
+		input.AppendResult.ReceiptID,
+		deferredPending,
+		record,
+		entries,
+	)
+	if err != nil {
+		input.Log.ErrorContext(
+			ctx,
+			"save hot evaluation failed",
+			"receipt_id",
+			input.AppendResult.ReceiptID,
+			"event_id",
+			input.AppendResult.EventID,
+			"err",
+			err,
+		)
+	}
+
+	return err == nil
+}
+
+func savesLater(recorder evaluationRecorder) bool {
+	stored, found := recorder.(sqliteEvaluationRecorder)
+
+	return found && stored.saver != nil && stored.saver.delay > 0
 }
 
 func captureHotAudit(
@@ -124,120 +148,4 @@ func captureHotAudit(
 	hook.WriteDeferredAudit(ctx, event, collector)
 
 	return collector.entries
-}
-
-func (s *Server) logHotEvaluationFailure(
-	ctx context.Context,
-	input hotEvaluationCommitInput,
-	evaluationID string,
-	statusClass string,
-) {
-	input.Log.WarnContext(
-		ctx,
-		"record hot evaluation failed",
-		"receipt_id",
-		input.AppendResult.ReceiptID,
-		"event_id",
-		input.AppendResult.EventID,
-		"evaluation_id",
-		evaluationID,
-		"status_class",
-		statusClass,
-	)
-}
-
-// withholdsCall reports whether an evaluation stops or redirects the agent. The
-// daemon returns such a response even when it cannot save the record.
-func withholdsCall(result hook.HotEvaluation) bool {
-	return result.ExitCode != 0 ||
-		result.Deferred.Decision == hook.ResponseDecisionBlock ||
-		result.Deferred.Decision == hook.ResponseDecisionContinue
-}
-
-// unrecordedVerdict answers a call when the daemon cannot save its evaluation. A
-// block or a continuation keeps its response. An allow uses the failure policy.
-func (s *Server) unrecordedVerdict(
-	ctx context.Context,
-	input hotEvaluationCommitInput,
-	diagnostic string,
-) *daemonpb.EvaluateHookResponse {
-	withheld := withholdsCall(input.Result)
-	if s != nil && s.log != nil {
-		s.log.ErrorContext(ctx, "verdict not recorded", "withheld", withheld, "err", diagnostic)
-	}
-
-	if withheld {
-		RecordFailOpen(FailOpenRecord{
-			At:           "",
-			Reason:       string(hook.FailOpenReasonVerdictNotRecorded),
-			System:       input.Intake.System,
-			EventName:    input.Intake.EventName,
-			ToolName:     input.Intake.ToolName,
-			CWD:          input.Intake.Operation.CWD,
-			Detail:       diagnostic,
-			Action:       FailOpenActionEnforced,
-			Unidentified: false,
-		})
-
-		return evaluateHookResponse(hook.Response{
-			Stdout:   input.Result.Stdout,
-			Stderr:   input.Result.Stderr,
-			ExitCode: input.Result.ExitCode,
-		})
-	}
-
-	outcome := ResolveFailure(
-		input.Snapshot.cfg.FailurePolicies(),
-		hook.IdentifyFailedCall(input.Evaluation),
-		hook.FailOpenReasonVerdictNotRecorded,
-		input.Intake.Operation.CWD,
-		diagnostic,
-		diagnostic,
-	)
-
-	return evaluateHookResponse(outcome.Response)
-}
-
-func (s *Server) discardHotCommit(
-	ctx context.Context,
-	input hotEvaluationCommitInput,
-	record evaluation.Record,
-	configHash string,
-	result hook.HotEvaluation,
-	commitErr error,
-) *daemonpb.EvaluateHookResponse {
-	failureRecord := buildHotEvaluationRecord(hotEvaluationRecordInput{
-		ReceiptID:       input.AppendResult.ReceiptID,
-		EventID:         input.AppendResult.EventID,
-		Intake:          input.Intake,
-		ConfigHash:      configHash,
-		EngineVersion:   gkversion.Version,
-		EngineCommit:    gkversion.Commit,
-		EngineBuildHash: version.BuildHash(),
-		StartedAt:       input.StartedAt,
-		CompletedAt:     hotEvalNow(),
-		Result:          result,
-		SystemError:     "hot_evaluation_commit_failed",
-		ErrorMessage:    commitErr.Error(),
-	})
-	if fallbackErr := input.Snapshot.evaluationRecorder.RecordCompleted(
-		ctx,
-		failureRecord,
-	); fallbackErr != nil {
-		s.logHotEvaluationFailure(
-			ctx,
-			input,
-			failureRecord.Evaluation.EvaluationID,
-			"fallback_evaluation_persistence_failed",
-		)
-	}
-
-	s.logHotEvaluationFailure(
-		ctx,
-		input,
-		record.Evaluation.EvaluationID,
-		"hot_evaluation_commit_failed",
-	)
-
-	return s.unrecordedVerdict(ctx, input, commitErr.Error())
 }

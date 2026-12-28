@@ -2,9 +2,11 @@ package daemon
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 
 	"goodkind.io/agent-gate/internal/auditstorage"
+	"goodkind.io/agent-gate/internal/intake"
 )
 
 // fileOwners stores only files with active borrowers.
@@ -18,6 +20,8 @@ type fileOwner struct {
 	handle     *auditstorage.BucketHandle
 	references int
 	pending    chan struct{}
+	// saver exists only for the current file.
+	saver *callSaver
 }
 
 func (owners *fileOwners) borrow(
@@ -54,6 +58,7 @@ func (owners *fileOwners) borrow(
 			handle:     nil,
 			references: 1,
 			pending:    make(chan struct{}),
+			saver:      nil,
 		}
 		if owners.files == nil {
 			owners.files = make(map[string]*fileOwner)
@@ -89,7 +94,9 @@ func (owner *fileOwner) release() error {
 	}
 
 	owner.pending = make(chan struct{})
+	saver := owner.saver
 	owners.mu.Unlock()
+	saver.close()
 	err := owner.handle.Close()
 	owners.mu.Lock()
 	delete(owners.files, owner.handle.Bucket.Path)
@@ -106,4 +113,25 @@ func (owner *fileOwner) retain() *fileOwner {
 	owner.registry.mu.Unlock()
 
 	return owner
+}
+
+// callSaver returns the saver of the file, and starts it for the first caller.
+func (owner *fileOwner) callSaver(
+	ctx context.Context,
+	store *intake.Store,
+	log *slog.Logger,
+) (*callSaver, error) {
+	owner.registry.mu.Lock()
+	defer owner.registry.mu.Unlock()
+
+	if owner.saver == nil {
+		saver, err := newCallSaver(ctx, store, log, callSaveDelay)
+		if err != nil {
+			return nil, err
+		}
+
+		owner.saver = saver
+	}
+
+	return owner.saver, nil
 }

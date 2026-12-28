@@ -26,6 +26,9 @@ const (
 	// failOpenKeepBytes is the size after pruning. The free space lets later
 	// writes append without rewriting the file.
 	failOpenKeepBytes = FailOpenMaxBytes / 4 * 3
+	// supervisorKeepBytes leaves space for new lines. A trim to the limit would
+	// rewrite the whole file after each new line.
+	supervisorKeepBytes = SupervisorMaxBytes / 2
 )
 
 func closeFile(file *os.File) error {

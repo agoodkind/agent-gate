@@ -524,6 +524,13 @@ func deferredFinalDisposition(event hook.DeferredAuditEvent) finalDisposition {
 	}
 }
 
+// withholdsCall reports whether an evaluation stops or redirects the agent.
+func withholdsCall(result hook.HotEvaluation) bool {
+	return result.ExitCode != 0 ||
+		result.Deferred.Decision == hook.ResponseDecisionBlock ||
+		result.Deferred.Decision == hook.ResponseDecisionContinue
+}
+
 func hotFinalDisposition(result hook.HotEvaluation, systemError string) finalDisposition {
 	if systemError == intakeParseFailed && result.Outcome == hook.PayloadMalformed {
 		return finalDisposition{
