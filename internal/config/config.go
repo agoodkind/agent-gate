@@ -58,6 +58,11 @@ type HookPerformance struct {
 	HotConcurrency          int                  `toml:"hot_concurrency"`
 	HotQueueWaitMS          int                  `toml:"hot_queue_wait_ms"`
 	HotSlotLimitMS          int                  `toml:"hot_slot_limit_ms"`
+	FileConcurrency         int                  `toml:"file_concurrency"`
+	ValidatorConcurrency    int                  `toml:"validator_concurrency"`
+	InferenceConcurrency    int                  `toml:"inference_concurrency"`
+	SandboxConcurrency      int                  `toml:"sandbox_concurrency"`
+	StorageConcurrency      int                  `toml:"storage_concurrency"`
 	InferencePhaseTimeoutMS int                  `toml:"inference_phase_timeout_ms"`
 	DeferredQueueLimit      int                  `toml:"deferred_queue_limit"`
 	DeferredWorkers         int                  `toml:"deferred_workers"`

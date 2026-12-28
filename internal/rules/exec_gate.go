@@ -14,6 +14,7 @@ import (
 	"goodkind.io/agent-gate/internal/rules/canonpath"
 	execconcern "goodkind.io/agent-gate/internal/rules/concerns/exec"
 	"goodkind.io/agent-gate/internal/rules/concerns/shellread"
+	"goodkind.io/agent-gate/internal/worklimit"
 	"goodkind.io/gksyntax/shelldecomp"
 )
 
@@ -52,8 +53,9 @@ type ExecRuntime struct {
 }
 
 type validatorFlight struct {
-	done    chan struct{}
-	verdict execconcern.Verdict
+	canceled bool
+	done     chan struct{}
+	verdict  execconcern.Verdict
 }
 
 type cachedExecVerdict struct {
@@ -182,39 +184,62 @@ func execConditionGateMatch(
 	c *config.Condition,
 ) bool {
 	memo := execEventMemoFromContext(ctx)
-	if memo != nil {
-		if v, ok := memo.lookup(c); ok {
-			return v.Block
-		}
+	if memo == nil {
+		return runExecCondition(ctx, fields, rule, conditionIndex, c, nil)
 	}
 
+	err := memo.operation(c).run(
+		ctx,
+		func() {
+			runExecCondition(ctx, fields, rule, conditionIndex, c, memo)
+		},
+	)
+	if err != nil {
+		worklimit.Fail(ctx, err)
+
+		return c.OnError == config.OnErrorClosed
+	}
+
+	result, _ := memo.lookup(c)
+
+	return result.Block
+}
+
+func runExecCondition(
+	ctx context.Context,
+	fields FieldSet,
+	rule *config.Rule,
+	conditionIndex int,
+	condition *config.Condition,
+	memo *execEventMemo,
+) bool {
 	runtime := execRuntimeFromContext(ctx)
 	if runtime == nil {
 		runtime = defaultExecRuntime()
 	}
 
-	if c.Native != "" || c.CacheKey == config.CacheKeyItem {
-		verdict := runtime.runItemTargets(ctx, fields, rule, c)
+	if condition.Native != "" || condition.CacheKey == config.CacheKeyItem {
+		verdict := runtime.runItemTargets(ctx, fields, rule, condition)
 		if memo != nil {
-			memo.record(c, rule.Name, verdict)
+			memo.record(condition, rule.Name, verdict)
 		}
 
 		return verdict.Block
 	}
 
 	cwd := fields.BaseCWD()
-	keyValue := execCacheKeyValue(fields, c)
+	keyValue := execCacheKeyValue(fields, condition)
 	keyView := canonicalizeCacheKeyField(runtime.canon, cwd, keyValue)
-	cacheScope := temporalExecCacheScope(ctx, fields, rule, c, memo)
-	cacheKey := stableExecCacheEntryKey(rule, conditionIndex, c, keyView, cacheScope)
-	cacheNamespace := execValidatorCacheNamespaceForCondition(c)
-	cacheEnabled := execConditionCacheEnabled(rule, c, cacheScope)
+	cacheScope := temporalExecCacheScope(ctx, fields, rule, condition, memo)
+	cacheKey := stableExecCacheEntryKey(rule, conditionIndex, condition, keyView, cacheScope)
+	cacheNamespace := execValidatorCacheNamespaceForCondition(condition)
+	cacheEnabled := execConditionCacheEnabled(rule, condition, cacheScope)
 
 	if cacheEnabled {
 		if cachedVerdict, ok := runtime.cacheLookup(ctx, cacheNamespace, cacheKey); ok {
-			cachedVerdict = sanitizeTemporalExecVerdict(rule, c, cachedVerdict)
+			cachedVerdict = sanitizeTemporalExecVerdict(rule, condition, cachedVerdict)
 			if memo != nil {
-				memo.record(c, rule.Name, cachedVerdict)
+				memo.record(condition, rule.Name, cachedVerdict)
 			}
 
 			return cachedVerdict.Block
@@ -225,7 +250,7 @@ func execConditionGateMatch(
 		ctx,
 		fields,
 		rule,
-		c,
+		condition,
 		keyView,
 		cacheNamespace,
 		cacheKey,
@@ -234,7 +259,7 @@ func execConditionGateMatch(
 	)
 
 	if memo != nil {
-		memo.record(c, rule.Name, verdict)
+		memo.record(condition, rule.Name, verdict)
 	}
 
 	return verdict.Block
@@ -427,6 +452,44 @@ func (r *ExecRuntime) forEachItems(fields FieldSet, c *config.Condition) []strin
 	return items
 }
 
+// A canceled owner cannot decide another command. An active waiter retries
+// the request with its own deadline.
+func (r *ExecRuntime) joinValidator(
+	ctx context.Context,
+	key string,
+) (*validatorFlight, bool) {
+	for {
+		r.mu.Lock()
+		flight := r.inflight[key]
+		if flight == nil {
+			flight = new(validatorFlight)
+			flight.done = make(chan struct{})
+			r.inflight[key] = flight
+			r.mu.Unlock()
+
+			return flight, true
+		}
+
+		r.mu.Unlock()
+		resume := worklimit.Pause(ctx)
+		select {
+		case <-flight.done:
+			resume()
+			if !flight.canceled {
+				return flight, false
+			}
+
+			if ctx.Err() != nil {
+				return nil, false
+			}
+		case <-ctx.Done():
+			resume()
+
+			return nil, false
+		}
+	}
+}
+
 func (r *ExecRuntime) runValidatorSingleflight(
 	ctx context.Context,
 	fields FieldSet,
@@ -443,31 +506,14 @@ func (r *ExecRuntime) runValidatorSingleflight(
 		return sanitizeTemporalExecVerdict(rule, c, runResult.verdict)
 	}
 
-	r.mu.Lock()
-	flight, ok := r.inflight[cacheKey]
-	if ok {
-		done := flight.done
-		r.mu.Unlock()
-		select {
-		case <-done:
-			return flight.verdict
-		case <-ctx.Done():
-			return erroredValidatorVerdict(c)
-		}
+	flight, owner := r.joinValidator(ctx, cacheKey)
+	if flight == nil {
+		return erroredValidatorVerdict(c)
 	}
 
-	flight = &validatorFlight{
-		done: make(chan struct{}),
-		verdict: execconcern.Verdict{
-			Block:        false,
-			Message:      "",
-			Output:       "",
-			Errored:      false,
-			PartialError: false,
-		},
+	if !owner {
+		return flight.verdict
 	}
-	r.inflight[cacheKey] = flight
-	r.mu.Unlock()
 
 	verdict := execconcern.Verdict{
 		Block:        false,
@@ -494,7 +540,8 @@ func (r *ExecRuntime) runValidatorSingleflight(
 			return
 		}
 
-		if !verdict.Errored && cacheEnabled {
+		flight.canceled = ctx.Err() != nil
+		if !flight.canceled && !verdict.Errored && cacheEnabled {
 			r.cacheStore(ctx, cacheNamespace, cacheKey, c.CacheTTLMs, verdict)
 		}
 
@@ -591,10 +638,9 @@ func (r *ExecRuntime) finishValidatorFlight(
 	}
 
 	flight.verdict = verdict
-	close(flight.done)
-
 	r.mu.Lock()
 	delete(r.inflight, cacheKey)
+	close(flight.done)
 	r.mu.Unlock()
 }
 
@@ -647,20 +693,28 @@ func (r *ExecRuntime) runValidator(
 	}
 
 	done := make(chan execconcern.Verdict, 1)
-	bgCtx := context.WithoutCancel(ctx)
-	r.startValidatorCommands(bgCtx, rule, c, commands, stdin, env, done)
+	defer worklimit.Pause(ctx)()
 
-	syncBudget := time.Duration(c.TimeoutMs) * time.Millisecond
-	if syncBudget <= 0 {
-		return validatorRunResult{verdict: <-done, background: nil}
+	bgCtx, cancel := context.WithCancel(worklimit.WithoutCPU(context.WithoutCancel(ctx)))
+	r.startValidatorCommands(bgCtx, cancel, rule, c, commands, stdin, env, done)
+
+	var deadline <-chan time.Time
+	if c.TimeoutMs > 0 {
+		timer := time.NewTimer(time.Duration(c.TimeoutMs) * time.Millisecond)
+		defer timer.Stop()
+
+		deadline = timer.C
 	}
 
-	timer := time.NewTimer(syncBudget)
-	defer timer.Stop()
 	select {
 	case verdict := <-done:
 		return validatorRunResult{verdict: verdict, background: nil}
-	case <-timer.C:
+	case <-ctx.Done():
+		cancel()
+
+		return validatorRunResult{verdict: erroredValidatorVerdict(c), background: nil}
+	case <-deadline:
+		worklimit.Timeout(ctx, worklimit.Validator, time.Duration(c.TimeoutMs)*time.Millisecond)
 		r.log.WarnContext(
 			ctx,
 			"exec validator exceeded synchronous budget; continuing in background",
@@ -687,6 +741,7 @@ func (r *ExecRuntime) runValidator(
 
 func (r *ExecRuntime) startValidatorCommands(
 	ctx context.Context,
+	cancel context.CancelFunc,
 	rule *config.Rule,
 	condition *config.Condition,
 	commands [][]string,
@@ -695,6 +750,7 @@ func (r *ExecRuntime) startValidatorCommands(
 	done chan<- execconcern.Verdict,
 ) {
 	go func() {
+		defer cancel()
 		defer func() {
 			if recovered := recover(); recovered != nil {
 				r.log.ErrorContext(

@@ -1,43 +1,45 @@
 package daemon
 
 import (
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"goodkind.io/agent-gate/internal/worklimit"
 )
 
 func TestSlowChecksCannotConsumeUnlimitedSlots(t *testing.T) {
 	synctest.Test(
 		t,
 		func(t *testing.T) {
-			server := new(Server)
-			snapshot := new(runtimeSnapshot)
-			snapshot.evaluateSlots = make(chan struct{}, 1)
-			snapshot.slowSlots = make(chan struct{}, 1)
-			snapshot.evaluateSlotLimit = time.Second
-			snapshot.evaluateQueueWait = 2 * time.Second
-
-			start := func() *evaluationSlot {
+			limits := zeroConfig().WorkLimits()
+			limits.CPU = 1
+			limits.SlowAfter = time.Second
+			limits.QueueWait = 2 * time.Second
+			ctx := worklimit.WithManager(t.Context(), worklimit.New(limits))
+			start := func() func() {
 				t.Helper()
 
-				if !server.acquireEvaluateSlot(t.Context(), snapshot) {
-					t.Fatal("the daemon rejected a check with capacity available")
+				_, finish, err := worklimit.Start(ctx)
+				if err != nil {
+					t.Fatal(err)
 				}
 
-				return server.limitSlot(snapshot)
+				return finish
 			}
 
 			first := start()
 			second := start()
 
-			if server.acquireEvaluateSlot(t.Context(), snapshot) {
+			if _, _, err := worklimit.Start(ctx); !errors.Is(err, worklimit.ErrBusy) {
 				t.Fatal("the daemon admitted a third check while both slots were busy")
 			}
 
-			first.finish()
+			first()
 			third := start()
-			second.finish()
-			third.finish()
+			second()
+			third()
 		},
 	)
 }

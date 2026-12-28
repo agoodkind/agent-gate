@@ -122,6 +122,16 @@ func registerReplyFields() {
 
 // A denial takes precedence over a follow-up. Send only configured text,
 // never matched reply fragments or commands.
+func canDeny(payload Payload, fields rules.FieldSet) bool {
+	event := payload.EventName()
+	allowed := CanBlock(payload.System, event)
+	if decide := providerHooks[payload.System].CanBlock; decide != nil {
+		return decide(event, fields, allowed)
+	}
+
+	return allowed
+}
+
 func selectDecision(
 	payload Payload,
 	fields rules.FieldSet,
@@ -134,13 +144,7 @@ func selectDecision(
 		ruleSet,
 	)
 	auditOnlyViolations := auditOnlyMatches(violations)
-	canBlock := CanBlock(payload.System, eventName)
-	operations := providerHooks[payload.System]
-	if operations.CanBlock != nil {
-		canBlock = operations.CanBlock(eventName, fields, canBlock)
-	}
-
-	if len(blockingViolations) > 0 && !canBlock {
+	if len(blockingViolations) > 0 && !canDeny(payload, fields) {
 		auditOnlyViolations = append(auditOnlyViolations, blockingViolations...)
 		blockingViolations = nil
 	}

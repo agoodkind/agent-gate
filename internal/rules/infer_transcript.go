@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	"goodkind.io/agent-gate/internal/worklimit"
 	clydev1 "goodkind.io/clyde/api/clyde/v1"
 )
 
@@ -39,10 +40,19 @@ func (runtime *InferRuntime) fetchTranscriptTail(
 		return "", "transcript_invalid"
 	}
 
+	const unavailable = "transcript_unavailable"
+
 	client, err := runtime.transcriptClient(params.endpoint)
 	if err != nil {
-		return "", "transcript_unavailable"
+		return "", unavailable
 	}
+
+	key := "transcript\x00" + grpcEndpoint(params.endpoint)
+	release, err := worklimit.Acquire(ctx, worklimit.Inference, key)
+	if err != nil {
+		return "", unavailable
+	}
+	defer release()
 
 	stream, err := client.StreamExportTranscript(
 		ctx,
@@ -69,7 +79,7 @@ func (runtime *InferRuntime) fetchTranscriptTail(
 		},
 	)
 	if err != nil {
-		return "", "transcript_unavailable"
+		return "", unavailable
 	}
 
 	var builder strings.Builder
@@ -81,7 +91,7 @@ func (runtime *InferRuntime) fetchTranscriptTail(
 		}
 
 		if recvErr != nil {
-			return "", "transcript_unavailable"
+			return "", unavailable
 		}
 
 		builder.Write(chunk.GetBody())

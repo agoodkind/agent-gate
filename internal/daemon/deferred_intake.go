@@ -363,6 +363,7 @@ func (p *deferredProcessor) evaluateDeferred(
 
 // connectCalls gives the call saver the deferred rules of this snapshot.
 func (s *runtimeSnapshot) connectCalls(source *callSource, log *slog.Logger) {
+	source.maxCalls = s.cfg.AuditQueueLimit()
 	evaluator := new(deferredProcessor)
 	evaluator.cfg = s.cfg
 	evaluator.deferredPlan = s.deferredPlan

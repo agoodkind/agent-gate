@@ -18,6 +18,7 @@ import (
 	"goodkind.io/agent-gate/internal/rules/concerns/shelldelete"
 	"goodkind.io/agent-gate/internal/rules/concerns/trialskip"
 	"goodkind.io/agent-gate/internal/trial"
+	"goodkind.io/agent-gate/internal/worklimit"
 	"goodkind.io/gksyntax/shelldecomp"
 )
 
@@ -62,76 +63,149 @@ func trialRunnerFromContext(ctx context.Context) TrialRunner {
 // trialMemo has the trials of one event. Rules with the same limits share one
 // trial, which has the folders and the reports that all of them need.
 type trialMemo struct {
-	mu       sync.Mutex
-	planned  map[*config.Condition]*sharedTrial
-	projects func() []string
+	mu     sync.Mutex
+	groups map[*config.Condition]*trialGroup
 }
 
-// sharedTrial runs once, when the first rule needs its outcome.
+type trialCandidate struct {
+	rule  *config.Rule
+	index int
+}
+
+type trialGroup struct {
+	prepare    sharedOperation
+	candidates []trialCandidate
+	planned    map[*config.Condition]*sharedTrial
+}
+
 type sharedTrial struct {
+	once    sharedOperation
 	request trial.Request
-	once    sync.Once
 	report  trial.Report
 	err     error
 }
 
-func newTrialMemo(fields *FieldSet) *trialMemo {
-	return &trialMemo{
-		mu:       sync.Mutex{},
-		planned:  map[*config.Condition]*sharedTrial{},
-		projects: sync.OnceValue(func() []string { return namedProjects(*fields) }),
-	}
+func newTrialMemo() *trialMemo {
+	memo := new(trialMemo)
+	memo.groups = make(map[*config.Condition]*trialGroup)
+
+	return memo
 }
 
 func (shared *sharedTrial) run(ctx context.Context) (trial.Report, error) {
-	shared.once.Do(func() {
-		shared.report, shared.err = trialRunnerFromContext(ctx)(ctx, shared.request)
-	})
+	err := shared.once.run(
+		ctx,
+		func() {
+			release, err := worklimit.Acquire(ctx, worklimit.Sandbox, "")
+			if err != nil {
+				shared.err = fmt.Errorf("start trial: %w", err)
+
+				return
+			}
+			defer release()
+
+			shared.report, shared.err = trialRunnerFromContext(ctx)(ctx, shared.request)
+		},
+	)
+	if err != nil {
+		var empty trial.Report
+
+		return empty, err
+	}
 
 	return shared.report, shared.err
 }
 
-// find returns the trial of a condition. It returns nil when the condition does
-// not need one.
-func (memo *trialMemo) find(fields FieldSet, condition *config.Condition) *sharedTrial {
-	memo.mu.Lock()
-	defer memo.mu.Unlock()
+// Group compatible requests before evaluating their conditions. Only rules
+// sharing one sandbox need to wait for each other's prerequisites.
+func (memo *trialMemo) plan(ruleSet []*config.Rule) {
+	groups := make(map[string]*trialGroup)
 
-	shared, found := memo.planned[condition]
-	if !found {
-		shared = memo.newTrial(fields, condition)
-		memo.planned[condition] = shared
+	for _, rule := range ruleSet {
+		if len(rule.Eval) > 0 {
+			continue
+		}
+
+		for index := range rule.Conditions {
+			condition := &rule.Conditions[index]
+			kind := conditionKind(condition)
+			if kind == config.ConditionKindInfer {
+				break
+			}
+
+			if kind != config.ConditionKindTrialRun {
+				continue
+			}
+
+			var settings trial.Request
+			addTrialSettings(&settings, condition)
+			key := trialLimits(settings)
+			group := groups[key]
+			if group == nil {
+				group = new(trialGroup)
+				groups[key] = group
+			}
+
+			candidate := trialCandidate{rule: rule, index: index}
+			group.candidates = append(group.candidates, candidate)
+			memo.groups[condition] = group
+
+			break
+		}
 	}
-
-	return shared
 }
 
-func (memo *trialMemo) newTrial(fields FieldSet, condition *config.Condition) *sharedTrial {
-	request, found := trialRequest(fields, condition, memo.projects)
-	if !found || trialskip.Allows(fields.files, condition.TrialPolicy.Skip, request) {
+func (memo *trialMemo) find(
+	ctx context.Context,
+	fields FieldSet,
+	condition *config.Condition,
+) *sharedTrial {
+	memo.mu.Lock()
+	group := memo.groups[condition]
+	if group == nil {
+		group = new(trialGroup)
+		memo.groups[condition] = group
+	}
+
+	memo.mu.Unlock()
+
+	err := group.prepare.run(
+		ctx,
+		func() {
+			group.prepareRequests(ctx, fields, condition)
+		},
+	)
+	if err != nil {
+		worklimit.Fail(ctx, err)
+
 		return nil
 	}
 
-	return &sharedTrial{
-		request: request,
-		once:    sync.Once{},
-		report:  trial.Report{Actions: nil, Incomplete: ""},
-		err:     nil,
-	}
+	return group.planned[condition]
 }
 
-// plan combines the trials of the rules that select the command. It must run
-// before the first trial.
-func (memo *trialMemo) plan(ctx context.Context, fields FieldSet, ruleSet []*config.Rule) {
+func (group *trialGroup) prepareRequests(
+	ctx context.Context,
+	fields FieldSet,
+	requested *config.Condition,
+) {
+	// The current rule has already matched. Check the other rules before
+	// adding any of their folders or credentials to this request.
 	var conditions []*config.Condition
+	if len(group.candidates) == 0 {
+		conditions = append(conditions, requested)
+	}
 
-	for _, rule := range ruleSet {
-		if condition := selectedTrial(ctx, fields, rule); condition != nil {
+	for _, candidate := range group.candidates {
+		rule := candidate.rule
+		condition := &rule.Conditions[candidate.index]
+		if condition == requested ||
+			allConditionsMatch(ctx, fields, rule, rule.Conditions[:candidate.index]) {
 			conditions = append(conditions, condition)
 		}
 	}
 
-	// All copies share one size limit, and a script needs its own folder most.
+	// Copy a script's folder first when multiple folders share a size limit.
 	slices.SortStableFunc(
 		conditions,
 		func(first *config.Condition, second *config.Condition) int {
@@ -139,21 +213,24 @@ func (memo *trialMemo) plan(ctx context.Context, fields FieldSet, ruleSet []*con
 		},
 	)
 
-	groups := map[string]*sharedTrial{}
+	projects := sync.OnceValue(func() []string { return namedProjects(fields) })
+	group.planned = make(map[*config.Condition]*sharedTrial)
+	var shared *sharedTrial
 
 	for _, condition := range conditions {
-		added := memo.find(fields, condition)
-		if added == nil {
+		request, found := trialRequest(fields, condition, projects)
+		if !found || trialskip.Allows(fields.files, condition.TrialPolicy.Skip, request) {
 			continue
 		}
 
-		limits := trialLimits(added.request)
-		if shared, found := groups[limits]; found {
-			shared.request = mergeTrials(shared.request, added.request)
-			memo.planned[condition] = shared
+		if shared == nil {
+			shared = new(sharedTrial)
+			shared.request = request
 		} else {
-			groups[limits] = added
+			shared.request = mergeTrials(shared.request, request)
 		}
+
+		group.planned[condition] = shared
 	}
 }
 
@@ -163,38 +240,6 @@ func scriptOrder(condition *config.Condition) int {
 	}
 
 	return 1
-}
-
-// selectedTrial returns the first trial condition of a rule when the conditions
-// before it match. A rule that asks a model first has its own trial, because
-// the plan must not start that request.
-func selectedTrial(
-	ctx context.Context,
-	fields FieldSet,
-	rule *config.Rule,
-) *config.Condition {
-	if len(rule.Eval) > 0 {
-		return nil
-	}
-
-	for index := range rule.Conditions {
-		kind := conditionKind(&rule.Conditions[index])
-		if kind == config.ConditionKindInfer {
-			return nil
-		}
-
-		if kind != config.ConditionKindTrialRun {
-			continue
-		}
-
-		if !allConditionsMatch(ctx, fields, rule, rule.Conditions[:index]) {
-			return nil
-		}
-
-		return &rule.Conditions[index]
-	}
-
-	return nil
 }
 
 // trialLimits returns the settings that two requests must have in common to
@@ -237,10 +282,10 @@ func addNew[T string | trial.CredentialSource](items []T, more []T) []T {
 func trialMatches(ctx context.Context, fields FieldSet, condition *config.Condition) []string {
 	memo := fields.trials
 	if memo == nil {
-		memo = newTrialMemo(&fields)
+		memo = newTrialMemo()
 	}
 
-	shared := memo.find(fields, condition)
+	shared := memo.find(ctx, fields, condition)
 	if shared == nil {
 		return nil
 	}
@@ -301,7 +346,7 @@ func trialRequest(
 ) (trial.Request, bool) {
 	var request trial.Request
 
-	for _, script := range fields.scriptFacts().Select(condition.ScriptPolicy) {
+	for _, script := range fields.scriptFacts().Select(fields.files, condition.ScriptPolicy) {
 		if script.Content != nil {
 			request.Folders = []string{checkoutFolder(fields.files, script.Path)}
 
@@ -492,10 +537,19 @@ func splitTrialRules(ruleSet []config.Rule) ([]config.Rule, []config.Rule) {
 
 	for index := range ruleSet {
 		if slices.ContainsFunc(ruleSet[index].Conditions, isTrial) {
+			if trials == nil {
+				direct = make([]config.Rule, index, len(ruleSet))
+				copy(direct, ruleSet[:index])
+			}
+
 			trials = append(trials, ruleSet[index])
-		} else {
+		} else if trials != nil {
 			direct = append(direct, ruleSet[index])
 		}
+	}
+
+	if trials == nil {
+		return ruleSet, nil
 	}
 
 	return direct, trials

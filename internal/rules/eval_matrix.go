@@ -169,12 +169,8 @@ func (e *evalMatrixCondition) Execute(
 	ctx context.Context,
 	_ pipeline.Input,
 ) (pipeline.Outcome, error) {
-	// A rule's deterministic conditions are its scope. The judge (an infer entry) runs
-	// only when the conditions match this command, so a rule with no conditions is in
-	// scope for every command, and a conditioned rule joins only when it matches. This
-	// is symmetric with collectBatchGroups, which excludes an out-of-scope rule from
-	// the batch call, so an out-of-scope infer entry never has a model result to read.
-	conditionsMatch := allConditionsMatch(ctx, *e.fields, e.rule, e.rule.Conditions)
+	// The rule and its batch share the deterministic conditions.
+	conditionsMatch := batchInferenceMemoFromContext(ctx).matches(ctx, *e.fields, e.rule)
 	var inferOutcomes map[int]evalOutcome
 	if conditionsMatch {
 		inferOutcomes = e.runInferConcurrently(ctx)
@@ -296,6 +292,7 @@ func (e *evalMatrixCondition) resolveInferSingle(
 	// individual call so the old path keeps working.
 	if eval.Fanout == config.FanoutBatch {
 		if verdict, found := batchInferenceMemoFromContext(ctx).verdictFor(
+			ctx,
 			point,
 			e.rule.Name,
 		); found {

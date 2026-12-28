@@ -30,6 +30,7 @@ import (
 	"goodkind.io/agent-gate/internal/launcher"
 	"goodkind.io/agent-gate/internal/rules"
 	"goodkind.io/agent-gate/internal/version"
+	"goodkind.io/agent-gate/internal/worklimit"
 	gkversion "goodkind.io/gklog/version"
 	"goodkind.io/gksyntax/shelldecomp"
 )
@@ -51,10 +52,6 @@ type runtimeSnapshot struct {
 	intakeStore          intakeStore
 	evaluationRecorder   evaluationRecorder
 	deferredProcessor    *deferredProcessor
-	evaluateSlots        chan struct{}
-	slowSlots            chan struct{}
-	evaluateQueueWait    time.Duration
-	evaluateSlotLimit    time.Duration
 	// users counts the unfinished calls of this runtime.
 	users       sync.WaitGroup
 	hotEvaluate func(
@@ -103,9 +100,8 @@ type Server struct {
 	closeOnce            sync.Once
 	retryWait            func(context.Context, time.Duration) error
 
-	overloadLogMu       sync.Mutex
-	lastOverloadLogTime time.Time
-	fileNotice          *accessnotice.Notice
+	manager    *worklimit.Manager
+	fileNotice *accessnotice.Notice
 }
 
 // zeroConfig returns a fully-specified empty Config for a nil caller. Every
@@ -127,6 +123,11 @@ func zeroConfig() *config.Config {
 				HotConcurrency:          0,
 				HotQueueWaitMS:          0,
 				HotSlotLimitMS:          0,
+				FileConcurrency:         0,
+				SandboxConcurrency:      0,
+				InferenceConcurrency:    0,
+				ValidatorConcurrency:    0,
+				StorageConcurrency:      0,
 				InferencePhaseTimeoutMS: 0,
 				DeferredQueueLimit:      0,
 				DeferredWorkers:         0,
@@ -392,6 +393,7 @@ func (s *Server) reloadConfig(ctx context.Context) error {
 	}
 
 	s.runtimeMu.Lock()
+	s.manager.Configure(candidate.WorkLimits())
 	oldSnapshot := s.publishRuntimeLocked(newSnapshot)
 	s.runtimeMu.Unlock()
 	s.deferredProcessor.configure(candidate)
@@ -438,22 +440,14 @@ func (s *Server) EvaluateHook(
 	snapshot, giveBack := s.borrowRuntime()
 	defer giveBack()
 
-	if snapshot == nil {
-		return s.unevaluated(
-			ctx,
-			req,
-			config.FailurePoliciesFromFile(),
-			hook.FailOpenReasonDaemonNotReady,
-			"daemon has no runtime snapshot yet",
-		), nil
-	}
-
 	if response := s.admit(ctx, req, snapshot); response != nil {
 		return response, nil
 	}
 
-	slot := s.limitSlot(snapshot)
-	defer slot.finish()
+	ctx, cancel := context.WithTimeout(ctx, snapshot.cfg.HookEvaluateTimeout())
+	defer cancel()
+
+	ctx, report := worklimit.Measure(worklimit.WithManager(ctx, s.manager), s.log)
 
 	requestLog := s.log
 	if peerInfo, ok := peer.FromContext(ctx); ok && peerInfo.Addr != nil {
@@ -462,11 +456,13 @@ func (s *Server) EvaluateHook(
 
 	ctx = hookEvaluationContext(ctx, snapshot)
 	ctx = hook.WithObservationStore(ctx, s.hotKV)
-	ctx, files := fileaccess.WithCheck(ctx, s.pauseForFile(ctx, snapshot, slot))
+	ctx, files := fileaccess.WithCheck(ctx, nil)
 	evalStart := hotEvalNow()
 	evaluationInput, prepared, intakeErr := prepareRequest(req)
 
 	appendResult, err := snapshot.intakeStore.Append(ctx, prepared.Record)
+	defer report(appendResult.EventID)
+	defer abandonPrepared(snapshot.intakeStore, appendResult.ReceiptID)
 	if err != nil {
 		// The rules still apply to a call without a record.
 		requestLog.ErrorContext(ctx, "prepare hook record failed", "err", err)
@@ -494,7 +490,6 @@ func (s *Server) EvaluateHook(
 		result, err = s.evaluateWithin(
 			ctx,
 			snapshot,
-			slot,
 			evaluationInput,
 			req.GetEnvFingerprint(),
 			appendResult.EventID,
@@ -729,44 +724,6 @@ func wrapServerError(message string, err error) error {
 	return fmt.Errorf("%s: %w", message, err)
 }
 
-func (s *Server) acquireEvaluateSlot(ctx context.Context, snapshot *runtimeSnapshot) bool {
-	if s == nil || snapshot == nil || snapshot.evaluateSlots == nil {
-		return true
-	}
-
-	select {
-	case snapshot.evaluateSlots <- struct{}{}:
-		return true
-	default:
-	}
-
-	waitCtx := ctx
-	cancel := func() {}
-	if snapshot.evaluateQueueWait > 0 {
-		waitCtx, cancel = context.WithTimeout(ctx, snapshot.evaluateQueueWait)
-	}
-
-	defer cancel()
-
-	select {
-	case snapshot.evaluateSlots <- struct{}{}:
-		return true
-	case <-waitCtx.Done():
-		return false
-	}
-}
-
-func (s *Server) releaseEvaluateSlot(snapshot *runtimeSnapshot) {
-	if s == nil || snapshot == nil || snapshot.evaluateSlots == nil {
-		return
-	}
-
-	select {
-	case <-snapshot.evaluateSlots:
-	default:
-	}
-}
-
 func evaluateHookResponse(response hook.Response) *daemonpb.EvaluateHookResponse {
 	return &daemonpb.EvaluateHookResponse{
 		ExitCode:   clampExitCode(response.ExitCode),
@@ -778,35 +735,6 @@ func evaluateHookResponse(response hook.Response) *daemonpb.EvaluateHookResponse
 var auditNow = time.Now
 
 var hotEvalNow = time.Now
-
-func (s *Server) logEvaluateOverload(ctx context.Context, snapshot *runtimeSnapshot) {
-	if s == nil || s.log == nil || snapshot == nil {
-		return
-	}
-
-	now := auditNow()
-	// Read the interval from the snapshot rather than a field captured at
-	// construction, so a config reload takes effect. The snapshot is replaced
-	// on reload, and its other tuning values below are read the same way.
-	interval := snapshot.cfg.OverloadLogInterval()
-	s.overloadLogMu.Lock()
-	if !s.lastOverloadLogTime.IsZero() && now.Sub(s.lastOverloadLogTime) < interval {
-		s.overloadLogMu.Unlock()
-		return
-	}
-
-	s.lastOverloadLogTime = now
-	s.overloadLogMu.Unlock()
-
-	s.log.WarnContext(
-		ctx,
-		"evaluate hook overloaded; failing open",
-		"max_concurrency",
-		cap(snapshot.evaluateSlots),
-		"queue_wait_ms",
-		snapshot.evaluateQueueWait.Milliseconds(),
-	)
-}
 
 // clampExitCode reduces an int exit code to the int32 range expected by the
 // gRPC response. Process exit codes are conventionally in [0,255] so the

@@ -4,42 +4,38 @@ import (
 	"context"
 
 	"goodkind.io/agent-gate/api/daemonpb"
+	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hook"
 	"goodkind.io/agent-gate/internal/intake"
 )
 
-// admit takes an evaluation slot. It returns a response when the daemon cannot
-// evaluate the call: the config did not decode, or every slot stayed busy. The
-// caller releases the slot after a nil response.
+// admit rejects calls when the active configuration cannot enforce rules.
 func (s *Server) admit(
 	ctx context.Context,
 	req *daemonpb.EvaluateHookRequest,
 	snapshot *runtimeSnapshot,
 ) *daemonpb.EvaluateHookResponse {
-	policies := snapshot.cfg.FailurePolicies()
+	if snapshot == nil {
+		return s.unevaluated(
+			ctx,
+			req,
+			config.FailurePoliciesFromFile(),
+			hook.FailOpenReasonDaemonNotReady,
+			"the daemon has not loaded its rules",
+		)
+	}
+
 	if snapshot.cfg.Unusable() {
 		return s.unevaluated(
 			ctx,
 			req,
-			policies,
+			snapshot.cfg.FailurePolicies(),
 			hook.FailOpenReasonConfigUnusable,
 			unusableConfigDiagnostic(snapshot.cfg),
 		)
 	}
 
-	if s.acquireEvaluateSlot(ctx, snapshot) {
-		return nil
-	}
-
-	s.logEvaluateOverload(ctx, snapshot)
-
-	return s.unevaluated(
-		ctx,
-		req,
-		policies,
-		hook.FailOpenReasonOverloaded,
-		"every evaluation slot was busy past the queue deadline",
-	)
+	return nil
 }
 
 type preparedIntake struct {

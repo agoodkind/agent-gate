@@ -69,8 +69,10 @@ func (runtime *InferRuntime) evaluatePoint(
 		return fail("invalid_endpoint")
 	}
 
-	reply, err := client.Infer(
+	reply, err := requestInference(
 		callCtx,
+		client,
+		point.Endpoint,
 		&inferencepb.InferRequest{
 			Prompt:            prompt,
 			Input:             input,

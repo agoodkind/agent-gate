@@ -114,3 +114,60 @@ func TestGetOrComputeRetriesFailure(t *testing.T) {
 		t.Fatalf("retry returned %q, %v", result, err)
 	}
 }
+
+func TestCanceledComputationDoesNotDecideAnotherHook(t *testing.T) {
+	synctest.Test(
+		t,
+		func(t *testing.T) {
+			store := New(Options{})
+			defer store.Close()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			go func() {
+				_, err := store.GetOrCompute(
+					ctx,
+					"operation",
+					"item",
+					time.Hour,
+					func() ([]byte, error) {
+						<-ctx.Done()
+
+						return []byte("late"), nil
+					},
+				)
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("owner error: %v", err)
+				}
+			}()
+			synctest.Wait()
+
+			read := func() string {
+				value, err := store.GetOrCompute(
+					t.Context(),
+					"operation",
+					"item",
+					time.Hour,
+					func() ([]byte, error) {
+						return []byte("current"), nil
+					},
+				)
+				if err != nil {
+					t.Errorf("second hook: %v", err)
+				}
+
+				return string(value)
+			}
+
+			result := make(chan string, 1)
+			go func() { result <- read() }()
+			synctest.Wait()
+			cancel()
+
+			if <-result != "current" || read() != "current" {
+				t.Fatal("the cache used a canceled result")
+			}
+		},
+	)
+}

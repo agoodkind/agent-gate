@@ -32,7 +32,7 @@ var windowScript string
 // macOS does not have a request for this permission. A person must turn it on
 // in System Settings.
 func showWindow(ctx context.Context, path string) error {
-	if hasFullDiskAccess() {
+	if hasFullDiskAccess(ctx) {
 		slog.WarnContext(ctx, "file blocked with Full Disk Access", "path", path)
 
 		return nil
@@ -83,7 +83,7 @@ func permittedProgram() (string, error) {
 }
 
 // hasFullDiskAccess opens a file that macOS protects with this permission.
-func hasFullDiskAccess() bool {
+func hasFullDiskAccess(ctx context.Context) bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return false
@@ -93,6 +93,7 @@ func hasFullDiskAccess() bool {
 	allowed := false
 
 	err = fileaccess.NewGuard().Within(
+		ctx,
 		path,
 		func() {
 			file, openErr := os.Open(path)

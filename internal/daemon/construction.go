@@ -16,6 +16,7 @@ import (
 	"goodkind.io/agent-gate/internal/hotkv"
 	"goodkind.io/agent-gate/internal/intake"
 	"goodkind.io/agent-gate/internal/rules"
+	"goodkind.io/agent-gate/internal/worklimit"
 )
 
 // New creates the daemon runtime and configuration watcher.
@@ -73,9 +74,9 @@ func newServerWithStorageWait(
 	hotStore := hotkv.New(hotKVOptions(cfg))
 	lifetime, cancel := context.WithCancel(ctx)
 
-	server := newServerState(log, hotStore, lifetime, cancel, now, wait)
+	server := newServerState(log, hotStore, lifetime, cancel, now, wait, cfg)
 	server.deferredProcessor = newDeferredProcessor(
-		lifetime,
+		worklimit.WithManager(lifetime, server.manager),
 		nil,
 		nil,
 		cfg,
@@ -203,10 +204,6 @@ func newRuntimeSnapshotForBucket(
 		intakeStore:          intakeStore,
 		evaluationRecorder:   intakeStore.Evaluations(),
 		deferredProcessor:    nil,
-		evaluateSlots:        make(chan struct{}, cfg.HookHotConcurrency()),
-		slowSlots:            make(chan struct{}, cfg.HookHotConcurrency()),
-		evaluateQueueWait:    cfg.HookHotQueueWait(),
-		evaluateSlotLimit:    cfg.HookHotSlotLimit(),
 		users:                sync.WaitGroup{},
 		hotEvaluate:          defaultHotEvaluate,
 		execRuntime:          execRuntime,
@@ -225,6 +222,7 @@ func newServerState(
 	cancel context.CancelFunc,
 	now func() time.Time,
 	wait func(context.Context, time.Duration) error,
+	cfg *config.Config,
 ) *Server {
 	return &Server{
 		UnimplementedAgentGateDServer: daemonpb.UnimplementedAgentGateDServer{},
@@ -245,8 +243,7 @@ func newServerState(
 		storageTransition:             nil,
 		updateCancel:                  nil,
 		stopDaemon:                    nil,
-		overloadLogMu:                 sync.Mutex{},
-		lastOverloadLogTime:           time.Time{},
+		manager:                       worklimit.New(cfg.WorkLimits()),
 		catalog:                       nil,
 		shutdown:                      lifetime.Done(),
 		auditCancel:                   nil,

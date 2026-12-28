@@ -3,13 +3,17 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime"
 	"time"
 
 	"goodkind.io/agent-gate/internal/hotkv"
+	"goodkind.io/agent-gate/internal/worklimit"
 )
 
 const (
+	defaultFileConcurrency           = 16
+	defaultSandboxConcurrency        = 4
 	defaultHookMinimumHotConcurrency = 4
 	defaultHookHotConcurrencyFactor  = 4
 	defaultHookHotQueueWait          = 2 * time.Second
@@ -19,8 +23,12 @@ const (
 	defaultHookDeferredWorkers       = 1
 )
 
-// HookHotConcurrency returns the daemon admission limit for synchronous hook
-// evaluation.
+// HookHotConcurrency limits active rule execution across hooks.
+//
+// Waiting for external work does not consume this budget.
+//
+//   - A configured value of one allows one active rule.
+//   - Zero selects a limit based on available processors.
 func (c *Config) HookHotConcurrency() int {
 	if c != nil && c.Performance.Hook.HotConcurrency > 0 {
 		return c.Performance.Hook.HotConcurrency
@@ -43,7 +51,7 @@ func (c *Config) HookHotQueueWait() time.Duration {
 	return defaultHookHotQueueWait
 }
 
-// HookHotSlotLimit returns when a check can release its evaluation slot.
+// HookHotSlotLimit sets the active time before a rule can use a slow slot.
 //
 // The check keeps its slot if all slots for slow checks are busy.
 //
@@ -122,9 +130,47 @@ func (c *Config) HookCachePruneInterval() time.Duration {
 	return hotkv.DefaultPruneInterval
 }
 
+// WorkLimits returns independent limits for processor and dependency work.
+//
+// Each operation has its own concurrency budget.
+//
+//   - A validator limit applies to each configured command.
+//   - An inference limit applies to each endpoint and model.
+func (c *Config) WorkLimits() worklimit.Limits {
+	settings := c.Performance.Hook
+	active := c.HookHotConcurrency()
+
+	return worklimit.Limits{
+		CPU:       active,
+		File:      positiveOr(settings.FileConcurrency, defaultFileConcurrency),
+		Storage:   positiveOr(settings.StorageConcurrency, 1),
+		Validator: positiveOr(settings.ValidatorConcurrency, active),
+		Inference: positiveOr(settings.InferenceConcurrency, active),
+		Sandbox:   positiveOr(settings.SandboxConcurrency, defaultSandboxConcurrency),
+		QueueWait: c.HookHotQueueWait(),
+		SlowAfter: c.HookHotSlotLimit(),
+	}
+}
+
+var errNegativeConcurrency = errors.New("concurrency must be non-negative")
+
 var errNegativeSlotLimit = errors.New("performance.hook.hot_slot_limit_ms must be non-negative")
 
 func validateHookPerformance(performance HookPerformance, limits LimitPerformance) error {
+	for key, limit := range map[string]int{
+		"file_concurrency":      performance.FileConcurrency,
+		"validator_concurrency": performance.ValidatorConcurrency,
+		"inference_concurrency": performance.InferenceConcurrency,
+		"sandbox_concurrency":   performance.SandboxConcurrency,
+		"storage_concurrency":   performance.StorageConcurrency,
+	} {
+		if limit < 0 {
+			slog.Warn("invalid concurrency", "setting", key, "value", limit)
+
+			return fmt.Errorf("performance.hook.%s: %w", key, errNegativeConcurrency)
+		}
+	}
+
 	if performance.HotSlotLimitMS < 0 {
 		return errNegativeSlotLimit
 	}

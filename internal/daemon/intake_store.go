@@ -159,7 +159,7 @@ func (s *sqliteIntakeStore) Append(
 	}
 
 	if s.saver != nil {
-		return s.saver.prepare(ctx, s.store, record)
+		return s.saver.prepare(ctx, s.store, s.source.maxCalls, record)
 	}
 
 	result, err := s.store.Append(ctx, record)

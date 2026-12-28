@@ -9,6 +9,7 @@ import (
 	"goodkind.io/agent-gate/api/daemonpb"
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/evaluation"
+	"goodkind.io/agent-gate/internal/hook"
 )
 
 // saveInBackground must run before the server starts. The delay is longer than
@@ -87,6 +88,76 @@ func TestAnswersDuringBlockedDatabase(t *testing.T) {
 
 	if saved := savedEvaluations(t, cfg, "hot"); len(saved) != calls {
 		t.Errorf("saved calls = %d, want %d", len(saved), calls)
+	}
+}
+
+func TestCanceledEvaluationReturnsAuditCapacity(t *testing.T) {
+	setDaemonTestDirs(t)
+	saveInBackground(t, time.Hour)
+	cfg := daemonTestConfig(t)
+	cfg.Performance.Limits.AuditQueueLimit = 1
+	server, err := newReadyTestServer(newDiscardLogger(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer server.Close()
+
+	started := make(chan struct{})
+	resume := make(chan struct{})
+	defer close(resume)
+
+	setHotEvaluatorForTest(
+		t,
+		server,
+		func(
+			ctx context.Context,
+			input hook.EvaluationInput,
+			settings *config.Config,
+			getenv func(string) string,
+			eventID string,
+		) hook.HotEvaluation {
+			select {
+			case <-started:
+				return defaultHotEvaluate(ctx, input, settings, getenv, eventID)
+			default:
+				close(started)
+				<-resume
+
+				return hook.HotEvaluation{}
+			}
+		},
+	)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first := numberedRequest(t, 0)
+	done := make(chan error, 1)
+	go func() {
+		_, err := server.EvaluateHook(ctx, first)
+		done <- err
+	}()
+
+	<-started
+	cancel()
+
+	if err := <-done; err == nil {
+		t.Fatal("the canceled hook returned a decision")
+	}
+
+	for number := range 2 {
+		response, err := server.EvaluateHook(t.Context(), numberedRequest(t, number+1))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		assertKeepsRuleBlock(t, response)
+	}
+
+	server.Close()
+	saved := savedEvaluations(t, cfg, "hot")
+	if len(saved) != 1 || saved[0].ReceiptID != 2 {
+		t.Fatalf("expected only the first completed call in the audit queue, got %d", len(saved))
 	}
 }
 

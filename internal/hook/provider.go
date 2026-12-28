@@ -146,6 +146,7 @@ func evaluatePayloadHot(
 			return responseTargetForAction(payload.System, eventName, action)
 		},
 	)
+	ctx = rules.WithBlocking(ctx, canDeny(payload, fields))
 	staged := evaluateStagedRules(
 		ctx,
 		cfg,

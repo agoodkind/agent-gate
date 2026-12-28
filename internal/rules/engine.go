@@ -19,6 +19,7 @@ import (
 	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
 	shellreadconcern "goodkind.io/agent-gate/internal/rules/concerns/shellread"
 	shellwriteconcern "goodkind.io/agent-gate/internal/rules/concerns/shellwrite"
+	"goodkind.io/agent-gate/internal/worklimit"
 	"goodkind.io/agent-gate/pipeline"
 )
 
@@ -68,6 +69,7 @@ func Evaluate(
 }
 
 type evaluationResult struct {
+	skipped    map[string]string
 	violations []Violation
 	effects    []ResponseEffect
 	// partialRules names the rules whose verdict was reached while some
@@ -86,19 +88,22 @@ func evaluateAll(
 ) evaluationResult {
 	fields.files = fileaccess.FromContext(ctx)
 	fields.scripts = newScriptMemo()
-	fields.trials = newTrialMemo(&fields)
+	fields.trials = newTrialMemo()
 
 	directRules, trialRules := splitTrialRules(rulesSlice)
 	conditions := buildRuleRegexConditions(&fields, directRules, system, eventName, getenv)
 	trialConditions := buildRuleRegexConditions(&fields, trialRules, system, eventName, getenv)
 
 	if len(conditions) == 0 && len(trialConditions) == 0 {
-		return evaluationResult{violations: nil, effects: nil, partialRules: nil}
+		return evaluationResult{skipped: nil, violations: nil, effects: nil, partialRules: nil}
 	}
 
 	memo := newExecEventMemo(system, eventName)
 	evalCtx := withExecEventMemo(ctx, memo)
-	evalCtx = withGitEventMemo(evalCtx)
+	if !worklimit.Foreground(ctx) {
+		evalCtx = withGitEventMemo(evalCtx)
+	}
+
 	evalCtx = withInferEventMemo(evalCtx)
 	// Judge every fanout=batch rule in one inference call per model before the rule
 	// conditions run, so the eval matrix reads each rule's decision from the memo
@@ -113,15 +118,20 @@ func evaluateAll(
 		Memo:       nil,
 		Sentinel:   pipeline.NoopSentinel{},
 	}
-	results, _ := orch.Run(evalCtx, pipeline.Input{})
+	skipped := make(map[string]string)
+	results := runRules(evalCtx, orch, fields, memo, skipped)
 	violations := aggregateResults(results, fields, memo)
 
 	if len(trialConditions) > 0 && !hasBlock(violations) {
-		fields.trials.plan(evalCtx, fields, applicableRules(trialRules, system, eventName, getenv))
+		fields.trials.plan(applicableRules(trialRules, system, eventName, getenv))
 
 		orch.Conditions = trialConditions
-		results, _ = orch.Run(evalCtx, pipeline.Input{})
+		results = runRules(evalCtx, orch, fields, memo, skipped)
 		violations = append(violations, aggregateResults(results, fields, memo)...)
+	} else if worklimit.Foreground(ctx) {
+		for _, condition := range trialConditions {
+			skipped[condition.Profile().Name] = "prior_block"
+		}
 	}
 
 	filtered, effects := responseEffectsFromMatches(violations, rulesSlice, memo)
@@ -130,6 +140,7 @@ func evaluateAll(
 		violations:   filtered,
 		effects:      effects,
 		partialRules: memo.partialRuleNames(),
+		skipped:      skipped,
 	}
 }
 

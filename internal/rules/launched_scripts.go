@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/rules/concerns/shelldelete"
@@ -17,12 +17,13 @@ const scriptField = "cmd_scripts"
 
 // scriptMemo reads the scripts of one event once for every rule.
 type scriptMemo struct {
-	once  sync.Once
-	facts *shellscript.Facts
+	started atomic.Bool
+	ready   chan struct{}
+	facts   *shellscript.Facts
 }
 
 func newScriptMemo() *scriptMemo {
-	return &scriptMemo{once: sync.Once{}, facts: nil}
+	return &scriptMemo{started: atomic.Bool{}, ready: make(chan struct{}), facts: nil}
 }
 
 // scriptFacts returns the scripts that the command runs.
@@ -32,9 +33,18 @@ func (fields FieldSet) scriptFacts() *shellscript.Facts {
 		memo = newScriptMemo()
 	}
 
-	memo.once.Do(func() {
+	if memo.started.CompareAndSwap(false, true) {
+		defer close(memo.ready)
 		memo.facts = shellscript.Read(fields.files, fields.deleteCommand(), fields.BaseCWD())
-	})
+	} else {
+		select {
+		case <-memo.ready:
+		default:
+			resume := fields.files.Pause()
+			<-memo.ready
+			resume()
+		}
+	}
 
 	return memo.facts
 }
@@ -57,7 +67,7 @@ func (fields FieldSet) CmdScripts() string {
 			strings.Join(
 				[]string{
 					string(script.Status),
-					string(script.Git()),
+					string(script.Git(fields.files)),
 					script.Lang.String(),
 					scriptLabel(script),
 				},
@@ -135,7 +145,7 @@ func scriptLabel(script *shellscript.Script) string {
 // shellScriptMatches returns a description of each script that the policy
 // selects.
 func shellScriptMatches(fields FieldSet, condition *config.Condition) []string {
-	scripts := fields.scriptFacts().Select(condition.ScriptPolicy)
+	scripts := fields.scriptFacts().Select(fields.files, condition.ScriptPolicy)
 	matches := make([]string, 0, len(scripts))
 
 	for _, script := range scripts {
@@ -154,7 +164,7 @@ func scriptDeleteMatches(
 ) []string {
 	var matches []string
 
-	for _, script := range fields.scriptFacts().Select(condition.ScriptPolicy) {
+	for _, script := range fields.scriptFacts().Select(fields.files, condition.ScriptPolicy) {
 		if script.Parsed == nil {
 			continue
 		}
