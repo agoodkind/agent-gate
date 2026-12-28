@@ -125,6 +125,10 @@ func (s *Server) snapshotForBucket(
 		return nil, wrapServerError("prepare audit storage", err)
 	}
 
+	if err := owner.handle.LimitLog(ctx, cfg.AuditStoragePolicy().Rotation()); err != nil {
+		return nil, wrapServerError("prepare audit storage", errors.Join(err, owner.release()))
+	}
+
 	var inference *inferenceOwner
 	if current := s.runtime.Load(); current != nil && current.cfg == cfg {
 		inference = current.inference

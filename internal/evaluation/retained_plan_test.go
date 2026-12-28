@@ -11,6 +11,12 @@ import (
 
 func TestPublicRetainedPagePlansUseExistingTimeIndexes(t *testing.T) {
 	fixture := newRetainedFixture(t, 2, false)
+	if err := auditstorage.BuildSearchIndexes(
+		t.Context(),
+		fixture.handles[0].Database,
+	); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, test := range []struct{ name, index string }{
 		{"audit", "audit_time_idx"},
