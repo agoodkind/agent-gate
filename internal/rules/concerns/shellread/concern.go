@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/fileaccess"
 )
 
 const (
@@ -165,6 +166,16 @@ func remoteMatchReason(path string, pathPattern Matcher, remotePolicy string) st
 }
 
 func localFileContainsSecret(path string, contentPattern Matcher, maxBytes int) bool {
+	found := false
+	err := fileaccess.Shared.Within(
+		path,
+		func() { found = searchLocalFile(path, contentPattern, maxBytes) },
+	)
+
+	return err == nil && found
+}
+
+func searchLocalFile(path string, contentPattern Matcher, maxBytes int) bool {
 	file, err := os.Open(path)
 	if err != nil {
 		return false

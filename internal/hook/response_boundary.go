@@ -33,6 +33,7 @@ const (
 	FailOpenReasonPayloadUnreadable  = config.FailurePayloadUnreadable
 	FailOpenReasonIntakeWriteFailed  = config.FailureIntakeWrite
 	FailOpenReasonVerdictNotRecorded = config.FailureVerdictNotRecorded
+	FailOpenReasonFileAccess         = config.FailureFileAccess
 )
 
 // ResponseRequest is the provider-neutral declaration used at the hook

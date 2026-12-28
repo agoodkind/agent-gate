@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -53,6 +54,7 @@ const (
 	DefaultInferTimeoutMs    = 1500
 	DefaultMaxInferTimeoutMs = 8000
 	DefaultExecCacheKey      = "effective_cwd"
+	DefaultFileAccessMs      = 2000
 )
 
 // TimeoutPerformance carries every deadline and bound the enforcement path
@@ -72,7 +74,12 @@ type TimeoutPerformance struct {
 	ExecMaxRetryCount int `toml:"exec_max_retry_count"`
 	InferDefaultMS    int `toml:"infer_default_ms"`
 	InferMaxMS        int `toml:"infer_max_ms"`
+	FileAccessMS      int `toml:"file_access_ms"`
 }
+
+var errFileAccessLimit = errors.New(
+	"performance.timeouts.file_access_ms must stay under hook_evaluate_ms",
+)
 
 func positiveOr(value int, fallback int) int {
 	if value > 0 {
@@ -92,6 +99,7 @@ func (c *Config) timeouts() TimeoutPerformance {
 			ExecMaxRetryCount: 0,
 			InferDefaultMS:    0,
 			InferMaxMS:        0,
+			FileAccessMS:      0,
 		}
 	}
 
@@ -101,6 +109,18 @@ func (c *Config) timeouts() TimeoutPerformance {
 // HookEvaluateTimeout returns the time limit of a hook for the daemon.
 func (c *Config) HookEvaluateTimeout() time.Duration {
 	milliseconds := positiveOr(c.timeouts().HookEvaluateMS, DefaultHookEvaluateMs)
+
+	return time.Duration(milliseconds) * time.Millisecond
+}
+
+// FileAccessTimeout returns how long a check waits for one blocked file.
+//
+// The operating system can block a file while a permission is not decided.
+//
+//   - Without a setting, the result is 2 seconds.
+//   - With file_access_ms = 500, the result is 500 milliseconds.
+func (c *Config) FileAccessTimeout() time.Duration {
+	milliseconds := positiveOr(c.timeouts().FileAccessMS, DefaultFileAccessMs)
 
 	return time.Duration(milliseconds) * time.Millisecond
 }
@@ -156,6 +176,7 @@ func validateTimeouts(timeouts TimeoutPerformance) error {
 		{"exec_max_retry_count", timeouts.ExecMaxRetryCount},
 		{"infer_default_ms", timeouts.InferDefaultMS},
 		{"infer_max_ms", timeouts.InferMaxMS},
+		{"file_access_ms", timeouts.FileAccessMS},
 	}
 	for _, field := range fields {
 		if field.value < 0 {
@@ -168,6 +189,11 @@ func validateTimeouts(timeouts TimeoutPerformance) error {
 	inferMax := positiveOr(timeouts.InferMaxMS, DefaultMaxInferTimeoutMs)
 	execDefault := positiveOr(timeouts.ExecDefaultMS, DefaultExecTimeoutMs)
 	inferDefault := positiveOr(timeouts.InferDefaultMS, DefaultInferTimeoutMs)
+
+	fileAccess := positiveOr(timeouts.FileAccessMS, DefaultFileAccessMs)
+	if timeouts.FileAccessMS > 0 && fileAccess >= hookEvaluate {
+		return errFileAccessLimit
+	}
 
 	if execMax >= hookEvaluate {
 		return fmt.Errorf(

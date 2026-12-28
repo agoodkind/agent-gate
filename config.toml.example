@@ -47,6 +47,16 @@ allow_prerelease = false
 otlp_endpoint = ""
 slow_op_threshold_ms = 0
 
+[performance.timeouts]
+# A check waits this long when the system does not open a file, for example while
+# macOS withholds a permission. Later checks of that file do not wait.
+file_access_ms = 2000
+
+[notifications]
+# On macOS, show a window when the system keeps blocking files and the daemon does
+# not have Full Disk Access. The window opens the correct page of System Settings.
+file_access = true
+
 [performance.hook]
 # Zero selects the runtime default for every field.
 hot_concurrency = 0
@@ -75,8 +85,8 @@ events = ["PreToolUse", "preToolUse", "beforeShellExecution", "BeforeTool"]
 # Each provider declares its shell and file edit tools. Omit tools to match every
 # tool, including an unknown one.
 tools = ["shell", "file_edit"] # shell | file_edit
-# Omit reasons to match every reason. Three more values exist: daemon_unavailable,
-# rpc_failed, and stdin_read_failed. The values intake_write_failed and
+# Omit reasons to match every reason. Four more values exist: daemon_unavailable,
+# rpc_failed, stdin_read_failed, and file_access_blocked. The values intake_write_failed and
 # verdict_not_recorded remain valid and do not match a call. A failed save does not
 # change an answer.
 reasons = [

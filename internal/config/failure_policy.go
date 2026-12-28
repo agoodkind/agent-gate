@@ -40,6 +40,8 @@ const (
 	FailureIntakeWrite FailureReason = "intake_write_failed"
 	// FailureVerdictNotRecorded is valid in older configurations, as above.
 	FailureVerdictNotRecorded FailureReason = "verdict_not_recorded"
+	// FailureFileAccess means the operating system did not open a file in time.
+	FailureFileAccess FailureReason = "file_access_blocked"
 )
 
 var failureReasons = []FailureReason{
@@ -53,6 +55,7 @@ var failureReasons = []FailureReason{
 	FailurePayloadUnreadable,
 	FailureIntakeWrite,
 	FailureVerdictNotRecorded,
+	FailureFileAccess,
 }
 
 var (

@@ -16,6 +16,8 @@ import (
 	"github.com/go-git/go-git/v5/storage"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 	"github.com/go-git/go-git/v5/storage/filesystem/dotgit"
+
+	"goodkind.io/agent-gate/internal/fileaccess"
 )
 
 // State describes one repository and its registered worktrees.
@@ -56,6 +58,31 @@ func ReadState(path string) (State, error) {
 }
 
 func readWorktreeState(currentWorktree, gitDir string) (State, error) {
+	var state State
+	var readErr error
+
+	if err := readWithin(
+		gitDir,
+		func() { state, readErr = loadWorktreeState(currentWorktree, gitDir) },
+	); err != nil {
+		return State{}, err
+	}
+
+	return state, readErr
+}
+
+// readWithin stops the wait for a file that the system does not open.
+func readWithin(path string, read func()) error {
+	if err := fileaccess.Shared.Within(path, read); err != nil {
+		slog.Warn("read Git files failed", "path", path, "err", err)
+
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+
+	return nil
+}
+
+func loadWorktreeState(currentWorktree, gitDir string) (State, error) {
 	commonDir, err := resolveCommonDir(gitDir)
 	if err != nil {
 		return State{}, err
@@ -188,7 +215,13 @@ func findWorktreeRoot(start string) (string, string, error) {
 }
 
 func readGitDirFile(path string) (string, error) {
-	content, err := os.ReadFile(path)
+	var content []byte
+	var err error
+
+	if blocked := readWithin(path, func() { content, err = os.ReadFile(path) }); blocked != nil {
+		return "", blocked
+	}
+
 	if err != nil {
 		slog.Warn("read gitdir file failed", "path", path, "err", err)
 		return "", fmt.Errorf("read gitdir file: %w", err)

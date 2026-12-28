@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/fileaccess"
 	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
 	"goodkind.io/gksyntax/shelldecomp"
 )
@@ -22,6 +23,20 @@ var (
 )
 
 func inspectionSource(path string, limit int) (string, error) {
+	var source string
+	var readErr error
+
+	if fileaccess.Shared.Within(
+		path,
+		func() { source, readErr = loadInspectionSource(path, limit) },
+	) != nil {
+		return "", errInspectionFile
+	}
+
+	return source, readErr
+}
+
+func loadInspectionSource(path string, limit int) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return "", errInspectionFile

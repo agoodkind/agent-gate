@@ -19,9 +19,11 @@ import (
 	"google.golang.org/grpc/status"
 
 	"goodkind.io/agent-gate/api/daemonpb"
+	"goodkind.io/agent-gate/internal/accessnotice"
 	"goodkind.io/agent-gate/internal/audit"
 	"goodkind.io/agent-gate/internal/auditstorage"
 	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/fileaccess"
 	"goodkind.io/agent-gate/internal/hook"
 	"goodkind.io/agent-gate/internal/hotkv"
 	"goodkind.io/agent-gate/internal/intake"
@@ -99,6 +101,7 @@ type Server struct {
 
 	overloadLogMu       sync.Mutex
 	lastOverloadLogTime time.Time
+	fileNotice          *accessnotice.Notice
 }
 
 // zeroConfig returns a fully-specified empty Config for a nil caller. Every
@@ -137,6 +140,7 @@ func zeroConfig() *config.Config {
 				ExecMaxRetryCount: 0,
 				InferDefaultMS:    0,
 				InferMaxMS:        0,
+				FileAccessMS:      0,
 			},
 			Limits: config.LimitPerformance{
 				RegexMatchLimit:         0,
@@ -160,8 +164,9 @@ func zeroConfig() *config.Config {
 			Repo:            "",
 			AllowPrerelease: nil,
 		},
-		Telemetry: config.TelemetryConfig{OTLPEndpoint: "", SlowOpThresholdMs: 0},
-		Messages:  config.Messages{BlockFooter: ""},
+		Telemetry:     config.TelemetryConfig{OTLPEndpoint: "", SlowOpThresholdMs: 0},
+		Messages:      config.Messages{BlockFooter: ""},
+		Notifications: config.Notifications{FileAccess: nil},
 		Judge: config.Judge{
 			TranscriptEndpoint:   "",
 			TranscriptMaxTokens:  0,
@@ -384,6 +389,7 @@ func (s *Server) reloadConfig(ctx context.Context) error {
 	s.runtimeMu.Unlock()
 	s.deferredProcessor.configure(candidate)
 	s.writeHookFallback(ctx, candidate)
+	s.watchFileAccess(ctx, candidate)
 	updateCancel := s.updateCancel
 	stopDaemon := s.stopDaemon
 	auditRequested := s.auditRequested
@@ -459,6 +465,7 @@ func (s *Server) EvaluateHook(
 		return envFingerprint[key]
 	}
 
+	refusals := fileaccess.Shared.Refusals()
 	evalStart := hotEvalNow()
 	prepared, intakeErr := prepareHookIntakeRecord(
 		evaluationInput,
@@ -495,7 +502,7 @@ func (s *Server) EvaluateHook(
 		result = snapshot.hotEvaluate(ctx, evaluationInput, syncCfg, getenv, appendResult.EventID)
 	}
 
-	return s.commitHotEvaluation(
+	response := s.commitHotEvaluation(
 		ctx,
 		hotEvaluationCommitInput{
 			Log:              requestLog,
@@ -509,7 +516,13 @@ func (s *Server) EvaluateHook(
 			SystemError:      systemError,
 			ErrorMessage:     errorMessage,
 		},
-	), nil
+	)
+
+	if fileaccess.Shared.Refusals() != refusals {
+		return s.missedFile(ctx, req, snapshot.cfg, result, response), nil
+	}
+
+	return response, nil
 }
 
 func intakeFailure(
@@ -835,6 +848,7 @@ func (s *Server) Status(
 		BuildHash:      version.BuildHash(),
 		RulesLoaded:    int64(rulesLoaded),
 		ConfigError:    configError,
+		BlockedPath:    fileaccess.Shared.Blocked(),
 	}, nil
 }
 
