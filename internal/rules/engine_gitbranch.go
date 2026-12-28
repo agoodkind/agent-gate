@@ -225,7 +225,7 @@ func gitRefMoveConditionMatch(fields FieldSet, readState gitStateReader) bool {
 		home = base
 	}
 
-	decomposition := shelldecomp.Parse(shellparse.ExpandLiteralAssignments(commandText), base, home)
+	decomposition := shellparse.Parse(shellparse.ExpandLiteralAssignments(commandText), base, home)
 	if decomposition.IsOpaque() {
 		return false
 	}

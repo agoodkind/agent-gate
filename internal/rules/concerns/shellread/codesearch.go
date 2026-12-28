@@ -147,7 +147,7 @@ func parseCommand(
 	resolver shelldecomp.FileResolver,
 ) *shelldecomp.Decomposition {
 	if resolver == nil {
-		return shelldecomp.Parse(command, cwd, home)
+		return shellparse.Parse(command, cwd, home)
 	}
 
 	return shelldecomp.ParseWithOptions(

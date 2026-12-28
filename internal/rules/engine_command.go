@@ -33,7 +33,7 @@ func commandConditionCwds(fields FieldSet, c *config.Condition) ([]string, bool)
 
 	// Parse the raw command: shelldecomp handles heredocs natively (the body is an
 	// embedded region, not split on), so no pre-stripping is needed.
-	decomposition := shelldecomp.Parse(shellparse.ExpandLiteralAssignments(command), base, home)
+	decomposition := shellparse.Parse(shellparse.ExpandLiteralAssignments(command), base, home)
 
 	var matches []string
 

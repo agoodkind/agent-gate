@@ -14,10 +14,10 @@ import (
 	diffconcern "goodkind.io/agent-gate/internal/rules/concerns/diff"
 	concernlimit "goodkind.io/agent-gate/internal/rules/concerns/limit"
 	regexconcern "goodkind.io/agent-gate/internal/rules/concerns/regex"
+	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
 	shellreadconcern "goodkind.io/agent-gate/internal/rules/concerns/shellread"
 	shellwriteconcern "goodkind.io/agent-gate/internal/rules/concerns/shellwrite"
 	"goodkind.io/agent-gate/pipeline"
-	"goodkind.io/gksyntax/shelldecomp"
 )
 
 // Violation describes one concrete match that violated a rule. The location
@@ -1159,7 +1159,7 @@ func ReadUserHomeDir() (string, error) {
 // scope to a fabricated path. When no cd ran (or the chain left cwd at the
 // start), the result is startCwd unchanged.
 func effectiveCwdAfterChain(startCwd, homeDir, command string) string {
-	decomposition := shelldecomp.Parse(command, startCwd, homeDir)
+	decomposition := shellparse.Parse(command, startCwd, homeDir)
 	cwd := decomposition.EffectiveCwdAt(uint(len(command)))
 	if cwd == "" {
 		return startCwd

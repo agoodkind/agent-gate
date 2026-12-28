@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
 	"goodkind.io/gksyntax/shelldecomp"
 )
 
@@ -95,7 +96,7 @@ func scriptPatternMatch(
 
 	for index := 0; index < len(queue); index++ {
 		script := queue[index]
-		for _, command := range shelldecomp.Parse(script.source, script.cwd, home).Commands() {
+		for _, command := range shellparse.Parse(script.source, script.cwd, home).Commands() {
 			if ctx.Err() != nil {
 				return false, errInspectionCanceled
 			}

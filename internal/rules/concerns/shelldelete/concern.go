@@ -10,6 +10,7 @@ import (
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/gitbranch"
 	"goodkind.io/agent-gate/internal/rules/canonpath"
+	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
 	"goodkind.io/gksyntax/shelldecomp"
 )
 
@@ -32,7 +33,7 @@ type Match struct {
 //   - "rm a" in /work returns /work/a.
 //   - "rm -rf /a/*" returns /a with the pattern "*".
 func Targets(command string, cwd string) []shelldecomp.DeleteTarget {
-	return shelldecomp.Parse(command, cwd, homeFolder()).DeleteTargets()
+	return shellparse.Parse(command, cwd, homeFolder()).DeleteTargets()
 }
 
 // Evaluate returns each delete target that the policy selects.

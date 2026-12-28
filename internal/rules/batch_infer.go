@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -331,7 +332,9 @@ func collectBatchGroups(
 			continue
 		}
 
-		if !allConditionsMatch(ctx, *fields, rule, rule.Conditions) {
+		// The conditions run again with the rule, and most rules do not use a model.
+		if !usesBatchInference(rule) ||
+			!allConditionsMatch(ctx, *fields, rule, rule.Conditions) {
 			continue
 		}
 
@@ -368,6 +371,15 @@ func collectBatchGroups(
 	}
 
 	return groups, order
+}
+
+func usesBatchInference(rule *config.Rule) bool {
+	return slices.ContainsFunc(
+		rule.Eval,
+		func(eval config.RuleEval) bool {
+			return eval.Kind == config.EvalKindInfer && eval.Fanout == config.FanoutBatch
+		},
+	)
 }
 
 // unionJudgeContextKeys returns the deduplicated judge_context keys every

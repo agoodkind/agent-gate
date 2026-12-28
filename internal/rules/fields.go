@@ -7,7 +7,6 @@ import (
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
-	"goodkind.io/gksyntax/shelldecomp"
 )
 
 // FieldSet is the closed collection of values rule selectors can inspect.
@@ -355,7 +354,7 @@ func (fields FieldSet) CmdStructure() string {
 		return ""
 	}
 
-	constructs := shelldecomp.Constructs(command)
+	constructs := shellparse.Constructs(command)
 	lines := make([]string, 0, len(constructs)+1)
 
 	if !fields.hasShellCommandContext() {
