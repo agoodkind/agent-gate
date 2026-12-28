@@ -69,6 +69,16 @@ func newFamily() *family {
 	return &family{before: before, seen: map[processKey]bool{}}
 }
 
+// forget removes a process from the list of older processes. It becomes the
+// first process of the family.
+func (group *family) forget(first int) {
+	for key := range group.before {
+		if key.id == first {
+			delete(group.before, key)
+		}
+	}
+}
+
 // update records the children of every process in the family.
 func (group *family) update(first int) {
 	children := map[int][]processKey{}

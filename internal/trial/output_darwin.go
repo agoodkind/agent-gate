@@ -25,6 +25,13 @@ func (output *outputReader) finish() []byte {
 	return <-output.done
 }
 
+// stop ends the reader of a trial without a result. It has no effect after
+// finish.
+func (output *outputReader) stop() {
+	_ = output.write.Close()
+	_ = output.read.SetReadDeadline(time.Now())
+}
+
 // outputReader reads the output of a command and keeps the first part.
 type outputReader struct {
 	read  *os.File

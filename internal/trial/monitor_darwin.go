@@ -32,6 +32,8 @@ type monitor struct {
 	name   string
 	folder string
 	reader *logReader
+	// marker is nil when the end of the trial must start its own test write.
+	marker *readyMarker
 
 	actions []Action
 	markers map[string]bool
@@ -102,11 +104,15 @@ func reportedAction(operation string, target string) (Action, bool) {
 	return Action{Kind: kind, Target: target}, kind != ""
 }
 
+func markerRules(label string) string {
+	return `(version 1)(allow default)(deny file-write* (with message ` + quote(label) + `))`
+}
+
 // mark makes one denied write and waits for its report. The log delivers
 // reports in order, and earlier reports arrived when the marker arrives.
 func (log *monitor) mark(ctx context.Context, marker string) bool {
 	label := log.name + "-" + marker
-	rules := `(version 1)(allow default)(deny file-write* (with message ` + quote(label) + `))`
+	rules := markerRules(label)
 	err := exec.CommandContext(
 		ctx,
 		sandboxProgram,
@@ -123,6 +129,11 @@ func (log *monitor) mark(ctx context.Context, marker string) bool {
 		return false
 	}
 
+	return log.arrives(ctx, label)
+}
+
+// arrives waits for the report of a denied test write.
+func (log *monitor) arrives(ctx context.Context, label string) bool {
 	timeout := time.NewTimer(markerWait)
 	defer timeout.Stop()
 
@@ -149,6 +160,10 @@ func (log *monitor) mark(ctx context.Context, marker string) bool {
 // can be missing.
 func (log *monitor) finish(ctx context.Context) ([]Action, bool) {
 	complete := false
+	if log.marker != nil && log.marker.write() {
+		complete = log.arrives(ctx, log.marker.label)
+	}
+
 	for attempt := 0; attempt < endMarkers && !complete; attempt++ {
 		complete = log.mark(ctx, fmt.Sprintf("end%d", attempt))
 	}

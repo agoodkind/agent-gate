@@ -400,6 +400,7 @@ func (s *Server) reloadConfig(ctx context.Context) error {
 	oldSnapshot.close(ctx, s.log)
 	if auditRequested {
 		s.StartAuditScheduler(context.WithoutCancel(ctx))
+		s.prepareTrials(ctx)
 	}
 
 	s.log.InfoContext(

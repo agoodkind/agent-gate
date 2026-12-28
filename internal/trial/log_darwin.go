@@ -87,6 +87,8 @@ func openMonitor(ctx context.Context, name string, folder string) (*monitor, err
 //
 //	"/usr/bin/log stream --style ndjson --level debug --timeout 1h"
 func Close() {
+	ready.stop()
+
 	sharedLock <- struct{}{}
 	defer func() { <-sharedLock }()
 
@@ -179,6 +181,7 @@ func (reader *logReader) add(name string, folder string) (*monitor, bool) {
 		name:    name,
 		folder:  folder,
 		reader:  reader,
+		marker:  nil,
 		actions: nil,
 		markers: map[string]bool{},
 		lost:    false,
