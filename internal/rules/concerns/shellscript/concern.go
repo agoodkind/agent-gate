@@ -38,6 +38,7 @@ type Script struct {
 
 // Facts contains the scripts of one command.
 type Facts struct {
+	files    *fileaccess.Check
 	Scripts  []*Script
 	deadline time.Time
 }
@@ -49,8 +50,8 @@ type Facts struct {
 //
 //   - "bash a.sh" in /work returns /work/a.sh.
 //   - "git status" returns an empty list.
-func Read(command string, cwd string) *Facts {
-	facts := &Facts{Scripts: nil, deadline: time.Now().Add(timeBudget)}
+func Read(files *fileaccess.Check, command string, cwd string) *Facts {
+	facts := &Facts{files: files, Scripts: nil, deadline: time.Now().Add(timeBudget)}
 
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -67,7 +68,7 @@ func Read(command string, cwd string) *Facts {
 					return nil, shelldecomp.ScriptSkipped
 				}
 
-				return readFile(path)
+				return readFile(files, path)
 			},
 			MaxDepth: shelldecomp.DefaultScriptDepth,
 			MaxCount: shelldecomp.DefaultScriptCount,
@@ -82,11 +83,11 @@ func Read(command string, cwd string) *Facts {
 
 // readFile checks the start of a file first. A compiled program is binary, and
 // its size does not matter.
-func readFile(path string) ([]byte, shelldecomp.ScriptStatus) {
+func readFile(files *fileaccess.Check, path string) ([]byte, shelldecomp.ScriptStatus) {
 	var content []byte
 	var status shelldecomp.ScriptStatus
 
-	if fileaccess.Shared.Within(path, func() { content, status = loadFile(path) }) != nil {
+	if files.Within(path, func() { content, status = loadFile(path) }) != nil {
 		return nil, shelldecomp.ScriptUnreadable
 	}
 
@@ -150,7 +151,7 @@ func (script *Script) Git() gitbranch.FileState {
 	switch {
 	case script.facts.expired():
 	case script.Content != nil:
-		script.git = gitbranch.ReadFileState(script.Path, script.Content)
+		script.git = gitbranch.ReadFileState(script.facts.files, script.Path, script.Content)
 	case script.Parent != "":
 		script.git = script.facts.gitOf(script.Parent)
 	}

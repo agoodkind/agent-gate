@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 
+	"goodkind.io/agent-gate/internal/fileaccess"
+
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 )
@@ -37,7 +39,7 @@ func RemotePath(
 	target := cleanStatePath(path)
 	start := nearestExistingDir(target)
 
-	root, gitDir, err := findWorktreeRoot(start)
+	root, gitDir, err := findWorktreeRoot(fileaccess.FromContext(ctx), start)
 	if err != nil {
 		return "", err
 	}
@@ -66,11 +68,15 @@ func RemotePath(
 	return selected.URLs[0], nil
 }
 
-func loadRepository(gitDir string) (*repositoryFacts, error) {
+func loadRepository(files *fileaccess.Check, gitDir string) (*repositoryFacts, error) {
 	var facts *repositoryFacts
 	var readErr error
 
-	if err := readWithin(gitDir, func() { facts, readErr = readRepository(gitDir) }); err != nil {
+	if err := readWithin(
+		files,
+		gitDir,
+		func() { facts, readErr = readRepository(gitDir) },
+	); err != nil {
 		return nil, err
 	}
 

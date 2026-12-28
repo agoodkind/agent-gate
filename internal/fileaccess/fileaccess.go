@@ -26,13 +26,13 @@ var errPanic = errors.New("the read panicked")
 
 // Guard counts blocked reads and remembers their paths.
 type Guard struct {
-	mu       sync.Mutex
-	limit    time.Duration
-	blocked  map[string]int
-	total    int
-	refusals uint64
-	last     string
-	report   func(path string)
+	mu      sync.Mutex
+	limit   time.Duration
+	pending map[string]chan struct{}
+	blocked map[string]int
+	total   int
+	last    string
+	report  func(path string)
 }
 
 // Shared is the guard of this process.
@@ -48,17 +48,17 @@ var Shared = NewGuard()
 //
 // A test uses its own guard with a short limit.
 //
-//   - Refusals returns 0.
+//   - The first read of a path starts immediately.
 //   - Blocked returns an empty string.
 func NewGuard() *Guard {
 	return &Guard{
-		mu:       sync.Mutex{},
-		limit:    DefaultLimit,
-		blocked:  map[string]int{},
-		total:    0,
-		refusals: 0,
-		last:     "",
-		report:   nil,
+		mu:      sync.Mutex{},
+		limit:   DefaultLimit,
+		pending: make(map[string]chan struct{}),
+		blocked: map[string]int{},
+		total:   0,
+		last:    "",
+		report:  nil,
 	}
 }
 
@@ -75,19 +75,6 @@ func (guard *Guard) Configure(limit time.Duration, report func(path string)) {
 
 	guard.limit = limit
 	guard.report = report
-}
-
-// Refusals returns how many reads failed because the system blocked a file.
-//
-// A caller compares two values to find a refusal between them.
-//
-//   - Equal values mean that each read finished.
-//   - A higher second value means that a check missed a file.
-func (guard *Guard) Refusals() uint64 {
-	guard.mu.Lock()
-	defer guard.mu.Unlock()
-
-	return guard.refusals
 }
 
 // Blocked returns a path that the system still blocks, or an empty string.
@@ -118,14 +105,77 @@ func (guard *Guard) Blocked() string {
 //   - A blocked file returns ErrBlocked after the limit.
 //   - A second read of the blocked file returns ErrBlocked without a wait.
 func (guard *Guard) Within(path string, read func()) error {
-	limit, allowed := guard.start(path)
-	if !allowed {
-		return ErrBlocked
+	return guard.within(path, read, nil)
+}
+
+// Only one system call per path may block. Each waiter reads its own data
+// after the previous read succeeds. A timeout wakes all waiters for that path.
+func (guard *Guard) within(path string, read func(), check *Check) error {
+	guard.mu.Lock()
+	limit := guard.limit
+	guard.mu.Unlock()
+
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+
+	var resume func()
+	defer func() {
+		if resume != nil {
+			resume()
+		}
+	}()
+
+	var yield <-chan time.Time
+	if check != nil && check.pause != nil {
+		pauseTimer := time.NewTimer(yieldAfter)
+		defer pauseTimer.Stop()
+
+		yield = pauseTimer.C
 	}
 
-	finished := make(chan error)
-	late := make(chan struct{})
+	for {
+		previous, allowed := guard.start(path)
+		if !allowed {
+			return ErrBlocked
+		}
 
+		if previous == nil {
+			break
+		}
+
+		select {
+		case <-previous:
+		case <-timer.C:
+			return ErrBlocked
+		case <-yield:
+			resume = check.pause()
+			yield = nil
+		}
+	}
+
+	defer guard.finish(path)
+
+	late := make(chan struct{})
+	finished := guard.read(path, read, late)
+
+	for {
+		select {
+		case err := <-finished:
+			return err
+		case <-timer.C:
+			guard.block(path)
+			close(late)
+
+			return ErrBlocked
+		case <-yield:
+			resume = check.pause()
+			yield = nil
+		}
+	}
+}
+
+func (guard *Guard) read(path string, read func(), late <-chan struct{}) <-chan error {
+	finished := make(chan error)
 	go func() {
 		var result error
 
@@ -145,38 +195,37 @@ func (guard *Guard) Within(path string, read func()) error {
 		read()
 	}()
 
-	timer := time.NewTimer(limit)
-	defer timer.Stop()
-
-	select {
-	case err := <-finished:
-		return err
-	case <-timer.C:
-		guard.block(path)
-		close(late)
-
-		return ErrBlocked
-	}
+	return finished
 }
 
-func (guard *Guard) start(path string) (time.Duration, bool) {
+func (guard *Guard) finish(path string) {
+	guard.mu.Lock()
+	defer guard.mu.Unlock()
+
+	close(guard.pending[path])
+	delete(guard.pending, path)
+}
+
+func (guard *Guard) start(path string) (<-chan struct{}, bool) {
 	guard.mu.Lock()
 	defer guard.mu.Unlock()
 
 	if guard.blocked[path] > 0 || guard.total >= maximumBlocked {
-		guard.refusals++
-
-		return 0, false
+		return nil, false
 	}
 
-	return guard.limit, true
+	previous := guard.pending[path]
+	if previous == nil {
+		guard.pending[path] = make(chan struct{})
+	}
+
+	return previous, true
 }
 
 func (guard *Guard) block(path string) {
 	guard.mu.Lock()
 	guard.blocked[path]++
 	guard.total++
-	guard.refusals++
 	guard.last = path
 	report := guard.report
 	guard.mu.Unlock()

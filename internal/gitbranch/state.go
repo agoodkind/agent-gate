@@ -49,19 +49,20 @@ func ReadState(path string) (State, error) {
 		return State{}, errors.New("no existing ancestor")
 	}
 
-	currentWorktree, gitDir, err := findWorktreeRoot(start)
+	currentWorktree, gitDir, err := findWorktreeRoot(nil, start)
 	if err != nil {
 		return State{}, err
 	}
 
-	return readWorktreeState(currentWorktree, gitDir)
+	return readWorktreeState(nil, currentWorktree, gitDir)
 }
 
-func readWorktreeState(currentWorktree, gitDir string) (State, error) {
+func readWorktreeState(files *fileaccess.Check, currentWorktree, gitDir string) (State, error) {
 	var state State
 	var readErr error
 
 	if err := readWithin(
+		files,
 		gitDir,
 		func() { state, readErr = loadWorktreeState(currentWorktree, gitDir) },
 	); err != nil {
@@ -72,8 +73,8 @@ func readWorktreeState(currentWorktree, gitDir string) (State, error) {
 }
 
 // readWithin stops the wait for a file that the system does not open.
-func readWithin(path string, read func()) error {
-	if err := fileaccess.Shared.Within(path, read); err != nil {
+func readWithin(files *fileaccess.Check, path string, read func()) error {
+	if err := files.Within(path, read); err != nil {
 		slog.Warn("read Git files failed", "path", path, "err", err)
 
 		return fmt.Errorf("read %s: %w", path, err)
@@ -186,7 +187,7 @@ func BranchCheckedOutElsewhere(state State, currentPath, branch string) bool {
 	return false
 }
 
-func findWorktreeRoot(start string) (string, string, error) {
+func findWorktreeRoot(files *fileaccess.Check, start string) (string, string, error) {
 	current := filepath.Clean(start)
 
 	for {
@@ -197,7 +198,7 @@ func findWorktreeRoot(start string) (string, string, error) {
 				return cleanStatePath(current), dotGit, nil
 			}
 
-			gitDir, readErr := readGitDirFile(dotGit)
+			gitDir, readErr := readGitDirFile(files, dotGit)
 			if readErr != nil {
 				return "", "", readErr
 			}
@@ -214,11 +215,15 @@ func findWorktreeRoot(start string) (string, string, error) {
 	}
 }
 
-func readGitDirFile(path string) (string, error) {
+func readGitDirFile(files *fileaccess.Check, path string) (string, error) {
 	var content []byte
 	var err error
 
-	if blocked := readWithin(path, func() { content, err = os.ReadFile(path) }); blocked != nil {
+	if blocked := readWithin(
+		files,
+		path,
+		func() { content, err = os.ReadFile(path) },
+	); blocked != nil {
 		return "", blocked
 	}
 

@@ -36,8 +36,8 @@ func TestWithinRefusesBlockedPathUntilItOpens(t *testing.T) {
 			expect("/blocked", readable, fileaccess.ErrBlocked, 0)
 			expect("/other", readable, nil, 0)
 
-			if guard.Blocked() != "/blocked" || guard.Refusals() != 2 || reports != 1 {
-				t.Fatalf("state: %q, %d, %d", guard.Blocked(), guard.Refusals(), reports)
+			if guard.Blocked() != "/blocked" || reports != 1 {
+				t.Fatalf("state: %q, %d", guard.Blocked(), reports)
 			}
 
 			close(opened)

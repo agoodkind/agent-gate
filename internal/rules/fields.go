@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"goodkind.io/agent-gate/internal/fileaccess"
+
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
 )
@@ -110,6 +112,7 @@ type FieldSet struct {
 	AttachmentsFilePath  []string
 	AttachmentsType      []string
 	protectedSource      func(string) bool
+	files                *fileaccess.Check
 	// scripts shares the script files between the rules of one event.
 	scripts *scriptMemo
 	// trials shares the trial results between the checks of one event.

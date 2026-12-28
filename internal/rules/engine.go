@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync/atomic"
 
+	"goodkind.io/agent-gate/internal/fileaccess"
+
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/regex"
 	diffconcern "goodkind.io/agent-gate/internal/rules/concerns/diff"
@@ -82,6 +84,7 @@ func evaluateAll(
 	rulesSlice []config.Rule,
 	getenv func(string) string,
 ) evaluationResult {
+	fields.files = fileaccess.FromContext(ctx)
 	fields.scripts = newScriptMemo()
 	fields.trials = newTrialMemo(&fields)
 
@@ -802,6 +805,7 @@ func evalShellReadCondition(
 	}
 
 	matches := shellreadconcern.EvalShellReadSecretMatches(
+		fields.files,
 		fields,
 		commandSelector,
 		c.CompiledPattern(),

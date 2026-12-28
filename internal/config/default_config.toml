@@ -17,6 +17,7 @@ path = ""
 [performance.hook]
 hot_concurrency = 0
 hot_queue_wait_ms = 0
+hot_slot_limit_ms = 0
 deferred_queue_limit = 0
 deferred_workers = 0
 

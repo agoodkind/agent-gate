@@ -129,6 +129,7 @@ func (made project) commit() {
 
 func (made project) allows(skip *config.TrialSkip, command string) bool {
 	return trialskip.Allows(
+		nil,
 		skip,
 		trial.Request{
 			Command:  command,
@@ -407,7 +408,7 @@ func TestStopsAtLimits(t *testing.T) {
 		t.Error("a file over the size limit skipped its trial")
 	}
 
-	if trialskip.Allows(nil, trial.Request{Command: "ls", CWD: made.folder}) {
+	if trialskip.Allows(nil, nil, trial.Request{Command: "ls", CWD: made.folder}) {
 		t.Error("a policy without a skip table skipped a trial")
 	}
 }

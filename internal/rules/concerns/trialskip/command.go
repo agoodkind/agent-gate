@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"goodkind.io/agent-gate/internal/fileaccess"
+
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/rules/canonpath"
 	"goodkind.io/agent-gate/internal/rules/concerns/shellargs"
@@ -31,7 +33,7 @@ const special = "*?[]{}()!#\\$`~^="
 //
 //   - "cat notes.txt" returns true when the file has no known credential.
 //   - "cat notes.txt | base64" returns false.
-func Allows(skip *config.TrialSkip, request trial.Request) bool {
+func Allows(files *fileaccess.Check, skip *config.TrialSkip, request trial.Request) bool {
 	if skip == nil {
 		return false
 	}
@@ -59,6 +61,7 @@ func Allows(skip *config.TrialSkip, request trial.Request) bool {
 		}
 
 		check := checker{
+			files:  files,
 			stop:   time.Now().Add(time.Duration(skip.MaxMs) * time.Millisecond),
 			known:  trial.ReadKnownValues(request.KnownValues, request.Projects),
 			limit:  int64(skip.MaxFileMB) * bytesPerMegabyte,

@@ -22,11 +22,11 @@ var (
 	errInspectionHome     = errors.New("cannot resolve home directory for script inspection")
 )
 
-func inspectionSource(path string, limit int) (string, error) {
+func inspectionSource(ctx context.Context, path string, limit int) (string, error) {
 	var source string
 	var readErr error
 
-	if fileaccess.Shared.Within(
+	if fileaccess.FromContext(ctx).Within(
 		path,
 		func() { source, readErr = loadInspectionSource(path, limit) },
 	) != nil {
@@ -60,7 +60,7 @@ func loadInspectionSource(path string, limit int) (string, error) {
 	return string(data), nil
 }
 
-func projectFileMatch(condition *config.Condition, root string) (bool, error) {
+func projectFileMatch(ctx context.Context, condition *config.Condition, root string) (bool, error) {
 	if len(condition.RootMarkers) > 0 {
 		found, ok := findProjectRoot(root, condition.RootMarkers)
 		if !ok {
@@ -76,7 +76,7 @@ func projectFileMatch(condition *config.Condition, root string) (bool, error) {
 			continue
 		}
 
-		content, err := inspectionSource(path, condition.MaxBytes)
+		content, err := inspectionSource(ctx, path, condition.MaxBytes)
 		if err != nil {
 			return false, err
 		}
@@ -132,7 +132,14 @@ func scriptPatternMatch(
 				continue
 			}
 
-			body, readErr := scriptBody(command.Cwd, words, condition.InlineFlag, remaining, seen)
+			body, readErr := scriptBody(
+				ctx,
+				command.Cwd,
+				words,
+				condition.InlineFlag,
+				remaining,
+				seen,
+			)
 			if readErr != nil {
 				return false, readErr
 			}
@@ -148,6 +155,7 @@ func scriptPatternMatch(
 }
 
 func scriptBody(
+	ctx context.Context,
 	cwd string,
 	words []shelldecomp.Word,
 	flag string,
@@ -175,7 +183,7 @@ func scriptBody(
 
 		seen[path] = true
 
-		return inspectionSource(path, limit)
+		return inspectionSource(ctx, path, limit)
 	}
 
 	return "", nil

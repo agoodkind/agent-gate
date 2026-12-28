@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 
+	"goodkind.io/agent-gate/internal/fileaccess"
+
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing/format/index"
 )
@@ -12,6 +14,7 @@ import (
 type eventKey struct{}
 
 type eventCache struct {
+	files        *fileaccess.Check
 	mu           sync.Mutex
 	read         func(string) (State, error)
 	paths        map[string]stateResult
@@ -43,7 +46,14 @@ func WithEventCache(
 	ctx context.Context,
 	reader func(string) (State, error),
 ) (context.Context, func(string) (State, error)) {
-	cache := &eventCache{mu: sync.Mutex{}, read: reader, paths: nil, roots: nil, repositories: nil}
+	cache := &eventCache{
+		files:        fileaccess.FromContext(ctx),
+		mu:           sync.Mutex{},
+		read:         reader,
+		paths:        nil,
+		roots:        nil,
+		repositories: nil,
+	}
 
 	return context.WithValue(ctx, eventKey{}, cache), cache.state
 }
@@ -77,7 +87,7 @@ func (cache *eventCache) worktree(path string) (State, error) {
 		return State{}, errMissingAncestor
 	}
 
-	root, gitDir, err := findWorktreeRoot(start)
+	root, gitDir, err := findWorktreeRoot(cache.files, start)
 	if err != nil {
 		return State{}, err
 	}
@@ -86,7 +96,7 @@ func (cache *eventCache) worktree(path string) (State, error) {
 		return entry.state, entry.err
 	}
 
-	state, err := readWorktreeState(root, gitDir)
+	state, err := readWorktreeState(cache.files, root, gitDir)
 	if cache.roots == nil {
 		cache.roots = make(map[string]stateResult)
 	}
@@ -99,7 +109,7 @@ func (cache *eventCache) worktree(path string) (State, error) {
 func eventRepository(ctx context.Context, gitDir string) (*repositoryFacts, error) {
 	cache, ok := ctx.Value(eventKey{}).(*eventCache)
 	if !ok {
-		return loadRepository(gitDir)
+		return loadRepository(fileaccess.FromContext(ctx), gitDir)
 	}
 
 	cache.mu.Lock()
@@ -109,7 +119,7 @@ func eventRepository(ctx context.Context, gitDir string) (*repositoryFacts, erro
 		return facts, nil
 	}
 
-	facts, err := loadRepository(gitDir)
+	facts, err := loadRepository(fileaccess.FromContext(ctx), gitDir)
 	if err != nil {
 		return nil, err
 	}
