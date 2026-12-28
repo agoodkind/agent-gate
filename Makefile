@@ -68,7 +68,7 @@ go-mk-cgo-dep-pcre2:
 # service-restart, service-status. Templates live at packaging/{macos,systemd}/.
 
 .PHONY: proto smoke-build deploy deploy-service install-release \
-        daemon-wait daemon-status spawn-smoke
+        daemon-wait daemon-status spawn-smoke verify-upgrade-local
 
 proto:
 	buf generate
@@ -141,6 +141,13 @@ daemon-wait:
 		sleep 0.25; \
 	done; \
 	"$(INSTALL_BIN)" daemon status
+
+# verify-upgrade-local updates earlier public releases to this checkout in separate
+# folders. It does not change the installed programs or the user service.
+verify-upgrade-local:
+	$(MAKE) build
+	$(MAKE) -C hookclient compare
+	python3 scripts/verify_upgrade_local.py
 
 spawn-smoke:
 	go run ./cmd/spawn-smoke -input-file "$(INPUT)" $(ARGS)

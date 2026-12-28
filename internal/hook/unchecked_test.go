@@ -54,8 +54,8 @@ func TestResolveFailureByProvider(t *testing.T) {
 				outcome := hook.ResolveFailure(
 					(*config.Config)(nil).FailurePolicies(),
 					hook.IdentifyFailedCall(input),
-					hook.FailOpenReasonDaemonUnavailable,
-					"no socket",
+					hook.FailOpenReasonOverloaded,
+					"every slot is busy",
 				)
 				output := string(outcome.Response.Stdout) + string(outcome.Response.Stderr)
 				if outcome.Blocked != test.blocked ||

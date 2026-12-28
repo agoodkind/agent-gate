@@ -1,21 +1,16 @@
 package main
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"time"
 
 	"goodkind.io/agent-gate/internal/config"
-	"goodkind.io/agent-gate/internal/daemon"
 	"goodkind.io/agent-gate/internal/hook"
 	agentinstall "goodkind.io/agent-gate/internal/install"
+	"goodkind.io/agent-gate/internal/readiness"
 )
 
 const (
@@ -37,13 +32,6 @@ type installFlagValues struct {
 	noConfig            bool
 	noService           bool
 }
-
-type daemonIdentity struct {
-	ExecutablePath string
-	BuildHash      string
-}
-
-type daemonStatusLookup func(context.Context) (daemonIdentity, error)
 
 type installDependencies struct {
 	resolveExecutable   func() (string, error)
@@ -400,119 +388,5 @@ func serviceOptions(
 }
 
 func waitForInstalledDaemon(binPath string) error {
-	canonicalPath, err := agentinstall.CanonicalExecutablePath(binPath)
-	if err != nil {
-		return err
-	}
-	buildHash, err := executableBuildHash(canonicalPath)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), installReadinessTimeout)
-	defer cancel()
-	return waitForDaemonReady(
-		ctx,
-		canonicalPath,
-		buildHash,
-		installReadinessInterval,
-		lookupDaemonIdentity,
-	)
-}
-
-func waitForDaemonReady(
-	ctx context.Context,
-	expectedPath string,
-	expectedBuildHash string,
-	pollInterval time.Duration,
-	status daemonStatusLookup,
-) error {
-	var lastErr error
-	for {
-		identity, err := status(ctx)
-		reportedPath := identity.ExecutablePath
-		if err == nil {
-			canonicalPath, resolveErr := agentinstall.CanonicalExecutablePath(
-				identity.ExecutablePath,
-			)
-			if resolveErr != nil {
-				err = fmt.Errorf("resolve daemon executable identity: %w", resolveErr)
-			} else {
-				reportedPath = canonicalPath
-				if reportedPath == expectedPath && identity.BuildHash == expectedBuildHash {
-					return nil
-				}
-			}
-		}
-		attemptErr := err
-		if attemptErr == nil {
-			attemptErr = fmt.Errorf(
-				"daemon identity mismatch: executable=%q buildHash=%q, want executable=%q buildHash=%q",
-				reportedPath,
-				identity.BuildHash,
-				expectedPath,
-				expectedBuildHash,
-			)
-		}
-		if ctx.Err() != nil {
-			if lastErr == nil || !isContextTermination(attemptErr) {
-				lastErr = attemptErr
-			}
-			return daemonReadinessTimeout(ctx, lastErr)
-		}
-		lastErr = attemptErr
-
-		timer := time.NewTimer(pollInterval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return daemonReadinessTimeout(ctx, lastErr)
-		case <-timer.C:
-		}
-	}
-}
-
-func isContextTermination(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
-}
-
-func daemonReadinessTimeout(ctx context.Context, lastErr error) error {
-	if lastErr == nil {
-		lastErr = ctx.Err()
-	}
-	wrappedErr := fmt.Errorf("daemon readiness timed out: %w", lastErr)
-	slog.WarnContext(ctx, "install daemon readiness timed out", "err", wrappedErr)
-	return wrappedErr
-}
-
-func lookupDaemonIdentity(ctx context.Context) (daemonIdentity, error) {
-	client, err := daemon.Connect(ctx)
-	if err != nil {
-		return daemonIdentity{}, err
-	}
-	defer func() { _ = client.Close() }()
-	status, err := client.StatusContext(ctx)
-	if err != nil {
-		return daemonIdentity{}, err
-	}
-	return daemonIdentity{
-		ExecutablePath: status.GetExecutablePath(),
-		BuildHash:      status.GetBuildHash(),
-	}, nil
-}
-
-func executableBuildHash(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		wrappedErr := fmt.Errorf("open installer executable for hashing: %w", err)
-		slog.Warn("install executable hash open failed", "path", path, "err", wrappedErr)
-		return "", wrappedErr
-	}
-	defer func() { _ = file.Close() }()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		wrappedErr := fmt.Errorf("hash installer executable: %w", err)
-		slog.Warn("install executable hash failed", "path", path, "err", wrappedErr)
-		return "", wrappedErr
-	}
-	return hex.EncodeToString(hash.Sum(nil))[:12], nil
+	return readiness.WaitInstalled(binPath, installReadinessTimeout, installReadinessInterval)
 }

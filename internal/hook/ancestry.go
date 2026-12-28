@@ -39,7 +39,19 @@ type processTableEntry struct {
 //     the shell as its parent and the editor as an ancestor.
 //   - If the shell exits first, the hook reports a parent lookup error.
 func CollectProcessEvidence() (ProcessEvidence, []ProcessEvidence, error) {
-	return processChain(os.Getppid(), readProcess)
+	return CollectProcessEvidenceOf(os.Getppid())
+}
+
+// CollectProcessEvidenceOf reads a process and its ancestors.
+//
+// The daemon uses it for the parent of the Rust client. That client waits for
+// the answer, and its parent waits for the client.
+//
+// Example process IDs and their programs:
+//
+//	412 /bin/zsh, 87 /usr/local/bin/claude, 1 /sbin/launchd
+func CollectProcessEvidenceOf(pid int) (ProcessEvidence, []ProcessEvidence, error) {
+	return processChain(pid, readProcess)
 }
 
 func processChain(pid int, read func(int) (processTableEntry, error)) (

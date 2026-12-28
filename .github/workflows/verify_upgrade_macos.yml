@@ -1,0 +1,23 @@
+name: Verify upgrade macOS
+
+# Test an update from earlier public releases on macOS. Only a person starts this
+# workflow, because the account has a small number of macOS runners.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS
+    uses: ./.github/workflows/_verify_upgrade.yml
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    secrets: inherit
+    with:
+      platforms: darwin/amd64 darwin/arm64
+      runners: '["macos-15", "macos-15-intel"]'

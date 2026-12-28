@@ -57,6 +57,7 @@ func Run(log *slog.Logger, cfg *config.Config) error {
 
 	defer func() { srv.Close() }()
 
+	srv.startHookFallback(ctx, config.RuntimeDir())
 	grpcServer := srv.GRPCServer()
 	stopOnCancel := context.AfterFunc(ctx, grpcServer.GracefulStop)
 	defer stopOnCancel()

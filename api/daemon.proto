@@ -13,6 +13,9 @@ service AgentGateD {
   // EvaluateHook forwards raw hook input to the daemon-owned enforcement engine.
   rpc EvaluateHook(EvaluateHookRequest) returns (EvaluateHookResponse);
 
+  // HookProcess tells the Rust client what to do with one hook event.
+  rpc HookProcess(HookProcessRequest) returns (HookInstruction);
+
   // Status returns process and build metadata for the connected daemon.
   rpc Status(StatusRequest) returns (StatusResponse);
 
@@ -50,6 +53,52 @@ message EvaluateHookRequest {
   repeated string argv = 4;
   map<string, string> env_fingerprint = 5;
   HookInvocationContext invocation_context = 6;
+}
+
+// HookProcessRequest has only the facts that the hook process knows.
+message HookProcessRequest {
+  // raw_json is the raw JSON payload read from hook stdin.
+  bytes raw_json = 1;
+  repeated string argv = 2;
+  string cwd = 3;
+  string executable = 4;
+  int64 parent_pid = 5;
+
+  // environment has the variables that identify an agent, and the paths of the
+  // variables that an instruction requested.
+  map<string, string> environment = 6;
+
+  // variables_sent is true when the client followed send_variables.
+  bool variables_sent = 7;
+
+  // set_variables has the names of the requested variables with a value. The
+  // value itself can be a secret.
+  repeated string set_variables = 8;
+}
+
+// HookInstruction is one action for the Rust client.
+message HookInstruction {
+  // send_variables asks for the same request with these variables.
+  repeated string send_variables = 1;
+
+  // start_full_program replaces the client with the full program. Only a
+  // HookFallback has it, because the daemon completes every answer.
+  bool start_full_program = 2;
+
+  // The client writes both streams and exits with the code.
+  int32 exit_code = 3;
+  bytes stdout_data = 4;
+  bytes stderr_data = 5;
+}
+
+// HookFallback is the content of the file that the client follows when the
+// daemon does not answer. The daemon writes it from the configuration.
+message HookFallback {
+  int64 wait_ms = 1;
+
+  // instructions has one entry for each hook command, such as
+  // "managed-hook claude".
+  map<string, HookInstruction> instructions = 2;
 }
 
 message ObservedHookValue {

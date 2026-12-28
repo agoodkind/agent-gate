@@ -4,6 +4,7 @@ package entry
 import (
 	"fmt"
 	"io"
+	"log"
 	"os"
 
 	"goodkind.io/agent-gate/internal/deployment"
@@ -37,7 +38,17 @@ func Run[Route comparable](
 			return
 		}
 
-		code = dispatch(args, os.Stdout, os.Stderr, hook)
+		code = dispatch(
+			args,
+			os.Stdout,
+			os.Stderr,
+			func(route Route) int {
+				// An agent shows the error stream. The fail-open log has the errors.
+				log.SetOutput(io.Discard)
+
+				return hook(route)
+			},
+		)
 	}()
 
 	return code

@@ -192,6 +192,7 @@ func (s *Server) unrecordedVerdict(
 		hook.FailOpenReasonVerdictNotRecorded,
 		input.Intake.Operation.CWD,
 		diagnostic,
+		diagnostic,
 	)
 
 	return evaluateHookResponse(outcome.Response)

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/launcher"
 	"goodkind.io/agent-gate/internal/updateopts"
 	"goodkind.io/go-makefile/selfupdate"
 )
@@ -29,8 +30,26 @@ func (s *Server) StartUpdateScheduler(ctx context.Context, stopDaemon func()) {
 				s.log.ErrorContext(schedulerCtx, "update scheduler panic", "err", r)
 			}
 		}()
+		s.installHookClient(schedulerCtx)
 		s.runUpdateScheduler(schedulerCtx, stopDaemon)
 	}()
+}
+
+// installHookClient installs the client of this release. Hooks use the full
+// program when this install fails.
+func (s *Server) installHookClient(ctx context.Context) {
+	cfg := s.updateConfig()
+	if cfg == nil || !cfg.UpdateEnabled() || cfg.UpdateMode() != config.UpdateModeApply {
+		return
+	}
+
+	options := updateopts.Options(
+		cfg,
+		updateopts.Overrides{Client: nil, InstallPath: "", DryRun: false, Log: s.log},
+	)
+	if err := launcher.InstallRelease(ctx, options, config.DefaultHookClientPath()); err != nil {
+		s.log.WarnContext(ctx, "hook client was not installed", "err", err)
+	}
 }
 
 func (s *Server) runUpdateScheduler(ctx context.Context, stopDaemon func()) {

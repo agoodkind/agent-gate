@@ -23,6 +23,7 @@ Treat these rules as mandatory for every harness and provider.
 
 - Use `make test` for tests and `make build` for lint checks and the build instead of direct broad Go commands.
 - Targeted package tests are acceptable for narrow debugging, for example `go test ./internal/rules -run TestName`.
+- Use `make verify-upgrade-local` after a change to the Rust client, its installation, or the updater. It does not change the live installation.
 - Use `make deploy` for local deployment. It builds and signs the current tree to the active per-user binary path, then restarts the supervised user service.
 - If the binary is already deployed and only the daemon needs refreshing, use `make daemon-restart`; it keeps launchd/systemd as the process owner.
 - Edits to `~/.config/agent-gate/config.toml` auto-reload via fsnotify with a 200ms debounce, so config-only changes do not need a restart. Verify reload by tailing `~/.local/state/agent-gate/agent-gate.jsonl` for `config reloaded`.

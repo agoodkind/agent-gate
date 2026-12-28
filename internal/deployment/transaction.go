@@ -19,6 +19,7 @@ import (
 	"goodkind.io/agent-gate/internal/daemon"
 	"goodkind.io/agent-gate/internal/deploylock"
 	"goodkind.io/agent-gate/internal/hook"
+	"goodkind.io/agent-gate/internal/launcher"
 	"goodkind.io/agent-gate/internal/version"
 )
 
@@ -98,6 +99,9 @@ func deployPair(target, candidate string, authorized bool) error {
 	if err != nil {
 		return deploymentError("resolve candidate", err)
 	}
+
+	// The hook client stays in place when the installation has one.
+	target = launcher.FullPath(target)
 
 	files, err := stageDeployment(source, target)
 	if err != nil {

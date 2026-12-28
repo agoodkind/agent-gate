@@ -1,0 +1,36 @@
+[package]
+name = "agent-gate-hookclient"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+# Each hook starts this program once. These features exclude TLS, the server, and
+# the threads of the runtime.
+[dependencies]
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+libc = "0.2"
+prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
+tokio = { version = "1", default-features = false, features = ["net", "rt", "time"] }
+tonic = { version = "0.14.11", default-features = false, features = ["channel", "codegen"] }
+tonic-prost = { version = "0.14.11", default-features = false }
+tower = { version = "0.5", default-features = false, features = ["util"] }
+
+[build-dependencies]
+protox = "0.10"
+tonic-prost-build = { version = "0.14.11", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }

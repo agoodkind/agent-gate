@@ -67,19 +67,20 @@ prune_interval_ms = 30000
 # applies, and an unmatched call runs with a warning. This entry equals the
 # built-in list, which also applies when a configuration omits failure_policy.
 # Set `failure_policy = []` above the first table to allow every unchecked call.
+# Add daemon_unavailable and rpc_failed to reasons to also block a call when the
+# daemon does not answer.
 [[failure_policy]]
 action = "block" # block | allow
 events = ["PreToolUse", "preToolUse", "beforeShellExecution", "BeforeTool"]
 # Each provider declares its shell and file edit tools. Omit tools to match every
 # tool, including an unknown one.
 tools = ["shell", "file_edit"] # shell | file_edit
-# Omit reasons to match every reason. Two more values exist: stdin_read_failed,
-# and verdict_not_recorded for an allowed call without a saved audit record.
+# Omit reasons to match every reason. Four more values exist: daemon_unavailable,
+# rpc_failed, stdin_read_failed, and verdict_not_recorded for an allowed call
+# without a saved audit record.
 reasons = [
-    "daemon_unavailable",
     "daemon_not_ready",
     "daemon_overloaded",
-    "rpc_failed",
     "panic_recovered",
     "config_unusable",
     "payload_unreadable",

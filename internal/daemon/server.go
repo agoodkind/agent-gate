@@ -25,6 +25,7 @@ import (
 	"goodkind.io/agent-gate/internal/hook"
 	"goodkind.io/agent-gate/internal/hotkv"
 	"goodkind.io/agent-gate/internal/intake"
+	"goodkind.io/agent-gate/internal/launcher"
 	"goodkind.io/agent-gate/internal/rules"
 	"goodkind.io/agent-gate/internal/version"
 	gkversion "goodkind.io/gklog/version"
@@ -72,6 +73,7 @@ type Server struct {
 	runtime              atomic.Pointer[runtimeSnapshot]
 	configWatcher        *fsnotify.Watcher
 	configPath           string
+	fallbackFolder       string
 	hotKV                *hotkv.Store
 	deferredProcessor    *deferredProcessor
 	owners               fileOwners
@@ -381,6 +383,7 @@ func (s *Server) reloadConfig(ctx context.Context) error {
 	oldSnapshot := s.publishRuntimeLocked(newSnapshot)
 	s.runtimeMu.Unlock()
 	s.deferredProcessor.configure(candidate)
+	s.writeHookFallback(ctx, candidate)
 	updateCancel := s.updateCancel
 	stopDaemon := s.stopDaemon
 	auditRequested := s.auditRequested
@@ -528,6 +531,7 @@ func intakeFailure(
 			hook.IdentifyFailedCall(input),
 			hook.FailOpenReasonPayloadUnreadable,
 			cwd,
+			err.Error(),
 			err.Error(),
 		)
 		if outcome.Blocked {
@@ -829,7 +833,7 @@ func (s *Server) Status(
 
 	return &daemonpb.StatusResponse{
 		Pid:            int64(os.Getpid()),
-		ExecutablePath: exe,
+		ExecutablePath: launcher.InstalledPath(exe),
 		SocketPath:     config.DaemonSocketPath(),
 		Version:        gkversion.Version,
 		Commit:         gkversion.Commit,
@@ -871,6 +875,7 @@ func (s *Server) unevaluated(
 		hook.IdentifyFailedCall(input),
 		reason,
 		req.GetCwd(),
+		diagnostic,
 		diagnostic,
 	)
 	if s != nil && s.log != nil {
