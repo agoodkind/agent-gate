@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // Values of TrialSkipCommand.Shows.
@@ -33,7 +35,10 @@ var (
 	errTrialSkipCommands = errors.New("trial_policy.skip requires commands with argv0")
 	errTrialSkipShows    = errors.New("trial_policy.skip shows must be text, names, or contents")
 	errTrialSkipOperands = errors.New("trial_policy.skip operands must be any, none, or required")
-	errTrialSkipUnknown  = errors.New(
+	errTrialSkipFile     = errors.New(
+		"trial_policy.skip unchanged must have file name patterns without a folder",
+	)
+	errTrialSkipUnknown = errors.New(
 		"trial_policy.skip arguments cannot use unknown_options = \"skip\"",
 	)
 )
@@ -76,6 +81,14 @@ type TrialSkipCommand struct {
 	SkipsHidden bool `toml:"skips_hidden"`
 	// Refs also checks the names of branches, tags, and worktrees.
 	Refs bool `toml:"refs"`
+	// Unchanged lists name patterns for files in the working folder of the
+	// command, such as Makefile. The folder must have at least one of these files,
+	// and each one must match the last commit. The comparison of names ignores
+	// case, because a volume can do the same.
+	//
+	// Such a program runs code of the project. The check does not read that code,
+	// and the output can show anything that the code prints.
+	Unchanged []string `toml:"unchanged"`
 }
 
 func checkTrialSkip(skip *TrialSkip) error {
@@ -117,6 +130,10 @@ func (command *TrialSkipCommand) check() error {
 		return errTrialSkipOperands
 	}
 
+	if slices.ContainsFunc(command.Unchanged, invalidFileName) {
+		return errTrialSkipFile
+	}
+
 	if command.Arguments.UnknownOptions == skipUnknownOptions {
 		return errTrialSkipUnknown
 	}
@@ -128,4 +145,10 @@ func (command *TrialSkipCommand) check() error {
 	}
 
 	return nil
+}
+
+func invalidFileName(pattern string) bool {
+	_, err := filepath.Match(pattern, "")
+
+	return err != nil || pattern == "" || strings.ContainsRune(pattern, filepath.Separator)
 }

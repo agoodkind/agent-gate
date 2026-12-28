@@ -411,3 +411,91 @@ func TestStopsAtLimits(t *testing.T) {
 		t.Error("a policy without a skip table skipped a trial")
 	}
 }
+
+func newBuildProject(t *testing.T) project {
+	t.Helper()
+
+	made := newProject(t)
+	made.write("Makefile", "build:\n\ttrue\n")
+	made.write("dots/Makefile", "build:\n\ttrue\n")
+	made.write("Package.swift", "// package\n")
+	made.write(".swiftlint.yml", "strict: true\n")
+	made.write(".swift-format", "{}\n")
+	made.write("src/main.swift", "print(1)\n")
+	made.commit()
+
+	return made
+}
+
+func TestSkipsBuildsWithUnchangedFiles(t *testing.T) {
+	made := newBuildProject(t)
+	linters := []string{
+		"swiftlint lint --strict --config .swiftlint.yml src",
+		"xcrun swift-format lint --strict --configuration .swift-format src/main.swift",
+	}
+	check(t, made, true, linters...)
+	check(
+		t,
+		made,
+		true,
+		"make",
+		"make build",
+		"make -C . -j8 test check",
+		"make -C dots build",
+		"swift build",
+		"swift test --no-parallel --filter 'A|B'",
+	)
+
+	// These forms can run code from outside the committed files.
+	check(
+		t,
+		made,
+		false,
+		"make -f notes.txt",
+		"make --file=notes.txt",
+		"make build SHELL=/tmp/a",
+		"MAKEFILES=notes.txt make build",
+		"env A=1 make build",
+		"make --eval 'a:;id'",
+		"make -C /tmp build",
+		"make -C src build",
+		"swift run",
+		"swift notes.txt",
+		"xcrun swift-format src/main.swift",
+		"make build | cat",
+	)
+
+	made.write("src/main.swift", "let token = \""+knownText+"\"\n")
+	check(t, made, false, linters...)
+}
+
+func TestKeepsTrialForChangedBuildFile(t *testing.T) {
+	const changed = "build:\n\tid\n"
+
+	for name, change := range map[string]func(project){
+		"edited file": func(made project) { made.write("Makefile", changed) },
+		"staged file": func(made project) {
+			made.write("Makefile", changed)
+			made.git("add", "-A")
+		},
+		"file with priority": func(made project) { made.write("GNUmakefile", changed) },
+		"other letter case":  func(made project) { made.write("gnumakeFILE", changed) },
+		"link to a folder": func(made project) {
+			if err := os.Remove(filepath.Join(made.folder, "Makefile")); err != nil {
+				made.t.Fatal(err)
+			}
+
+			made.link("/tmp", "Makefile")
+		},
+	} {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				made := newBuildProject(t)
+				change(made)
+				check(t, made, false, "make build", "make -C . test")
+				check(t, made, true, "make -C dots build", "swift build")
+			},
+		)
+	}
+}
