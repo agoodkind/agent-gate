@@ -37,6 +37,10 @@ type checker struct {
 }
 
 func (check checker) form(form *config.TrialSkipCommand, found invocation) bool {
+	if len(form.Unchanged) > 0 && !check.unchanged(found.cwd, form.Unchanged) {
+		return false
+	}
+
 	if form.Shows == config.TrialShowsText && !form.Refs {
 		return true
 	}
@@ -74,6 +78,55 @@ func (check checker) form(form *config.TrialSkipCommand, found invocation) bool 
 	}
 
 	return true
+}
+
+// unchanged reports that the folder has a file that a pattern selects, and that
+// every selected file matches the last commit.
+func (check checker) unchanged(folder string, patterns []string) bool {
+	if !filepath.IsAbs(folder) {
+		return false
+	}
+
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return false
+	}
+
+	found := false
+
+	for _, entry := range entries {
+		name := strings.ToLower(entry.Name())
+		selected := slices.ContainsFunc(
+			patterns,
+			func(pattern string) bool {
+				matched, err := filepath.Match(strings.ToLower(pattern), name)
+
+				return err == nil && matched
+			},
+		)
+		if !selected {
+			continue
+		}
+
+		if !check.committed(filepath.Join(folder, entry.Name())) {
+			return false
+		}
+
+		found = true
+	}
+
+	return found
+}
+
+func (check checker) committed(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > check.limit {
+		return false
+	}
+
+	content, err := os.ReadFile(path)
+
+	return err == nil && gitbranch.ReadFileState(path, content) == gitbranch.FileCommitted
 }
 
 // path checks a file, or the entries of a folder.
