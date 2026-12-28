@@ -63,6 +63,8 @@ func Options(cfg *config.Config, overrides Overrides) selfupdate.Options {
 		DryRun:         overrides.DryRun,
 		Log:            overrides.Log,
 		RequiredAssets: nil,
+		ChecksumsAsset: "",
+		ExpectedCommit: "",
 	}
 }
 
