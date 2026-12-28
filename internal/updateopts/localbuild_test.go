@@ -79,3 +79,21 @@ func TestOptionsCarriesLocalBuildIntoTheUpdaterGuard(t *testing.T) {
 		t.Fatalf("Options CurrentDirty = %v, want %v", options.Config.CurrentDirty, want)
 	}
 }
+
+func TestOptionsProtectDevelopmentBuildAtReleaseTag(t *testing.T) {
+	version, dirty := gkversion.Version, gkversion.Dirty
+	t.Cleanup(func() {
+		gkversion.Version, gkversion.Dirty = version, dirty
+	})
+
+	gkversion.Dirty = "false"
+	gkversion.Version = "dev-" + releaseBuildVersion
+	if !Options(nil, Overrides{}).Config.CurrentDirty {
+		t.Fatal("automatic updates can replace the development build")
+	}
+
+	gkversion.Version = releaseBuildVersion
+	if Options(nil, Overrides{}).Config.CurrentDirty {
+		t.Fatal("automatic updates cannot replace the official release")
+	}
+}

@@ -13,10 +13,8 @@ import "strings"
 // the config asking for a capability the release does not have. A config that
 // fails validation drops every rule, so the whole gate goes open.
 //
-// Two shapes mean local. A version stamped by `git describe` gains a
-// "-<commits>-g<sha>" suffix when the build is ahead of the last tag, which a
-// release built at a tag never has. An unstamped build reports "dev" or
-// "unknown". Either way the binary is not a release artifact.
+// Make prefixes development versions with "dev-" even at a release tag.
+// Older builds ahead of a tag report Git's "-<commits>-g<sha>" suffix.
 func isLocalBuild(version string, dirty bool) bool {
 	if dirty {
 		return true
@@ -27,7 +25,7 @@ func isLocalBuild(version string, dirty bool) bool {
 		return true
 	}
 
-	return hasGitDescribeSuffix(trimmed)
+	return strings.HasPrefix(trimmed, "dev-") || hasGitDescribeSuffix(trimmed)
 }
 
 // hasGitDescribeSuffix reports whether version ends in git describe's

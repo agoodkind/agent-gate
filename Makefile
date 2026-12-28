@@ -18,6 +18,22 @@ BINARY     := agent-gate
 CMD        := ./cmd/$(BINARY)
 GKLOG_VPKG := goodkind.io/gklog/version
 
+INSTALL_DIR ?= $(or $(XDG_BIN_HOME),$(HOME)/.local/bin)
+INSTALL_BIN := $(INSTALL_DIR)/$(BINARY)
+
+# Check the destination before bootstrap downloads build tools.
+ifneq ($(filter install deploy,$(MAKECMDGOALS)),)
+    override install_check := $(shell bash ./install.sh --check-development \
+        "$(origin SWITCH_TO_DEVELOPMENT)" \
+        '$(subst ','"'"',$(value SWITCH_TO_DEVELOPMENT))' \
+        $(if $(filter install,$(MAKECMDGOALS)),"$(INSTALL_DIR)/$(BINARY)") \
+        $(if $(filter deploy,$(MAKECMDGOALS)),"$(INSTALL_BIN)"))
+
+    ifneq ($(install_check),allowed)
+        $(error Installation refused)
+    endif
+endif
+
 # CGO=1 for the daemon's runtime requirements.
 export CGO_ENABLED := 1
 
@@ -50,6 +66,9 @@ GO_MK_CGO_CACHE_INPUTS := scripts/setup-cgo-pcre2.sh
 export GO_MK_PLATFORM_STUB_OPTIONAL := goodkind.io/agent-gate/internal/trial
 
 include bootstrap.mk
+
+# Mark local builds even when Git reports an exact release tag.
+GO_BUILD_LDFLAGS += -X $(GKLOG_VPKG).Version=dev-$(GIT_VERSION)
 
 .DEFAULT_GOAL := check
 
