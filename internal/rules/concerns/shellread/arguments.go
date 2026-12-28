@@ -7,6 +7,7 @@ import (
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/rules/concerns/shellargs"
+	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
 	"goodkind.io/gksyntax/shelldecomp"
 )
 
@@ -16,7 +17,7 @@ func argumentReadTargets(command, cwd string, spec config.ShellReadSpec) []ReadT
 		home = ""
 	}
 
-	decomposition := shelldecomp.Parse(command, cwd, home)
+	decomposition := shellparse.Parse(command, cwd, home)
 	var targets []ReadTarget
 
 	for _, parsed := range decomposition.Commands() {

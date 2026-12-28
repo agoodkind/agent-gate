@@ -87,7 +87,7 @@ func ExtractWriteTargetsWithSpecs(cmd, cwd string, specs []config.ShellWriteSpec
 
 	cmd = shellparse.ExpandLiteralAssignments(cmd)
 	home := homeDir()
-	decomposition := shelldecomp.Parse(cmd, cwd, home)
+	decomposition := shellparse.Parse(cmd, cwd, home)
 	if decomposition.IsOpaque() {
 		return []WriteTarget{
 			{Path: "", Tool: ToolUnparseable, Reason: ReasonUnparsedCommandShape, Raw: cmd},

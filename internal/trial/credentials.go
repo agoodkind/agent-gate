@@ -59,9 +59,9 @@ type credentialIndex struct {
 	mix      uint64
 }
 
-// readCredentials reads the selected files. It skips a file that it cannot
+// buildIndex reads the files of each source. It skips a file that it cannot
 // read.
-func readCredentials(sources []CredentialSource, projects []string) *credentialIndex {
+func buildIndex(sources []CredentialSource, files [][]credentialFile) *credentialIndex {
 	index := &credentialIndex{
 		seed:     maphash.MakeSeed(),
 		key:      make([]byte, keyLength),
@@ -72,7 +72,7 @@ func readCredentials(sources []CredentialSource, projects []string) *credentialI
 	}
 	_, _ = rand.Read(index.key)
 
-	for _, source := range sources {
+	for position, source := range sources {
 		pattern, err := regex.Compile(source.Pattern)
 		if err != nil {
 			slog.Error("compile credential pattern failed", "err", err)
@@ -80,8 +80,8 @@ func readCredentials(sources []CredentialSource, projects []string) *credentialI
 			continue
 		}
 
-		for _, path := range source.files(projects) {
-			index.addFile(path, pattern)
+		for _, file := range files[position] {
+			index.addFile(file.path, pattern)
 		}
 	}
 
@@ -148,11 +148,6 @@ func inProjects(path string, projects []string) []string {
 }
 
 func (index *credentialIndex) addFile(path string, pattern *regex.Regexp) {
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maximumCredentialBytes {
-		return
-	}
-
 	content, err := os.ReadFile(path)
 	if err != nil {
 		slog.Warn("read credential file failed", "path", path, "err", err)

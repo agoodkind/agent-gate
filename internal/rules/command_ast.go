@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
 	"goodkind.io/gksyntax/shelldecomp"
 )
 
@@ -29,7 +30,7 @@ const renderSnippetMaxChars = 160
 // renderCommandAST parses command with gksyntax and renders a compact,
 // token-frugal structural summary for an LLM judge prompt. It never panics.
 func renderCommandAST(command, cwd, home string) string {
-	decomposition := shelldecomp.Parse(command, cwd, home)
+	decomposition := shellparse.Parse(command, cwd, home)
 	if decomposition.IsOpaque() {
 		return unparseableCommandMarker
 	}

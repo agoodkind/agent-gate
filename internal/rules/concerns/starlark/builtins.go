@@ -12,6 +12,7 @@ import (
 
 	"go.starlark.net/starlark"
 
+	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
 	"goodkind.io/gksyntax/markdown"
 	"goodkind.io/gksyntax/shelldecomp"
 )
@@ -201,7 +202,7 @@ func makeFlagValuesBuiltin(cwd string) builtinFunc {
 			home = cwd
 		}
 
-		decomp := shelldecomp.Parse(commandText, cwd, home)
+		decomp := shellparse.Parse(commandText, cwd, home)
 
 		var values []starlark.Value
 

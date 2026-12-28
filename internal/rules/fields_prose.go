@@ -7,6 +7,7 @@ import (
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/rules/concerns/shellargs"
+	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
 	"goodkind.io/gksyntax/shelldecomp"
 )
 
@@ -55,7 +56,7 @@ func configuredCommandProse(command, cwd string, policy *config.ProsePolicy) []s
 		home = ""
 	}
 
-	decomposition := shelldecomp.Parse(command, cwd, home)
+	decomposition := shellparse.Parse(command, cwd, home)
 	outputMatches := decompositionWritesProse(decomposition, policy.PathPatterns)
 	var out []string
 
@@ -163,7 +164,7 @@ func configuredHeredocProse(command, cwd string, policy *config.ProsePolicy) []s
 		lineStart := strings.LastIndexByte(command[:heredoc.OperatorStart], '\n') + 1
 		line, _, _ := strings.Cut(command[lineStart:], "\n")
 
-		decomposition := shelldecomp.Parse(line, cwd, "")
+		decomposition := shellparse.Parse(line, cwd, "")
 		if decompositionWritesProse(decomposition, policy.PathPatterns) {
 			out = append(out, body)
 		}

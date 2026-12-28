@@ -14,6 +14,7 @@ import (
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/rules/canonpath"
 	"goodkind.io/agent-gate/internal/rules/concerns/shellargs"
+	"goodkind.io/agent-gate/internal/rules/concerns/shellparse"
 	"goodkind.io/agent-gate/internal/trial"
 	"goodkind.io/gksyntax/shelldecomp"
 )
@@ -80,7 +81,7 @@ func simpleCommand(text string, cwd string) (shelldecomp.Command, bool) {
 	var none shelldecomp.Command
 
 	text = strings.TrimSpace(text)
-	if len(shelldecomp.Constructs(text)) > 0 || len(shelldecomp.Heredocs(text)) > 0 {
+	if len(shellparse.Constructs(text)) > 0 || len(shelldecomp.Heredocs(text)) > 0 {
 		return none, false
 	}
 
@@ -89,7 +90,7 @@ func simpleCommand(text string, cwd string) (shelldecomp.Command, bool) {
 		return none, false
 	}
 
-	parsed := shelldecomp.Parse(text, cwd, home)
+	parsed := shellparse.Parse(text, cwd, home)
 
 	commands := parsed.Commands()
 	if len(commands) != 1 {
