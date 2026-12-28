@@ -115,7 +115,8 @@ func TestRetryCleanupDiscardsConnectionAfterFailedRollback(t *testing.T) {
 	)
 	err := fixture.store.ScheduleDeferredRetry(t.Context(), fixture.claim, time.Now())
 	if err == nil || !strings.Contains(err.Error(), "retry update failed") ||
-		!strings.Contains(err.Error(), "rollback deferred retry: not authorized") {
+		!strings.Contains(err.Error(), "rollback deferred retry: ") ||
+		!strings.Contains(err.Error(), "not authorized") {
 		t.Fatalf("update and rollback errors = %v", err)
 	}
 

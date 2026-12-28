@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -18,7 +19,52 @@ type SQLiteConnection struct {
 	invalid    atomic.Bool
 	closeOnce  sync.Once
 	closeError error
+	// statements keeps compiled write statements by their SQL text. The pool uses
+	// a connection for one operation at a time, and it protects this map.
+	statements map[string]*sqlite3.SQLiteStmt
 }
+
+// maximumStatements limits the memory of the compiled statements.
+const maximumStatements = 64
+
+// ExecContext runs a write and keeps its compiled statement for the next one.
+//
+// SQLite takes longer to compile an insert with triggers than to run it. The
+// driver has its own cache, but that cache excludes writes with foreign keys.
+//
+//   - 1,000 equal inserts compile one statement.
+//   - Text with several statements, such as schema.sql, compiles each time.
+func (connection *SQLiteConnection) ExecContext(
+	ctx context.Context,
+	query string,
+	args []driver.NamedValue,
+) (driver.Result, error) {
+	statement, err := connection.statement(query, len(args))
+	if err != nil {
+		return nil, err
+	}
+
+	if statement == nil {
+		result, err := connection.SQLiteConn.ExecContext(ctx, query, args)
+		if err != nil {
+			return nil, storageError("run audit write", err)
+		}
+
+		return result, nil
+	}
+
+	result, err := statement.ExecContext(ctx, args)
+	if err != nil {
+		delete(connection.statements, query)
+		_ = statement.Close()
+
+		return nil, storageError("run compiled audit write", err)
+	}
+
+	return result, nil
+}
+
+var errStatementType = errors.New("audit writer requires a SQLite statement")
 
 // IsValid lets database/sql discard an invalid physical connection on release.
 func (connection *SQLiteConnection) IsValid() bool {
@@ -29,6 +75,12 @@ func (connection *SQLiteConnection) IsValid() bool {
 func (connection *SQLiteConnection) Close() error {
 	connection.closeOnce.Do(func() {
 		connection.invalid.Store(true)
+
+		for query, statement := range connection.statements {
+			delete(connection.statements, query)
+			_ = statement.Close()
+		}
+
 		connection.closeError = connection.SQLiteConn.Close()
 		connection.owner.mu.Lock()
 		delete(connection.owner.connections, connection)
@@ -36,6 +88,46 @@ func (connection *SQLiteConnection) Close() error {
 	})
 
 	return connection.closeError
+}
+
+// statement returns the compiled statement of a write. It returns nil when the
+// driver must run the text itself.
+func (connection *SQLiteConnection) statement(
+	query string,
+	arguments int,
+) (*sqlite3.SQLiteStmt, error) {
+	if statement := connection.statements[query]; statement != nil {
+		return statement, nil
+	}
+
+	several := strings.Contains(strings.TrimRight(query, "; \n"), ";")
+	if arguments == 0 || several || len(connection.statements) >= maximumStatements {
+		return nil, nil
+	}
+
+	prepared, err := connection.Prepare(query)
+	if err != nil {
+		return nil, storageError("compile audit write", err)
+	}
+
+	statement, ok := prepared.(*sqlite3.SQLiteStmt)
+	if !ok {
+		return nil, storageError(
+			"compile typed audit write",
+			errors.Join(errStatementType, prepared.Close()),
+		)
+	}
+
+	// A statement stores NULL for a missing argument. The driver returns an error.
+	if statement.NumInput() != arguments {
+		_ = statement.Close()
+
+		return nil, nil
+	}
+
+	connection.statements[query] = statement
+
+	return statement, nil
 }
 
 type writerDriver struct {
@@ -73,6 +165,7 @@ func (connector *writerConnector) Connect(ctx context.Context) (driver.Conn, err
 		invalid:    atomic.Bool{},
 		closeOnce:  sync.Once{},
 		closeError: nil,
+		statements: map[string]*sqlite3.SQLiteStmt{},
 	}
 	connector.driver.mu.Lock()
 	if connector.driver.connections == nil {
