@@ -3,15 +3,15 @@ package rules
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"goodkind.io/agent-gate/api/inferencepb"
 	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/fileaccess"
+	"goodkind.io/agent-gate/internal/worklimit"
 )
 
 // blocksOnlyOutputSchema is the JSON Schema a batch inference call answers with:
@@ -45,13 +45,28 @@ type batchGroupResult struct {
 	decisions   map[string]batchRuleDecision
 }
 
-// batchInferenceMemo holds the batch results for one event, keyed by the full
-// inference-point identity, so the eval matrix reads a rule's decision without
-// issuing its own call. Keying by the whole point keeps two points that share an
-// endpoint and model but differ in timeout, reasoning, or context policy in
-// separate calls rather than silently merging them.
+// Each inference point starts when its first eligible rule needs a decision.
+// Models share a transcript but wait only for their own requests.
 type batchInferenceMemo struct {
-	groups map[config.InferencePoint]*batchGroupResult
+	runtime    *InferRuntime
+	fields     *FieldSet
+	groups     map[config.InferencePoint]*scheduledBatch
+	scopes     map[string]*batchScope
+	transcript sharedOperation
+	tail       string
+	status     judgeContextStatus
+}
+
+type batchScope struct {
+	gate    sharedOperation
+	rule    *config.Rule
+	matches bool
+}
+
+type scheduledBatch struct {
+	once   sharedOperation
+	plan   *batchGroupPlan
+	result *batchGroupResult
 }
 
 type batchInferenceMemoKey struct{}
@@ -73,6 +88,7 @@ func batchInferenceMemoFromContext(ctx context.Context) *batchInferenceMemo {
 // whether the batch memo carries one. A false result tells the caller to fall back
 // to an individual call.
 func (memo *batchInferenceMemo) verdictFor(
+	ctx context.Context,
 	point config.InferencePoint,
 	ruleName string,
 ) (*pointVerdict, bool) {
@@ -80,10 +96,27 @@ func (memo *batchInferenceMemo) verdictFor(
 		return nil, false
 	}
 
-	group, found := memo.groups[point]
+	pending, found := memo.groups[point]
 	if !found {
 		return nil, false
 	}
+
+	err := pending.once.run(
+		ctx,
+		func() {
+			memo.runBatchGroup(ctx, pending)
+		},
+	)
+	if err != nil {
+		verdict := new(pointVerdict)
+		verdict.model = point.Model
+		verdict.errored = true
+		verdict.errorCode = grpcErrorClass(err)
+
+		return verdict, true
+	}
+
+	group := pending.result
 
 	decision, found := group.decisions[ruleName]
 	if !found {
@@ -122,13 +155,8 @@ type batchGroupPlan struct {
 	seen         map[string]bool
 }
 
-// runBatchInference issues one inference call per inference point for every
-// applicable rule whose infer entries opt into fanout=batch, and returns a memo
-// the eval matrix reads. It fetches the conversation transcript once per command
-// under a bounded deadline, builds the judge-input panel once, and shares that one
-// input across every group so all rules of one command judge on the same
-// directory, verbatim call, structural parse, and conversation. It returns nil
-// when no rule opts in.
+// Collect only the configured participants here. Rules may need a slow
+// validator or file before they can join a batch.
 func runBatchInference(
 	ctx context.Context,
 	fields *FieldSet,
@@ -137,59 +165,126 @@ func runBatchInference(
 	eventName string,
 	getenv func(string) string,
 ) *batchInferenceMemo {
-	runtime := inferRuntimeFromContext(ctx)
-	if runtime == nil {
-		return nil
-	}
+	var memo *batchInferenceMemo
 
-	groups, order := collectBatchGroups(ctx, fields, rulesSlice, system, eventName, getenv)
-	if len(groups) == 0 {
-		return nil
-	}
+	for index := range rulesSlice {
+		rule := &rulesSlice[index]
+		if !usesBatchInference(rule) || !appliesToEvent(rule, system, eventName) ||
+			envGuardFires(getenv, rule.DisableIfEnv) {
+			continue
+		}
 
-	judgeTail, contextStatus := runtime.fetchJudgeTranscript(ctx, fields)
-	if contextStatus == contextUnavailable {
-		return runtime.contextUnavailableMemo(groups, order)
-	}
+		if memo == nil {
+			memo = new(batchInferenceMemo)
+			memo.runtime = inferRuntimeFromContext(ctx)
+			memo.fields = fields
+			memo.groups = make(map[config.InferencePoint]*scheduledBatch)
+			memo.scopes = make(map[string]*batchScope)
+		}
 
-	facts := resolveJudgeContext(ctx, *fields, unionJudgeContextKeys(groups))
-	judgeInput := buildJudgeInput(*fields, judgeTail, facts)
-	memo := &batchInferenceMemo{
-		groups: make(map[config.InferencePoint]*batchGroupResult, len(groups)),
+		memo.add(rule)
 	}
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-
-	for _, point := range order {
-		plan := groups[point]
-		wg.Add(1)
-		go func(point config.InferencePoint, plan *batchGroupPlan) {
-			defer wg.Done()
-			defer func() {
-				if recovered := recover(); recovered != nil {
-					slog.ErrorContext(
-						ctx,
-						"batch inference goroutine panicked",
-						"err",
-						fmt.Errorf("panic: %v", recovered),
-						"model",
-						point.Model,
-					)
-				}
-			}()
-			result := runtime.evaluateBatchGroup(ctx, plan, judgeInput)
-			mu.Lock()
-			memo.groups[point] = result
-			mu.Unlock()
-		}(
-			point,
-			plan,
-		)
-	}
-
-	wg.Wait()
 
 	return memo
+}
+
+func (memo *batchInferenceMemo) add(rule *config.Rule) {
+	scope := new(batchScope)
+	scope.rule = rule
+	memo.scopes[rule.Name] = scope
+
+	for _, eval := range rule.Eval {
+		if eval.Kind != config.EvalKindInfer || eval.Fanout != config.FanoutBatch {
+			continue
+		}
+
+		point, ok := rule.EvalInference[eval.Use]
+		if !ok {
+			continue
+		}
+
+		pending := memo.groups[point]
+		if pending == nil {
+			pending = new(scheduledBatch)
+			pending.plan = &batchGroupPlan{point: point, seen: map[string]bool{}, participants: nil}
+			memo.groups[point] = pending
+		}
+
+		plan := pending.plan
+		if !plan.seen[rule.Name] {
+			plan.seen[rule.Name] = true
+			plan.participants = append(
+				plan.participants,
+				batchParticipant{
+					ruleName:     rule.Name,
+					intent:       rule.Intent,
+					description:  rule.Description,
+					judgeContext: rule.JudgeContext,
+				},
+			)
+		}
+	}
+}
+
+func (memo *batchInferenceMemo) matches(
+	ctx context.Context,
+	fields FieldSet,
+	rule *config.Rule,
+) bool {
+	if memo == nil || memo.scopes[rule.Name] == nil {
+		return allConditionsMatch(ctx, fields, rule, rule.Conditions)
+	}
+
+	scope := memo.scopes[rule.Name]
+	err := scope.gate.run(
+		ctx,
+		func() {
+			scope.matches = allConditionsMatch(ctx, fields, rule, rule.Conditions)
+		},
+	)
+	if err != nil {
+		worklimit.Fail(ctx, err)
+
+		return false
+	}
+
+	return scope.matches
+}
+
+func (memo *batchInferenceMemo) runBatchGroup(ctx context.Context, pending *scheduledBatch) {
+	plan := new(batchGroupPlan)
+	plan.point = pending.plan.point
+	fields := *memo.fields
+	fields.files = fileaccess.FromContext(ctx)
+
+	for _, participant := range pending.plan.participants {
+		rule := memo.scopes[participant.ruleName].rule
+		if memo.matches(ctx, fields, rule) {
+			plan.participants = append(plan.participants, participant)
+		}
+	}
+
+	if len(plan.participants) == 0 || ctx.Err() != nil {
+		pending.result = memo.runtime.batchFailure(pending.plan, "canceled")
+
+		return
+	}
+
+	err := memo.transcript.run(
+		ctx,
+		func() {
+			memo.tail, memo.status = memo.runtime.fetchJudgeTranscript(ctx, &fields)
+		},
+	)
+	if err != nil || memo.status == contextUnavailable {
+		pending.result = memo.runtime.batchFailure(plan, "context_unavailable")
+
+		return
+	}
+
+	facts := resolveJudgeContext(ctx, fields, unionJudgeContextKeys(plan))
+	judgeInput := buildJudgeInput(fields, memo.tail, facts)
+	pending.result = memo.runtime.evaluateBatchGroup(ctx, plan, judgeInput)
 }
 
 // judgeContextStatus reports whether the judge has the conversation context it
@@ -267,110 +362,24 @@ func (runtime *InferRuntime) fetchJudgeTranscript(
 	return tail, contextReady
 }
 
-// contextUnavailableMemo builds a batch memo that marks every participant errored
-// because the configured conversation transcript could not be fetched. The judge
-// does not reason without its source of intent, so each rule reads an errored
-// verdict and the eval matrix routes it to its deterministic fallback rather than
-// letting the judge enforce on missing context. It issues no inference calls.
-func (runtime *InferRuntime) contextUnavailableMemo(
-	groups map[config.InferencePoint]*batchGroupPlan,
-	order []config.InferencePoint,
-) *batchInferenceMemo {
+func (runtime *InferRuntime) batchFailure(plan *batchGroupPlan, code string) *batchGroupResult {
 	stamp := runtime.now()
+	result := new(batchGroupResult)
+	result.model = plan.point.Model
+	result.startedAt = stamp
+	result.completedAt = stamp
+	result.upstream = boundedUpstreamMetadata(nil)
+	result.decisions = make(map[string]batchRuleDecision, len(plan.participants))
 
-	memo := &batchInferenceMemo{
-		groups: make(map[config.InferencePoint]*batchGroupResult, len(order)),
-	}
-	for _, point := range order {
-		plan := groups[point]
-
-		decisions := make(map[string]batchRuleDecision, len(plan.participants))
-		for _, participant := range plan.participants {
-			decisions[participant.ruleName] = batchRuleDecision{
-				block:     false,
-				errored:   true,
-				errorCode: "context_unavailable",
-			}
-		}
-
-		memo.groups[point] = &batchGroupResult{
-			model:       point.Model,
-			inputJSON:   "",
-			upstream:    boundedUpstreamMetadata(nil),
-			startedAt:   stamp,
-			completedAt: stamp,
-			decisions:   decisions,
+	for _, participant := range plan.participants {
+		result.decisions[participant.ruleName] = batchRuleDecision{
+			block:     false,
+			errored:   true,
+			errorCode: code,
 		}
 	}
 
-	return memo
-}
-
-// collectBatchGroups walks the applicable rules and groups every fanout=batch infer
-// entry by its full inference point. It returns the groups and a stable point order.
-// A rule joins the judge only when its deterministic conditions match this command, so
-// a rule with no conditions is in scope for every command and a conditioned rule joins
-// only when it matches. A rule out of scope for the command issues no model call.
-func collectBatchGroups(
-	ctx context.Context,
-	fields *FieldSet,
-	rulesSlice []config.Rule,
-	system string,
-	eventName string,
-	getenv func(string) string,
-) (map[config.InferencePoint]*batchGroupPlan, []config.InferencePoint) {
-	groups := map[config.InferencePoint]*batchGroupPlan{}
-	var order []config.InferencePoint
-
-	for i := range rulesSlice {
-		rule := &rulesSlice[i]
-		if !appliesToEvent(rule, system, eventName) {
-			continue
-		}
-
-		if envGuardFires(getenv, rule.DisableIfEnv) {
-			continue
-		}
-
-		// The conditions run again with the rule, and most rules do not use a model.
-		if !usesBatchInference(rule) ||
-			!allConditionsMatch(ctx, *fields, rule, rule.Conditions) {
-			continue
-		}
-
-		for _, eval := range rule.Eval {
-			if eval.Kind != config.EvalKindInfer || eval.Fanout != config.FanoutBatch {
-				continue
-			}
-
-			point, ok := rule.EvalInference[eval.Use]
-			if !ok {
-				continue
-			}
-
-			plan := groups[point]
-			if plan == nil {
-				plan = &batchGroupPlan{point: point, participants: nil, seen: map[string]bool{}}
-				groups[point] = plan
-				order = append(order, point)
-			}
-
-			if !plan.seen[rule.Name] {
-				plan.seen[rule.Name] = true
-				plan.participants = append(
-					plan.participants,
-					batchParticipant{
-						ruleName:     rule.Name,
-						intent:       rule.Intent,
-						description:  rule.Description,
-						judgeContext: rule.JudgeContext,
-					},
-				)
-			}
-		}
-	}
-
-	return groups, order
+	return result
 }
 
 func usesBatchInference(rule *config.Rule) bool {
@@ -382,22 +391,13 @@ func usesBatchInference(rule *config.Rule) bool {
 	)
 }
 
-// unionJudgeContextKeys returns the deduplicated judge_context keys every
-// participating rule requested, preserving first-seen order. One judge panel
-// serves every rule and model in a command's batch, so the resolved facts are
-// the union of what those rules asked for.
-func unionJudgeContextKeys(groups map[config.InferencePoint]*batchGroupPlan) []string {
-	seen := map[string]bool{}
+// Include only context that an eligible rule at this point requested.
+func unionJudgeContextKeys(plan *batchGroupPlan) []string {
 	var keys []string
 
-	for _, plan := range groups {
-		for _, participant := range plan.participants {
-			for _, key := range participant.judgeContext {
-				if key == "" || seen[key] {
-					continue
-				}
-
-				seen[key] = true
+	for _, participant := range plan.participants {
+		for _, key := range participant.judgeContext {
+			if key != "" && !slices.Contains(keys, key) {
 				keys = append(keys, key)
 			}
 		}
@@ -451,8 +451,10 @@ func (runtime *InferRuntime) evaluateBatchGroup(
 		return fail("invalid_endpoint")
 	}
 
-	reply, err := client.Infer(
+	reply, err := requestInference(
 		callCtx,
+		client,
+		plan.point.Endpoint,
 		&inferencepb.InferRequest{
 			Prompt:            prompt,
 			Input:             judgeInput,

@@ -10,6 +10,7 @@ import (
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/fileaccess"
 	"goodkind.io/agent-gate/internal/hook"
+	"goodkind.io/agent-gate/internal/worklimit"
 )
 
 // watchFileAccess applies the file access settings of a configuration.
@@ -33,7 +34,17 @@ func (s *Server) unfinished(
 	cfg *config.Config,
 	err error,
 ) (*daemonpb.EvaluateHookResponse, error) {
-	if errors.Is(err, errEvaluationPanic) {
+	if errors.Is(err, worklimit.ErrBusy) {
+		return s.unevaluated(
+			ctx,
+			req,
+			cfg.FailurePolicies(),
+			hook.FailOpenReasonOverloaded,
+			err.Error(),
+		), nil
+	}
+
+	if errors.Is(err, errEvaluationPanic) || errors.Is(err, worklimit.ErrPanic) {
 		return s.unevaluated(
 			ctx,
 			req,

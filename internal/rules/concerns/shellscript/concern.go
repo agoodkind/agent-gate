@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"sync"
 	"time"
 
 	"goodkind.io/agent-gate/internal/config"
@@ -38,7 +39,7 @@ type Script struct {
 
 // Facts contains the scripts of one command.
 type Facts struct {
-	files    *fileaccess.Check
+	mu       sync.Mutex
 	Scripts  []*Script
 	deadline time.Time
 }
@@ -51,7 +52,7 @@ type Facts struct {
 //   - "bash a.sh" in /work returns /work/a.sh.
 //   - "git status" returns an empty list.
 func Read(files *fileaccess.Check, command string, cwd string) *Facts {
-	facts := &Facts{files: files, Scripts: nil, deadline: time.Now().Add(timeBudget)}
+	facts := &Facts{mu: sync.Mutex{}, Scripts: nil, deadline: time.Now().Add(timeBudget)}
 
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -141,7 +142,19 @@ func loadFile(path string) ([]byte, shelldecomp.ScriptStatus) {
 //
 //   - A script that a person committed returns committed.
 //   - A script that an agent wrote a minute ago returns untracked.
-func (script *Script) Git() gitbranch.FileState {
+func (script *Script) Git(files *fileaccess.Check) gitbranch.FileState {
+	if !script.facts.mu.TryLock() {
+		resume := files.Pause()
+		defer resume()
+		script.facts.mu.Lock()
+	}
+
+	defer script.facts.mu.Unlock()
+
+	return script.gitLocked(files)
+}
+
+func (script *Script) gitLocked(files *fileaccess.Check) gitbranch.FileState {
 	if script.git != "" {
 		return script.git
 	}
@@ -151,9 +164,9 @@ func (script *Script) Git() gitbranch.FileState {
 	switch {
 	case script.facts.expired():
 	case script.Content != nil:
-		script.git = gitbranch.ReadFileState(script.facts.files, script.Path, script.Content)
+		script.git = gitbranch.ReadFileState(files, script.Path, script.Content)
 	case script.Parent != "":
-		script.git = script.facts.gitOf(script.Parent)
+		script.git = script.facts.gitOf(files, script.Parent)
 	}
 
 	return script.git
@@ -165,7 +178,7 @@ func (script *Script) Git() gitbranch.FileState {
 //
 //   - git = ["untracked"] returns the scripts that are not in the last commit.
 //   - status = ["missing"] returns the paths without a file.
-func (facts *Facts) Select(policy *config.ScriptPolicy) []*Script {
+func (facts *Facts) Select(files *fileaccess.Check, policy *config.ScriptPolicy) []*Script {
 	if policy == nil {
 		return nil
 	}
@@ -175,7 +188,7 @@ func (facts *Facts) Select(policy *config.ScriptPolicy) []*Script {
 	for _, script := range facts.Scripts {
 		if allows(policy.Status, string(script.Status)) &&
 			allows(policy.Languages, script.Lang.String()) &&
-			(len(policy.Git) == 0 || allows(policy.Git, string(script.Git()))) &&
+			(len(policy.Git) == 0 || allows(policy.Git, string(script.Git(files)))) &&
 			(!policy.UnknownCommands || script.HasUnknownCommand()) &&
 			(policy.Pattern == "" ||
 				policy.CompiledPattern().MatchString(string(script.Content))) {
@@ -191,10 +204,10 @@ func (facts *Facts) expired() bool {
 }
 
 // gitOf returns the state of a script with content.
-func (facts *Facts) gitOf(path string) gitbranch.FileState {
+func (facts *Facts) gitOf(files *fileaccess.Check, path string) gitbranch.FileState {
 	for _, script := range facts.Scripts {
 		if script.Path == path && script.Content != nil {
-			return script.Git()
+			return script.gitLocked(files)
 		}
 	}
 

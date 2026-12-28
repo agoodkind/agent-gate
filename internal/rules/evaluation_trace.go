@@ -215,6 +215,7 @@ func EvaluateAllDetailed(
 	evalCtx = withRichTraceCollector(evalCtx, collector)
 	collectPreSkippedInferenceLayers(evalCtx, rulesSlice, system, eventName, getenv)
 	result := evaluateAll(evalCtx, system, eventName, fields, rulesSlice, getenv)
+
 	decisions := deterministicRuleDecisions(
 		rulesSlice,
 		system,
@@ -224,6 +225,14 @@ func EvaluateAllDetailed(
 		result.effects,
 		result.partialRules,
 	)
+	for index := range decisions {
+		decision := &decisions[index]
+		if reason := result.skipped[decision.RuleName]; reason != "" {
+			decision.Status = traceStatusSkipped
+			decision.SkipReason = reason
+		}
+	}
+
 	outputJSON := deterministicOutputJSON(system, eventName, decisions, result.violations)
 	completedAt := decisionTraceNow().UTC()
 	inputCopy := append(json.RawMessage(nil), inputJSON...)

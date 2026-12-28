@@ -13,9 +13,12 @@ import (
 	"goodkind.io/agent-gate/internal/diskpriority"
 	"goodkind.io/agent-gate/internal/evaluation"
 	"goodkind.io/agent-gate/internal/intake"
+	"goodkind.io/agent-gate/internal/worklimit"
 )
 
 const (
+	// The prepared call retains both the environment map and its JSON encoding.
+	environmentCopies = 2
 	// earlySaveBytes starts a save before the delay ends.
 	earlySaveBytes = 4 << 20
 	// maximumWaitingBytes limits the memory of calls during a slow save. The saver
@@ -49,6 +52,7 @@ type callSaver struct {
 	mu       sync.Mutex
 	last     int64
 	prepared map[int64]intake.PreparedCall
+	count    int
 	waiting  []waitingCall
 	bytes    int
 	dropped  int
@@ -69,6 +73,7 @@ type waitingCall struct {
 
 // callSource connects the calls of one runtime snapshot to its deferred rules.
 type callSource struct {
+	maxCalls int
 	// evaluate runs the deferred rules without the database. It returns nil when
 	// a deferred worker must process the call.
 	evaluate func(context.Context, intake.Record) *intake.DeferredResult
@@ -99,6 +104,7 @@ func newCallSaver(
 		mu:       sync.Mutex{},
 		last:     last,
 		prepared: map[int64]intake.PreparedCall{},
+		count:    0,
 		waiting:  nil,
 		bytes:    0,
 		dropped:  0,
@@ -132,6 +138,7 @@ func newCallSaver(
 func (saver *callSaver) prepare(
 	ctx context.Context,
 	store *intake.Store,
+	maxCalls int,
 	record intake.Record,
 ) (intake.AppendResult, error) {
 	saver.mu.Lock()
@@ -146,15 +153,45 @@ func (saver *callSaver) prepare(
 		return intake.AppendResult{}, fmt.Errorf("prepare intake record: %w", err)
 	}
 
-	saver.mu.Lock()
-	saver.prepared[receiptID] = call
-	saver.mu.Unlock()
-
-	return intake.AppendResult{
+	size := preparedSize(call)
+	result := intake.AppendResult{
 		ReceiptID: receiptID,
 		EventID:   call.Record().EventID,
-		Inserted:  true,
-	}, nil
+		Inserted:  false,
+	}
+
+	saver.mu.Lock()
+	defer saver.mu.Unlock()
+
+	if saver.count >= maxCalls || saver.bytes+size > maximumWaitingBytes {
+		return result, errCallsDropped
+	}
+
+	saver.prepared[receiptID] = call
+	saver.count++
+	saver.bytes += size
+	result.Inserted = true
+
+	return result, nil
+}
+
+// abandonPrepared releases an unfinished call after cancellation or a panic.
+// The saver removes completed calls from prepared when it queues them.
+func abandonPrepared(store intakeStore, receiptID int64) {
+	sqlite, ok := store.(*sqliteIntakeStore)
+	if !ok || sqlite.saver == nil {
+		return
+	}
+
+	saver := sqlite.saver
+	saver.mu.Lock()
+	defer saver.mu.Unlock()
+
+	if call, found := saver.prepared[receiptID]; found {
+		delete(saver.prepared, receiptID)
+		saver.count--
+		saver.bytes -= preparedSize(call)
+	}
 }
 
 // add queues an answered call.
@@ -167,23 +204,32 @@ func (saver *callSaver) add(
 	record evaluation.Record,
 	entries []audit.NormalizedEntry,
 ) error {
+	added := answerSize(record, entries)
+
 	saver.mu.Lock()
 	call, found := saver.prepared[receiptID]
-	delete(saver.prepared, receiptID)
+	if !found {
+		saver.mu.Unlock()
 
-	size := callSize(call, record)
-	if !found || saver.bytes+size > maximumWaitingBytes {
+		return errCallsDropped
+	}
+
+	delete(saver.prepared, receiptID)
+	inputSize := preparedSize(call)
+	if saver.bytes+added > maximumWaitingBytes {
+		saver.bytes -= inputSize
+		saver.count--
 		saver.dropped++
 		saver.mu.Unlock()
 
-		return nil
+		return errCallsDropped
 	}
 
 	if source.acquire != nil {
 		source.acquire()
 	}
 
-	saver.bytes += size
+	saver.bytes += added
 	saver.waiting = append(
 		saver.waiting,
 		waitingCall{
@@ -195,7 +241,7 @@ func (saver *callSaver) add(
 				DeferredPending: pending,
 				Deferred:        nil,
 			},
-			size:   size,
+			size:   inputSize + added,
 			source: source,
 		},
 	)
@@ -222,9 +268,28 @@ func notify(channel chan<- struct{}) {
 	}
 }
 
-func callSize(call intake.PreparedCall, record evaluation.Record) int {
+func preparedSize(call intake.PreparedCall) int {
 	input := call.Record()
+
 	size := len(input.RawPayload) + len(input.NormalizedJSON) + len(input.ClassificationJSON)
+	for key, value := range input.EnvFingerprint {
+		size += environmentCopies * (len(key) + len(value))
+	}
+
+	return size
+}
+
+func answerSize(record evaluation.Record, entries []audit.NormalizedEntry) int {
+	size := len(record.Evaluation.ErrorJSON)
+
+	for index := range entries {
+		event := &entries[index].Event
+
+		size += len(event.Message) + len(event.Operation.Command) + len(event.Operation.FilePath)
+		for _, match := range event.Violations {
+			size += len(match.Message) + len(match.FilePath) + len(match.FieldPath)
+		}
+	}
 
 	for index := range record.Layers {
 		layer := &record.Layers[index]
@@ -341,7 +406,7 @@ func (saver *callSaver) save(ctx context.Context, calls []waitingCall) error {
 
 	var first error
 
-	for index, err := range calls[0].store.SaveCalls(ctx, batch) {
+	for index, err := range writeBatch(ctx, calls[0].store, batch) {
 		waiting := &calls[index]
 		receiptID := waiting.call.Call.Record().ReceiptID
 
@@ -364,7 +429,26 @@ func (saver *callSaver) save(ctx context.Context, calls []waitingCall) error {
 
 	saver.mu.Lock()
 	saver.bytes -= size
+	saver.count -= len(calls)
 	saver.mu.Unlock()
 
 	return first
+}
+
+// A queued batch outlives the hook that produced it. Only database work uses
+// storage capacity. Deferred evaluation runs before this reservation.
+func writeBatch(ctx context.Context, store *intake.Store, batch []intake.AnsweredCall) []error {
+	release, err := worklimit.AcquireBackground(ctx, worklimit.Storage, "")
+	if err != nil {
+		results := make([]error, len(batch))
+		for index := range results {
+			results[index] = err
+		}
+
+		return results
+	}
+
+	defer release()
+
+	return store.SaveCalls(ctx, batch)
 }

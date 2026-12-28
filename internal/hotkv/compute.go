@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"goodkind.io/agent-gate/internal/worklimit"
 )
 
 type computation struct {
@@ -42,6 +44,7 @@ func (s *Store) GetOrCompute(
 		return nil, fmt.Errorf("cache lookup: %w", err)
 	}
 
+retry:
 	s.mu.Lock()
 	if current, ok := s.entryLocked(storedKey, s.now()); ok {
 		value := bytes.Clone(current.value)
@@ -53,10 +56,18 @@ func (s *Store) GetOrCompute(
 	if pending := s.pending[storedKey]; pending != nil {
 		s.mu.Unlock()
 
+		resume := worklimit.Pause(ctx)
 		select {
 		case <-pending.done:
+			resume()
+			if ctx.Err() == nil && (errors.Is(pending.err, context.Canceled) ||
+				errors.Is(pending.err, context.DeadlineExceeded)) {
+				goto retry
+			}
+
 			return bytes.Clone(pending.value), pending.err
 		case <-ctx.Done():
+			resume()
 			slog.WarnContext(ctx, "cache wait canceled", "err", ctx.Err())
 
 			return nil, fmt.Errorf("cache wait: %w", ctx.Err())
@@ -75,6 +86,12 @@ func (s *Store) GetOrCompute(
 	}()
 
 	value, err := compute()
+	if ctx.Err() != nil {
+		pending.err = ctx.Err()
+
+		return nil, fmt.Errorf("cache computation: %w", pending.err)
+	}
+
 	if err != nil {
 		pending.err = err
 

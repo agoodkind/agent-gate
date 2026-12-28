@@ -8,33 +8,46 @@ import (
 	execconcern "goodkind.io/agent-gate/internal/rules/concerns/exec"
 )
 
-// execEventMemo guarantees one validator fork per event per condition and
-// carries the per-rule message overrides emitted by blocking validators. It is
-// created once per EvaluateAll call. Conditions run sequentially within one
-// event (single scheduler slot), but the mutex keeps it safe regardless.
+// A rule and the trial planner can both request one validator. The event
+// memo shares the result and the rule's response across those requests.
 type execEventMemo struct {
 	system    string
 	eventName string
 
-	mu        sync.Mutex
-	verdicts  map[*config.Condition]execconcern.Verdict
-	overrides map[string]string
-	outputs   map[string]string
-	errors    map[string]bool
-	partial   map[string]bool
+	mu         sync.Mutex
+	operations map[*config.Condition]*sharedOperation
+	verdicts   map[*config.Condition]execconcern.Verdict
+	overrides  map[string]string
+	outputs    map[string]string
+	errors     map[string]bool
+	partial    map[string]bool
 }
 
 func newExecEventMemo(system string, eventName string) *execEventMemo {
 	return &execEventMemo{
-		system:    system,
-		eventName: eventName,
-		mu:        sync.Mutex{},
-		verdicts:  make(map[*config.Condition]execconcern.Verdict),
-		overrides: make(map[string]string),
-		outputs:   make(map[string]string),
-		errors:    make(map[string]bool),
-		partial:   make(map[string]bool),
+		system:     system,
+		eventName:  eventName,
+		mu:         sync.Mutex{},
+		operations: make(map[*config.Condition]*sharedOperation),
+		verdicts:   make(map[*config.Condition]execconcern.Verdict),
+		overrides:  make(map[string]string),
+		outputs:    make(map[string]string),
+		errors:     make(map[string]bool),
+		partial:    make(map[string]bool),
 	}
+}
+
+func (m *execEventMemo) operation(condition *config.Condition) *sharedOperation {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	operation := m.operations[condition]
+	if operation == nil {
+		operation = new(sharedOperation)
+		m.operations[condition] = operation
+	}
+
+	return operation
 }
 
 func (m *execEventMemo) lookup(c *config.Condition) (execconcern.Verdict, bool) {

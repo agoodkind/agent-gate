@@ -8,31 +8,28 @@ import (
 	"time"
 
 	"goodkind.io/agent-gate/internal/fileaccess"
+	"goodkind.io/agent-gate/internal/worklimit"
 )
 
 func TestFileWaitLeavesCapacityForOtherChecks(t *testing.T) {
 	synctest.Test(
 		t,
 		func(t *testing.T) {
-			server := new(Server)
-			snapshot := new(runtimeSnapshot)
-			snapshot.evaluateSlots = make(chan struct{}, 1)
-			snapshot.slowSlots = make(chan struct{}, 1)
-			snapshot.evaluateQueueWait = time.Second
-			snapshot.evaluateSlotLimit = time.Second
+			var limits worklimit.Limits
+			limits.CPU = 1
+			limits.File = 2
+			limits.QueueWait = time.Second
+			ctx := worklimit.WithManager(t.Context(), worklimit.New(limits))
 
 			start := func() (*fileaccess.Check, func()) {
 				t.Helper()
 
-				if !server.acquireEvaluateSlot(t.Context(), snapshot) {
-					t.Fatal("the daemon rejected a check during a file wait")
+				task, finish, err := worklimit.Start(ctx)
+				if err != nil {
+					t.Fatalf("the daemon rejected a check during a file wait: %v", err)
 				}
 
-				slot := server.limitSlot(snapshot)
-				pause := server.pauseForFile(t.Context(), snapshot, slot)
-				_, check := fileaccess.WithCheck(t.Context(), pause)
-
-				return check, slot.finish
+				return fileaccess.FromContext(fileaccess.ForRule(task)), finish
 			}
 
 			var reads atomic.Int32

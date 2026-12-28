@@ -223,12 +223,12 @@ func TestBatchDecisionsFromBlockList(t *testing.T) {
 // to an individual call.
 func TestBatchVerdictForFallsBackWhenAbsent(t *testing.T) {
 	var nilMemo *batchInferenceMemo
-	if _, found := nilMemo.verdictFor(pointForTest(), "a"); found {
+	if _, found := nilMemo.verdictFor(t.Context(), pointForTest(), "a"); found {
 		t.Fatal("nil memo should report no verdict")
 	}
 
-	empty := &batchInferenceMemo{groups: map[config.InferencePoint]*batchGroupResult{}}
-	if _, found := empty.verdictFor(pointForTest(), "a"); found {
+	empty := new(batchInferenceMemo)
+	if _, found := empty.verdictFor(t.Context(), pointForTest(), "a"); found {
 		t.Fatal("empty memo should report no verdict")
 	}
 }
@@ -390,6 +390,14 @@ func TestRunBatchInferenceFetchesTranscriptOnce(t *testing.T) {
 		t.Fatal("memo is nil, want a batch result")
 	}
 
+	for _, rule := range rules {
+		point := rule.EvalInference[rule.Eval[0].Use]
+		verdict, found := memo.verdictFor(t.Context(), point, rule.Name)
+		if !found || verdict.errored {
+			t.Fatalf("missing batch decision for %s", rule.Name)
+		}
+	}
+
 	if clyde.count() != 1 {
 		t.Fatalf("transcript fetches = %d, want 1", clyde.count())
 	}
@@ -442,14 +450,11 @@ func TestRunBatchInferenceContextUnavailableSkipsJudge(t *testing.T) {
 		t.Fatal("memo is nil, want an errored memo that routes to the deterministic fallback")
 	}
 
+	verdict, found := memo.verdictFor(t.Context(), rules[0].EvalInference["p1"], "a")
 	if infer.count() != 0 {
-		t.Fatalf(
-			"inference calls = %d, want 0 (the judge must not enforce without its conversation context)",
-			infer.count(),
-		)
+		t.Fatalf("inference issued %d calls without the required context", infer.count())
 	}
 
-	verdict, found := memo.verdictFor(config.InferencePoint{Endpoint: "infer", Model: "m1"}, "a")
 	if !found {
 		t.Fatal("no verdict recorded for rule a")
 	}
@@ -497,14 +502,11 @@ func TestRunBatchInferenceNoEndpointJudgesContextless(t *testing.T) {
 		t.Fatal("memo is nil, want the judge to run contextless when no endpoint is configured")
 	}
 
+	verdict, found := memo.verdictFor(t.Context(), rules[0].EvalInference["p1"], "a")
 	if infer.count() != 1 {
-		t.Fatalf(
-			"inference calls = %d, want 1 (contextless judging is intended when no endpoint is set)",
-			infer.count(),
-		)
+		t.Fatalf("inference issued %d calls, want 1", infer.count())
 	}
 
-	verdict, found := memo.verdictFor(config.InferencePoint{Endpoint: "infer", Model: "m1"}, "a")
 	if !found || verdict.errored || verdict.block {
 		t.Fatalf("verdict = %+v found=%v, want a clean non-errored allow", verdict, found)
 	}

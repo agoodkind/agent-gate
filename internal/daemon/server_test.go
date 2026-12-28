@@ -24,6 +24,7 @@ import (
 	"goodkind.io/agent-gate/internal/rules"
 	execconcern "goodkind.io/agent-gate/internal/rules/concerns/exec"
 	"goodkind.io/agent-gate/internal/testutil"
+	"goodkind.io/agent-gate/internal/worklimit"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -1229,8 +1230,12 @@ func TestEvaluateHook_OverloadBlocksShellCommand(t *testing.T) {
 	}
 	defer srv.Close()
 
-	snapshot := setEvaluateAdmissionForTest(t, srv, 1, time.Millisecond)
-	snapshot.evaluateSlots <- struct{}{}
+	setEvaluateAdmissionForTest(t, srv, 1, time.Millisecond)
+	_, finish, err := worklimit.Start(worklimit.WithManager(t.Context(), srv.manager))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer finish()
 
 	start := time.Now()
 	resp, err := srv.EvaluateHook(
@@ -1267,8 +1272,7 @@ func TestEvaluateHook_StuckCheckDoesNotDelayOthers(t *testing.T) {
 	}
 	defer srv.Close()
 
-	snapshot := setEvaluateAdmissionForTest(t, srv, 1, time.Minute)
-	snapshot.evaluateSlotLimit = 0
+	setEvaluateAdmissionForTest(t, srv, 1, time.Second)
 	started := make(chan struct{})
 	resume := make(chan struct{})
 	finished := make(chan struct{})
@@ -2576,18 +2580,13 @@ func setEvaluateAdmissionForTest(
 	srv *Server,
 	concurrency int,
 	wait time.Duration,
-) *runtimeSnapshot {
+) {
 	t.Helper()
-	snapshot := srv.runtime.Load()
-	if snapshot == nil {
-		t.Fatal("runtime snapshot is nil")
-	}
 
-	snapshot.evaluateSlots = make(chan struct{}, concurrency)
-	snapshot.slowSlots = make(chan struct{}, concurrency)
-	snapshot.evaluateQueueWait = wait
-
-	return snapshot
+	limits := srv.runtime.Load().cfg.WorkLimits()
+	limits.CPU = concurrency
+	limits.QueueWait = wait
+	srv.manager.Configure(limits)
 }
 
 type failingIntakeStore struct{ intakeStore }

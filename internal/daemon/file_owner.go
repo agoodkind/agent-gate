@@ -20,6 +20,8 @@ type fileOwner struct {
 	handle     *auditstorage.BucketHandle
 	references int
 	pending    chan struct{}
+	// Reading the last receipt for one file must not lock the whole registry.
+	saverMu sync.Mutex
 	// saver exists only for the current file.
 	saver *callSaver
 }
@@ -58,6 +60,7 @@ func (owners *fileOwners) borrow(
 			handle:     nil,
 			references: 1,
 			pending:    make(chan struct{}),
+			saverMu:    sync.Mutex{},
 			saver:      nil,
 		}
 		if owners.files == nil {
@@ -94,8 +97,10 @@ func (owner *fileOwner) release() error {
 	}
 
 	owner.pending = make(chan struct{})
-	saver := owner.saver
 	owners.mu.Unlock()
+	owner.saverMu.Lock()
+	saver := owner.saver
+	owner.saverMu.Unlock()
 	saver.close()
 	err := owner.handle.Close()
 	owners.mu.Lock()
@@ -121,8 +126,8 @@ func (owner *fileOwner) callSaver(
 	store *intake.Store,
 	log *slog.Logger,
 ) (*callSaver, error) {
-	owner.registry.mu.Lock()
-	defer owner.registry.mu.Unlock()
+	owner.saverMu.Lock()
+	defer owner.saverMu.Unlock()
 
 	if owner.saver == nil {
 		saver, err := newCallSaver(ctx, store, log, callSaveDelay)

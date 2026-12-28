@@ -157,23 +157,17 @@ func (r *ExecRuntime) queryItem(
 ) execconcern.Verdict {
 	value := ""
 	if prepare := condition.Prepare; len(prepare) > 0 {
-		res, err := r.runner.Run(
-			ctx,
-			expandItem(prepare, item, ""),
-			r.backgroundTimeout(),
-			nil,
-			nil,
-		)
+		res, err := r.runCommand(ctx, prepare, expandItem(prepare, item, ""), nil, nil)
 		value = strings.TrimSpace(res.Stdout)
 		if err != nil || res.ExitCode != 0 || value == "" || strings.ContainsAny(value, "\r\n") {
 			return erroredValidatorVerdict(condition)
 		}
 	}
 
-	res, err := r.runner.Run(
+	res, err := r.runCommand(
 		ctx,
+		condition.Command,
 		expandItem(condition.Command, item, value),
-		r.backgroundTimeout(),
 		nil,
 		nil,
 	)

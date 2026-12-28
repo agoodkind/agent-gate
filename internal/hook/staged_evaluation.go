@@ -10,6 +10,7 @@ import (
 
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/rules"
+	"goodkind.io/agent-gate/internal/worklimit"
 	gkversion "goodkind.io/gklog/version"
 )
 
@@ -79,10 +80,15 @@ func evaluateStagedRules(
 	defer cancel()
 
 	firstUnprocessed := len(inferenceRules)
-	for i := range inferenceRules {
+	for index := 0; index < len(inferenceRules); {
 		if inferenceCtx.Err() != nil {
-			firstUnprocessed = i
+			firstUnprocessed = index
 			break
+		}
+
+		end := index + 1
+		if worklimit.Foreground(ctx) {
+			end = len(inferenceRules)
 		}
 
 		inference := rules.EvaluateAllDetailed(
@@ -90,7 +96,7 @@ func evaluateStagedRules(
 			system,
 			eventName,
 			fields,
-			[]config.Rule{inferenceRules[i]},
+			inferenceRules[index:end],
 			getenv,
 			normalizedJSON,
 			gkversion.Version,
@@ -98,6 +104,7 @@ func evaluateStagedRules(
 		detailedResults = append(detailedResults, inference)
 		violations = append(violations, inference.Violations...)
 		effects = append(effects, inference.Effects...)
+		index = end
 	}
 
 	return completeStagedEvaluation(

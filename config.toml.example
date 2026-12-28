@@ -59,11 +59,18 @@ file_access = true
 
 [performance.hook]
 # Zero selects the runtime default for every field.
+# Active rules use CPU slots. Waiting for an external operation frees a slot.
 hot_concurrency = 0
 hot_queue_wait_ms = 0
-# After this time, up to hot_concurrency slow checks can continue in separate
-# slots. New calls can use the slots that those checks release.
+# Slow rules can use a separate set of CPU slots after this interval.
 hot_slot_limit_ms = 0
+# Each configured validator and each inference endpoint and model have
+# independent limits. Zero uses the active rule limit for each.
+validator_concurrency = 0
+inference_concurrency = 0
+file_concurrency = 16
+sandbox_concurrency = 4
+storage_concurrency = 1
 inference_phase_timeout_ms = 0
 deferred_queue_limit = 0
 deferred_workers = 0

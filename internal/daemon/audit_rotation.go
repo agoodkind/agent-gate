@@ -9,6 +9,7 @@ import (
 	"goodkind.io/agent-gate/internal/auditstorage"
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hotkv"
+	"goodkind.io/agent-gate/internal/worklimit"
 )
 
 func auditRetryDelay(attempt int) time.Duration {
@@ -120,6 +121,7 @@ func (s *Server) snapshotForBucket(
 	catalog *auditstorage.Catalog,
 	bucket auditstorage.Bucket,
 ) (*runtimeSnapshot, error) {
+	ctx = worklimit.WithManager(ctx, s.manager)
 	owner, err := s.owners.borrow(ctx, catalog, bucket)
 	if err != nil {
 		return nil, wrapServerError("prepare audit storage", err)

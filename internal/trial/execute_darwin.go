@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"goodkind.io/agent-gate/internal/worklimit"
 )
 
 const (
@@ -54,13 +56,16 @@ func Run(ctx context.Context, request Request) (Report, error) {
 	ctx, cancel := context.WithTimeout(ctx, maximumTime)
 	defer cancel()
 
-	select {
-	case runSlots <- struct{}{}:
-		defer func() { <-runSlots }()
-	case <-ctx.Done():
-		report.Incomplete = "other trials did not finish in time"
+	// The daemon reserves capacity before it invokes the trial runner.
+	if !worklimit.HasManager(ctx) {
+		select {
+		case runSlots <- struct{}{}:
+			defer func() { <-runSlots }()
+		case <-ctx.Done():
+			report.Incomplete = "other trials did not finish in time"
 
-		return report, nil
+			return report, nil
+		}
 	}
 
 	// The next trial can use a sandbox that starts after this one ends.

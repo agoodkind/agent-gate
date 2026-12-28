@@ -24,6 +24,7 @@ import (
 	"goodkind.io/agent-gate/api/inferencepb"
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hotkv"
+	"goodkind.io/agent-gate/internal/worklimit"
 	clydev1 "goodkind.io/clyde/api/clyde/v1"
 	"goodkind.io/clyde/api/contextpb"
 )
@@ -33,8 +34,9 @@ const (
 )
 
 type inferFlight struct {
-	done   chan struct{}
-	result inferResult
+	canceled bool
+	done     chan struct{}
+	result   inferResult
 }
 
 type inferResult struct {
@@ -347,7 +349,7 @@ func (runtime *InferRuntime) resolve(
 			}
 
 			result := runtime.call(ctx, condition, input, contextWorkspace, contextSession)
-			if !result.errored && condition.CacheTTLMs > 0 {
+			if ctx.Err() == nil && !result.errored && condition.CacheTTLMs > 0 {
 				runtime.cacheStore(cacheKey, condition.CacheTTLMs, result)
 			}
 
@@ -420,8 +422,10 @@ func (runtime *InferRuntime) call(
 		return mergeInferResult(base, inferError("invalid_endpoint"))
 	}
 
-	reply, err := client.Infer(
+	reply, err := requestInference(
 		callCtx,
+		client,
+		condition.Endpoint,
 		&inferencepb.InferRequest{
 			Prompt:            condition.Prompt,
 			Input:             input,
@@ -633,30 +637,53 @@ func (runtime *InferRuntime) singleflight(
 	key string,
 	function func() inferResult,
 ) inferResult {
-	runtime.mu.Lock()
-	if flight := runtime.inflight[key]; flight != nil {
+	for {
+		runtime.mu.Lock()
+		flight := runtime.inflight[key]
+		if flight == nil {
+			flight = &inferFlight{
+				done:     make(chan struct{}),
+				result:   inferError("panic"),
+				canceled: false,
+			}
+			runtime.inflight[key] = flight
+			runtime.mu.Unlock()
+
+			defer runtime.finishFlight(ctx, key, flight)
+			flight.result = function()
+
+			return flight.result
+		}
+
 		runtime.mu.Unlock()
+		resume := worklimit.Pause(ctx)
 		select {
 		case <-flight.done:
+			resume()
+			// A different caller owns the canceled request. Retry with our deadline.
+			if flight.canceled && ctx.Err() == nil {
+				continue
+			}
+
 			result := flight.result
 			result.cacheStatus = "coalesced"
 
 			return result
 		case <-ctx.Done():
+			resume()
+
 			return inferError(grpcErrorClass(ctx.Err()))
 		}
 	}
+}
 
-	flight := &inferFlight{done: make(chan struct{}), result: emptyInferResult()}
-	runtime.inflight[key] = flight
-	runtime.mu.Unlock()
-	flight.result = function()
+func (runtime *InferRuntime) finishFlight(ctx context.Context, key string, flight *inferFlight) {
 	runtime.mu.Lock()
+	defer runtime.mu.Unlock()
+
+	flight.canceled = ctx.Err() != nil
 	delete(runtime.inflight, key)
 	close(flight.done)
-	runtime.mu.Unlock()
-
-	return flight.result
 }
 
 func (runtime *InferRuntime) cacheLookup(key string) (inferResult, bool) {

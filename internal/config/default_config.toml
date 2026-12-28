@@ -18,6 +18,11 @@ path = ""
 hot_concurrency = 0
 hot_queue_wait_ms = 0
 hot_slot_limit_ms = 0
+file_concurrency = 16
+validator_concurrency = 0
+inference_concurrency = 0
+sandbox_concurrency = 4
+storage_concurrency = 1
 deferred_queue_limit = 0
 deferred_workers = 0
 

@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/worklimit"
 	"goodkind.io/clyde/api/contextpb"
 )
 
@@ -68,6 +69,13 @@ func (runtime *InferRuntime) fetchContextJSON(
 	if !turnBudgetValid || !maxCharsValid {
 		return "", "context_invalid"
 	}
+
+	key := "context\x00" + grpcEndpoint(params.endpoint)
+	release, err := worklimit.Acquire(ctx, worklimit.Inference, key)
+	if err != nil {
+		return "", "context_unavailable"
+	}
+	defer release()
 
 	reply, err := client.GetRecentTurns(
 		ctx,

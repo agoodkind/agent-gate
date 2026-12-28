@@ -41,7 +41,7 @@ func (r *ExecRuntime) runExpandedCommandWithRetry(
 	}
 
 	for range attempts {
-		res, runErr := r.runner.Run(ctx, command, r.backgroundTimeout(), stdin, env)
+		res, runErr := r.runCommand(ctx, c.Command, command, stdin, env)
 		verdict = execconcern.Interpret(c, res, runErr)
 		if !verdict.Errored {
 			return verdict

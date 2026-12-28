@@ -5,19 +5,21 @@
 package fileaccess
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"sync"
 	"time"
+
+	"goodkind.io/agent-gate/internal/worklimit"
 )
 
 // DefaultLimit is the time limit of one read when the configuration does not
 // set a limit.
 const DefaultLimit = 2 * time.Second
 
-// maximumBlocked limits the reads that wait in the operating system. Each one
-// uses a thread.
-const maximumBlocked = 16
+// standaloneReaders limits system calls outside daemon scheduling.
+const standaloneReaders = 16
 
 // ErrBlocked reports that the operating system did not finish a read in time.
 var ErrBlocked = errors.New("the operating system did not open the file in time")
@@ -30,7 +32,7 @@ type Guard struct {
 	limit   time.Duration
 	pending map[string]chan struct{}
 	blocked map[string]int
-	total   int
+	readers chan struct{}
 	last    string
 	report  func(path string)
 }
@@ -41,7 +43,7 @@ type Guard struct {
 //
 // Example use:
 //
-//	err := fileaccess.Shared.Within(path, func() { content, readErr = os.ReadFile(path) })
+//	err := fileaccess.Shared.Within(ctx, path, func() { content, readErr = os.ReadFile(path) })
 var Shared = NewGuard()
 
 // NewGuard returns a guard without blocked paths.
@@ -56,7 +58,7 @@ func NewGuard() *Guard {
 		limit:   DefaultLimit,
 		pending: make(map[string]chan struct{}),
 		blocked: map[string]int{},
-		total:   0,
+		readers: make(chan struct{}, standaloneReaders),
 		last:    "",
 		report:  nil,
 	}
@@ -88,11 +90,15 @@ func (guard *Guard) Blocked() string {
 	guard.mu.Lock()
 	defer guard.mu.Unlock()
 
-	if guard.total == 0 {
-		return ""
+	if guard.blocked[guard.last] > 0 {
+		return guard.last
 	}
 
-	return guard.last
+	for path := range guard.blocked {
+		return path
+	}
+
+	return ""
 }
 
 // Within runs a read and returns ErrBlocked after the time limit.
@@ -104,82 +110,138 @@ func (guard *Guard) Blocked() string {
 //   - A readable file returns nil.
 //   - A blocked file returns ErrBlocked after the limit.
 //   - A second read of the blocked file returns ErrBlocked without a wait.
-func (guard *Guard) Within(path string, read func()) error {
-	return guard.within(path, read, nil)
+func (guard *Guard) Within(ctx context.Context, path string, read func()) error {
+	return guard.within(ctx, path, read, nil)
 }
 
 // Only one system call per path may block. Each waiter reads its own data
 // after the previous read succeeds. A timeout wakes all waiters for that path.
-func (guard *Guard) within(path string, read func(), check *Check) error {
+func (guard *Guard) within(
+	ctx context.Context,
+	path string,
+	read func(),
+	pause func() func(),
+) error {
 	guard.mu.Lock()
 	limit := guard.limit
 	guard.mu.Unlock()
 
-	timer := time.NewTimer(limit)
-	defer timer.Stop()
-
-	var resume func()
-	defer func() {
-		if resume != nil {
-			resume()
-		}
-	}()
-
-	var yield <-chan time.Time
-	if check != nil && check.pause != nil {
-		pauseTimer := time.NewTimer(yieldAfter)
-		defer pauseTimer.Stop()
-
-		yield = pauseTimer.C
+	if pause != nil {
+		defer pause()()
 	}
 
+	started := time.Now()
+	limited, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+
+	if err := guard.waitForPath(limited, path); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			worklimit.Timeout(ctx, worklimit.File, time.Since(started))
+		}
+
+		return err
+	}
+
+	release, err := guard.acquire(limited)
+	if err != nil {
+		guard.finish(path)
+
+		return err
+	}
+
+	late := make(chan bool, 1)
+	finished := guard.read(path, read, release, late)
+	select {
+	case err := <-finished:
+		guard.finish(path)
+		if errors.Is(err, errPanic) {
+			worklimit.Fail(ctx, worklimit.ErrPanic)
+		}
+
+		return err
+	case <-limited.Done():
+		if errors.Is(limited.Err(), context.DeadlineExceeded) {
+			worklimit.Timeout(ctx, worklimit.File, time.Since(started))
+		}
+
+		if ctx.Err() != nil {
+			// The read still owns this path until the operating system returns.
+			late <- false
+
+			return waitError(ctx.Err())
+		}
+
+		guard.block(path)
+		guard.finish(path)
+		late <- true
+
+		return ErrBlocked
+	}
+}
+
+func (guard *Guard) waitForPath(ctx context.Context, path string) error {
 	for {
+		if ctx.Err() != nil {
+			return waitError(ctx.Err())
+		}
+
 		previous, allowed := guard.start(path)
 		if !allowed {
 			return ErrBlocked
 		}
 
 		if previous == nil {
-			break
+			return nil
 		}
 
 		select {
 		case <-previous:
-		case <-timer.C:
-			return ErrBlocked
-		case <-yield:
-			resume = check.pause()
-			yield = nil
-		}
-	}
-
-	defer guard.finish(path)
-
-	late := make(chan struct{})
-	finished := guard.read(path, read, late)
-
-	for {
-		select {
-		case err := <-finished:
-			return err
-		case <-timer.C:
-			guard.block(path)
-			close(late)
-
-			return ErrBlocked
-		case <-yield:
-			resume = check.pause()
-			yield = nil
+		case <-ctx.Done():
+			return waitError(ctx.Err())
 		}
 	}
 }
 
-func (guard *Guard) read(path string, read func(), late <-chan struct{}) <-chan error {
+func waitError(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+
+	slog.Warn("file wait ended before the read started", "err", err)
+
+	return errors.Join(ErrBlocked, err)
+}
+
+func (guard *Guard) acquire(ctx context.Context) (func(), error) {
+	if worklimit.HasManager(ctx) {
+		release, err := worklimit.Acquire(worklimit.WithoutCPU(ctx), worklimit.File, "")
+		if err != nil {
+			return nil, waitError(err)
+		}
+
+		return release, nil
+	}
+
+	select {
+	case guard.readers <- struct{}{}:
+		return func() { <-guard.readers }, nil
+	case <-ctx.Done():
+		return nil, waitError(ctx.Err())
+	}
+}
+
+func (guard *Guard) read(
+	path string,
+	read func(),
+	release func(),
+	late <-chan bool,
+) <-chan error {
 	finished := make(chan error)
 	go func() {
 		var result error
 
 		defer func() {
+			release()
 			if recovered := recover(); recovered != nil {
 				slog.Error("file read panicked", "path", path, "err", recovered)
 				result = errPanic
@@ -187,8 +249,12 @@ func (guard *Guard) read(path string, read func(), late <-chan struct{}) <-chan 
 
 			select {
 			case finished <- result:
-			case <-late:
-				guard.release(path)
+			case timedOut := <-late:
+				if timedOut {
+					guard.release(path)
+				} else {
+					guard.finish(path)
+				}
 			}
 		}()
 
@@ -210,7 +276,7 @@ func (guard *Guard) start(path string) (<-chan struct{}, bool) {
 	guard.mu.Lock()
 	defer guard.mu.Unlock()
 
-	if guard.blocked[path] > 0 || guard.total >= maximumBlocked {
+	if guard.blocked[path] > 0 {
 		return nil, false
 	}
 
@@ -225,7 +291,6 @@ func (guard *Guard) start(path string) (<-chan struct{}, bool) {
 func (guard *Guard) block(path string) {
 	guard.mu.Lock()
 	guard.blocked[path]++
-	guard.total++
 	guard.last = path
 	report := guard.report
 	guard.mu.Unlock()
@@ -241,7 +306,6 @@ func (guard *Guard) release(path string) {
 	guard.mu.Lock()
 	defer guard.mu.Unlock()
 
-	guard.total--
 	guard.blocked[path]--
 
 	if guard.blocked[path] == 0 {

@@ -12,11 +12,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	osexec "os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"goodkind.io/agent-gate/internal/config"
@@ -363,6 +366,26 @@ func (OSRunner) Run(
 	}
 
 	cmd := osexec.CommandContext(runCtx, command[0], command[1:]...)
+	// Cancel the entire validator group. A descendant may inherit the pipes.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+
+		if err != nil {
+			slog.WarnContext(ctx, "stop validator group failed", "err", err)
+
+			return fmt.Errorf("stop validator group: %w", err)
+		}
+
+		return nil
+	}
+
+	const drainTimeout = 100 * time.Millisecond
+
+	cmd.WaitDelay = drainTimeout
 	cmd.Stdin = bytes.NewReader(stdin)
 	cmd.Env = append(os.Environ(), env...)
 	var stdout bytes.Buffer
