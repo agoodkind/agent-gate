@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ "$*" == version ]]; then
+    printf 'version:   %s\ndirty:     %s\n' "${TEST_VERSION:?missing test version}" "${TEST_DIRTY:-false}"
+    exit 0
+fi
+
 printf '%s\0' "$@" >"$CAPTURE_DIR/setup-args"
 if [[ "$EXPECT_TTY" == 1 ]]; then
     if [[ ! -t 0 ]]; then

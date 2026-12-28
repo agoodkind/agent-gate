@@ -271,6 +271,7 @@ func TestDocumentedShellInstallerFlagsAreSupported(t *testing.T) {
 	supportedFlags := map[string]bool{
 		"--bin-dir":             true,
 		"--require-attestation": true,
+		"--switch-to-release":   true,
 		"--version":             true,
 	}
 

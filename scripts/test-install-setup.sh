@@ -135,10 +135,59 @@ run_in_terminal() {
     return "$status"
 }
 
+export XDG_BIN_HOME="$TEST_ROOT/bin"
 export PATH="$FIXTURE_DIR:$PATH"
 export FAKE_HOSTED_INSTALLER="$FIXTURE_DIR/hosted-installer"
 export FAKE_AGENT_GATE="$FIXTURE_DIR/agent-gate"
 export INSTALL_TEST_REPO_ROOT="$REPO_ROOT"
+
+test_switches() {
+    local destination="$CAPTURE_DIR/path with spaces" target
+    local release="202612270000-1-abcdef0"
+    local -x TEST_VERSION="$release"
+    mkdir -p "$destination"
+    cp "$REPO_ROOT/Makefile" "$REPO_ROOT/install.sh" "$FIXTURE_DIR/bootstrap.mk" "$CAPTURE_DIR/"
+    ln -s "$FAKE_AGENT_GATE" "$destination/agent-gate-full"
+    ln -s "$FIXTURE_DIR/agent-gate-hook" "$destination/agent-gate-hook"
+    ln -s agent-gate-hook "$destination/agent-gate"
+
+    for target in install deploy; do
+        if SWITCH_TO_DEVELOPMENT=1 make -C "$CAPTURE_DIR" "$target" INSTALL_DIR="$destination" >"$CAPTURE_DIR/out" 2>&1; then
+            fail "Make accepted an inherited override for $target"
+        fi
+        grep -F 'agent-gate update apply' "$CAPTURE_DIR/out"
+    done
+    if make -n -C "$CAPTURE_DIR" deploy INSTALL_BIN="$destination/agent-gate" >"$CAPTURE_DIR/out" 2>&1; then
+        fail "Make ignored the selected deployment path"
+    fi
+    grep -F 'agent-gate update apply' "$CAPTURE_DIR/out"
+    make -C "$CAPTURE_DIR" install INSTALL_DIR="$destination" SWITCH_TO_DEVELOPMENT=1
+    TEST_VERSION="dev-$release"
+    make -C "$CAPTURE_DIR" install INSTALL_DIR="$destination"
+
+    for TEST_VERSION in "dev-$release" "$release-1-gabcdef1" unknown; do
+        if bash "$REPO_ROOT/install.sh" --bin-dir "$destination" >"$CAPTURE_DIR/out" 2>&1; then
+            fail "the release installer replaced $TEST_VERSION"
+        fi
+        grep -F -- '--switch-to-release' "$CAPTURE_DIR/out"
+    done
+    if bash "$REPO_ROOT/install.sh" --bin-dir "$destination" -- --switch-to-release >"$CAPTURE_DIR/out" 2>&1; then
+        fail "the release installer accepted a switch after the argument separator"
+    fi
+    grep -F -- '--switch-to-release' "$CAPTURE_DIR/out"
+    if [[ -e "$CAPTURE_DIR/curl-args" ]]; then
+        fail "the installer started a download"
+    fi
+    TEST_VERSION="dev-$release"
+    bash "$REPO_ROOT/install.sh" --switch-to-release --bin-dir "$destination"
+    assert_download_removed "$CAPTURE_DIR"
+    TEST_VERSION="$release"
+    bash "$REPO_ROOT/install.sh" --bin-dir "$destination"
+    assert_download_removed "$CAPTURE_DIR"
+}
+
+prepare_case switches
+test_switches
 
 prepare_case noninteractive
 /bin/bash "$REPO_ROOT/install.sh" \
