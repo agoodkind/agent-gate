@@ -7,7 +7,7 @@ import (
 	"goodkind.io/agent-gate/api/daemonpb"
 )
 
-func TestNormalDeferredReceiptCommitsFourStages(t *testing.T) {
+func TestDeferredWorkerCommitsThreeStages(t *testing.T) {
 	setDaemonTestDirs(t)
 	server, err := newReadyTestServer(newDiscardLogger(), auditOnlyDaemonTestConfig(t))
 	if err != nil {
@@ -32,8 +32,8 @@ func TestNormalDeferredReceiptCommitsFourStages(t *testing.T) {
 
 	waitForNoPendingIntake(t, server)
 	server.Close()
-	if count := counter.Load(); count != 4 {
-		t.Fatalf("normal receipt commits=%d, want append, hot, claim, deferred (4)", count)
+	if count := counter.Load(); count != 3 {
+		t.Fatalf("receipt commits=%d, want call, claim, deferred (3)", count)
 	}
 
 	t.Logf("real SQLite commit callbacks=%d", counter.Load())

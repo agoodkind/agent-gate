@@ -36,6 +36,35 @@ func (s *Store) CommitHotEvaluation(
 	defer func() {
 		_ = transaction.Rollback()
 	}()
+
+	if err := s.commitHotInTx(
+		ctx,
+		transaction,
+		eventID,
+		receiptID,
+		deferredPending,
+		record,
+		auditEntries,
+	); err != nil {
+		return err
+	}
+
+	if err := transaction.Commit(); err != nil {
+		return wrapLoggedError(ctx, s.log, "commit hot evaluation transaction", err)
+	}
+
+	return nil
+}
+
+func (s *Store) commitHotInTx(
+	ctx context.Context,
+	transaction *sql.Tx,
+	eventID string,
+	receiptID int64,
+	deferredPending bool,
+	record evaluation.Record,
+	auditEntries []audit.NormalizedEntry,
+) error {
 	canonicalEventID, err := receiptEventID(ctx, transaction, receiptID)
 	if err != nil {
 		return err
@@ -70,15 +99,7 @@ func (s *Store) CommitHotEvaluation(
 		return wrapError("write completed hot audit", err)
 	}
 
-	if err := s.clearTerminalInput(ctx, transaction, canonicalEventID); err != nil {
-		return err
-	}
-
-	if err := transaction.Commit(); err != nil {
-		return wrapLoggedError(ctx, s.log, "commit hot evaluation transaction", err)
-	}
-
-	return nil
+	return s.clearTerminalInput(ctx, transaction, canonicalEventID)
 }
 
 // ClaimDeferred atomically leases one pending receipt and allocates its attempt.
@@ -112,6 +133,32 @@ func (s *Store) ClaimDeferred(
 	defer func() {
 		_ = transaction.Rollback()
 	}()
+
+	claim, err := s.claimInTx(ctx, transaction, receiptID, owner, now, expiresAt)
+	if err != nil {
+		return Record{}, DeferredClaim{}, err
+	}
+
+	if err := transaction.Commit(); err != nil {
+		return Record{}, DeferredClaim{}, wrapLoggedError(ctx, s.log, "commit deferred claim", err)
+	}
+
+	record, err := s.pendingRecord(ctx, receiptID)
+	if err != nil {
+		return Record{}, DeferredClaim{}, err
+	}
+
+	return record, claim, nil
+}
+
+func (s *Store) claimInTx(
+	ctx context.Context,
+	transaction *sql.Tx,
+	receiptID int64,
+	owner string,
+	now time.Time,
+	expiresAt time.Time,
+) (DeferredClaim, error) {
 	result, err := transaction.ExecContext(
 		ctx,
 		evaluationCommitSQL1,
@@ -124,50 +171,33 @@ func (s *Store) ClaimDeferred(
 		formatDeferredTime(now),
 	)
 	if err != nil {
-		return Record{}, DeferredClaim{}, wrapLoggedError(ctx, s.log, "claim deferred receipt", err)
+		return DeferredClaim{}, wrapLoggedError(ctx, s.log, "claim deferred receipt", err)
 	}
 
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return Record{}, DeferredClaim{}, wrapLoggedError(
-			ctx,
-			s.log,
-			"read deferred claim rows",
-			err,
-		)
+		return DeferredClaim{}, wrapLoggedError(ctx, s.log, "read deferred claim rows", err)
 	}
 
 	if rowsAffected != 1 {
-		return Record{}, DeferredClaim{}, ErrDeferredClaimUnavailable
-	}
-
-	var eventID string
-	var attempt int
-	if err := transaction.QueryRowContext(ctx, evaluationCommitSQL2, receiptID).Scan(
-		&eventID,
-		&attempt,
-	); err != nil {
-		return Record{}, DeferredClaim{}, wrapLoggedError(ctx, s.log, "read deferred claim", err)
-	}
-
-	if err := transaction.Commit(); err != nil {
-		return Record{}, DeferredClaim{}, wrapLoggedError(ctx, s.log, "commit deferred claim", err)
-	}
-
-	record, err := s.pendingRecord(ctx, receiptID)
-	if err != nil {
-		return Record{}, DeferredClaim{}, err
+		return DeferredClaim{}, ErrDeferredClaimUnavailable
 	}
 
 	claim := DeferredClaim{
 		ReceiptID: receiptID,
-		EventID:   eventID,
+		EventID:   "",
 		Owner:     owner,
-		Attempt:   attempt,
+		Attempt:   0,
 		ExpiresAt: expiresAt,
 	}
+	if err := transaction.QueryRowContext(ctx, evaluationCommitSQL2, receiptID).Scan(
+		&claim.EventID,
+		&claim.Attempt,
+	); err != nil {
+		return DeferredClaim{}, wrapLoggedError(ctx, s.log, "read deferred claim", err)
+	}
 
-	return record, claim, nil
+	return claim, nil
 }
 
 // RenewDeferredClaim extends a live lease held by the same owner and attempt.
@@ -251,6 +281,25 @@ func (s *Store) CommitDeferredEvaluation(
 	defer func() {
 		_ = transaction.Rollback()
 	}()
+
+	if err := s.commitDeferredInTx(ctx, transaction, claim, record, auditEntries); err != nil {
+		return err
+	}
+
+	if err := transaction.Commit(); err != nil {
+		return wrapLoggedError(ctx, s.log, "commit deferred evaluation transaction", err)
+	}
+
+	return nil
+}
+
+func (s *Store) commitDeferredInTx(
+	ctx context.Context,
+	transaction *sql.Tx,
+	claim DeferredClaim,
+	record evaluation.Record,
+	auditEntries []audit.NormalizedEntry,
+) error {
 	now := intakeNow().UTC()
 	result, err := transaction.ExecContext(
 		ctx,
@@ -295,15 +344,7 @@ func (s *Store) CommitDeferredEvaluation(
 		return wrapError("write completed deferred audit", err)
 	}
 
-	if err := s.clearTerminalInput(ctx, transaction, claim.EventID); err != nil {
-		return err
-	}
-
-	if err := transaction.Commit(); err != nil {
-		return wrapLoggedError(ctx, s.log, "commit deferred evaluation transaction", err)
-	}
-
-	return nil
+	return s.clearTerminalInput(ctx, transaction, claim.EventID)
 }
 
 //go:embed clear_terminal_input.sql

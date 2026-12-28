@@ -274,46 +274,18 @@ func (p *deferredProcessor) processRecord(
 
 		p.releaseClaim(cleanupContext, claim)
 	}
-	deferredEvent, ok := p.rebuildDeferredAudit(ctx, record)
-	if !ok || ctx.Err() != nil {
-		retry()
-		return false
-	}
-
 	mode := "deferred"
 	if claim.Attempt > 1 {
 		mode = "deferred_replay"
 	}
 
-	attempt := claim.Attempt
-	configHash, err := p.cfg.Identity()
-	if err != nil {
-		p.logDeferredFailure(ctx, record, "config_identity_failed", err)
+	result := p.evaluateDeferred(ctx, record, mode, claim.Attempt)
+	if result == nil || ctx.Err() != nil {
 		retry()
 
 		return false
 	}
 
-	completedAt := hotEvalNow()
-	startedAt := deferredEvent.Trace.Deterministic.StartedAt
-	if startedAt.IsZero() {
-		startedAt = completedAt
-	}
-
-	evaluationRecord := buildDeferredEvaluationRecord(deferredEvaluationRecordInput{
-		ReceiptID:       record.ReceiptID,
-		EventID:         record.EventID,
-		Intake:          record,
-		Mode:            mode,
-		Attempt:         attempt,
-		ConfigHash:      configHash,
-		EngineVersion:   gkversion.Version,
-		EngineCommit:    gkversion.Commit,
-		EngineBuildHash: version.BuildHash(),
-		StartedAt:       startedAt,
-		CompletedAt:     completedAt,
-		Event:           deferredEvent,
-	})
 	if p.evaluationRecorder == nil {
 		p.logDeferredFailure(ctx, record, "evaluation_recorder_unavailable", nil)
 		retry()
@@ -321,12 +293,11 @@ func (p *deferredProcessor) processRecord(
 		return false
 	}
 
-	auditEntries := captureDeferredAudit(ctx, deferredEvent, p.sink)
 	if err := p.evaluationRecorder.CommitDeferredEvaluation(
 		ctx,
 		claim,
-		evaluationRecord,
-		auditEntries,
+		result.Evaluation,
+		result.AuditEntries,
 	); err != nil {
 		if errors.Is(err, intake.ErrDeferredClaimLost) {
 			return false
@@ -343,6 +314,70 @@ func (p *deferredProcessor) processRecord(
 	}
 
 	return true
+}
+
+// evaluateDeferred runs the deferred rules for a call. It does not use the
+// database, and it returns nil after an error.
+func (p *deferredProcessor) evaluateDeferred(
+	ctx context.Context,
+	record intake.Record,
+	mode string,
+	attempt int,
+) *intake.DeferredResult {
+	event, ok := p.rebuildDeferredAudit(ctx, record)
+	if !ok || ctx.Err() != nil {
+		return nil
+	}
+
+	configHash, err := p.cfg.Identity()
+	if err != nil {
+		p.logDeferredFailure(ctx, record, "config_identity_failed", err)
+
+		return nil
+	}
+
+	completedAt := hotEvalNow()
+	startedAt := event.Trace.Deterministic.StartedAt
+	if startedAt.IsZero() {
+		startedAt = completedAt
+	}
+
+	return &intake.DeferredResult{
+		Evaluation: buildDeferredEvaluationRecord(deferredEvaluationRecordInput{
+			ReceiptID:       record.ReceiptID,
+			EventID:         record.EventID,
+			Intake:          record,
+			Mode:            mode,
+			Attempt:         attempt,
+			ConfigHash:      configHash,
+			EngineVersion:   gkversion.Version,
+			EngineCommit:    gkversion.Commit,
+			EngineBuildHash: version.BuildHash(),
+			StartedAt:       startedAt,
+			CompletedAt:     completedAt,
+			Event:           event,
+		}),
+		AuditEntries: captureDeferredAudit(ctx, event, p.sink),
+	}
+}
+
+// connectCalls gives the call saver the deferred rules of this snapshot.
+func (s *runtimeSnapshot) connectCalls(source *callSource, log *slog.Logger) {
+	evaluator := new(deferredProcessor)
+	evaluator.cfg = s.cfg
+	evaluator.deferredPlan = s.deferredPlan
+	evaluator.inferRuntime = s.inferRuntime
+	evaluator.sink = audit.NewNormalizer(s.cfg)
+	evaluator.log = log
+
+	source.evaluate = func(ctx context.Context, record intake.Record) *intake.DeferredResult {
+		return evaluator.evaluateDeferred(ctx, record, "deferred", 1)
+	}
+	source.pending = func(receiptID int64) {
+		s.deferredProcessor.submit(s.bucket, receiptID)
+	}
+	source.acquire = func() { s.inference.references.Add(1) }
+	source.release = s.inference.release
 }
 
 func (p *deferredProcessor) releaseClaim(ctx context.Context, claim intake.DeferredClaim) {

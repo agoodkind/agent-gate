@@ -467,15 +467,8 @@ func (s *Server) EvaluateHook(
 
 	appendResult, err := snapshot.intakeStore.Append(ctx, prepared.Record)
 	if err != nil {
-		requestLog.WarnContext(ctx, "append hook intake failed", "err", err)
-
-		return s.unevaluated(
-			ctx,
-			req,
-			snapshot.cfg.FailurePolicies(),
-			hook.FailOpenReasonIntakeWriteFailed,
-			err.Error(),
-		), nil
+		// The rules still apply to a call without a record.
+		requestLog.ErrorContext(ctx, "prepare hook record failed", "err", err)
 	}
 
 	order := hotkv.ObservationOrder{

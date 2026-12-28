@@ -159,26 +159,9 @@ func (s *Store) Evaluations() *evaluation.Store {
 
 // Append inserts one durable intake record, deduping by stable event id.
 func (s *Store) Append(ctx context.Context, record Record) (AppendResult, error) {
-	normalizedJSON, err := normalizeJSON(record.NormalizedJSON)
+	call, err := s.Prepare(ctx, record, 0)
 	if err != nil {
-		return AppendResult{}, wrapLoggedError(ctx, s.log, "normalize intake payload", err)
-	}
-
-	record.NormalizedJSON = normalizedJSON
-	classificationJSON, err := normalizeJSON(record.ClassificationJSON)
-	if err != nil {
-		return AppendResult{}, wrapLoggedError(ctx, s.log, "normalize intake classification", err)
-	}
-
-	record.ClassificationJSON = classificationJSON
-	record = normalizeRecord(record)
-	environment, err := marshalEnvFingerprint(record.EnvFingerprint)
-	if err != nil {
-		return AppendResult{}, wrapLoggedError(ctx, s.log, "encode intake environment", err)
-	}
-
-	if record.EventID == "" {
-		record.EventID = stableEventID(record, environment)
+		return AppendResult{}, err
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -190,69 +173,16 @@ func (s *Store) Append(ctx context.Context, record Record) (AppendResult, error)
 		_ = tx.Rollback()
 	}()
 
-	result, err := tx.ExecContext(
-		ctx,
-		storeSQL1,
-		record.EventID,
-		record.SchemaVersion,
-		auditstorage.FormatTime(record.RecordedAt),
-		record.System,
-		record.SessionID,
-		record.TurnID,
-		record.EventName,
-		record.ToolName,
-		record.ToolUseID,
-		record.Operation.CWD,
-		record.Operation.EffectiveCWD,
-		record.Operation.Command,
-		record.Operation.FilePath,
-		record.RawPayloadHash,
-		record.RawPayload,
-		[]byte(record.NormalizedJSON),
-		[]byte(record.ClassificationJSON),
-		environment,
-		s.recordedInputMask(),
-	)
+	result, err := s.appendInTx(ctx, tx, call)
 	if err != nil {
-		return AppendResult{}, wrapLoggedError(ctx, s.log, "insert intake event", err)
-	}
-
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return AppendResult{}, wrapLoggedError(ctx, s.log, "read intake append rows", err)
-	}
-
-	receivedAt := intakeNow().UTC()
-	if rowsAffected == 0 {
-		if err := s.restoreInput(ctx, tx, record, environment); err != nil {
-			return AppendResult{}, err
-		}
-	}
-
-	receiptResult, err := tx.ExecContext(
-		ctx,
-		storeSQL2,
-		record.EventID,
-		auditstorage.FormatTime(receivedAt),
-	)
-	if err != nil {
-		return AppendResult{}, wrapLoggedError(ctx, s.log, "insert intake receipt", err)
-	}
-
-	receiptID, err := receiptResult.LastInsertId()
-	if err != nil {
-		return AppendResult{}, wrapLoggedError(ctx, s.log, "read intake receipt id", err)
+		return AppendResult{}, err
 	}
 
 	if err := tx.Commit(); err != nil {
 		return AppendResult{}, wrapLoggedError(ctx, s.log, "commit intake append tx", err)
 	}
 
-	return AppendResult{
-		ReceiptID: receiptID,
-		EventID:   record.EventID,
-		Inserted:  rowsAffected == 1,
-	}, nil
+	return result, nil
 }
 
 func (s *Store) recordedInputMask() auditstorage.DetailMask {

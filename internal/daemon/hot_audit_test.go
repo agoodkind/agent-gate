@@ -218,20 +218,6 @@ func TestHotAuditInsertFailureKeepsBlock(t *testing.T) {
 				if err != nil || len(pending) != 0 {
 					t.Fatalf("pending = %v, error = %v", pending, err)
 				}
-
-				var verdict, action string
-				var enforced bool
-				if err := snapshot.bucketHandle.Database.QueryRowContext(
-					t.Context(),
-					readDaemonSQLFixture(t, "hot_evaluation_summary.sql"),
-				).Scan(
-					&verdict,
-					&action,
-					&enforced,
-				); err != nil || verdict != "error" || action != "deny" ||
-					!enforced {
-					t.Fatalf("fallback = %s/%s/%v, error = %v", verdict, action, enforced, err)
-				}
 			},
 		)
 	}

@@ -17,7 +17,7 @@ import (
 	execconcern "goodkind.io/agent-gate/internal/rules/concerns/exec"
 )
 
-func TestEvaluateHookCommitFailureDoesNotPublishTemporalResponse(t *testing.T) {
+func TestEvaluateHookSaveFailureKeepsTemporalResponse(t *testing.T) {
 	setDaemonTestDirs(t)
 	const privatePrompt = "private prompt contents"
 	const privateResponse = "private response contents"
@@ -89,7 +89,9 @@ cache_ttl_ms = 0
 		t.Fatalf("failed commit exit = %d, want 0", first.ExitCode)
 	}
 
-	assertSaysUnevaluated(t, first, hook.FailOpenReasonVerdictNotRecorded)
+	if !strings.Contains(string(first.StdoutData), privateResponse) {
+		t.Fatalf("failed save changed the answer: %s", first.StdoutData)
+	}
 
 	successfulRecorder := &recordingEvaluationRecorder{
 		mu:      sync.Mutex{},
@@ -112,7 +114,7 @@ cache_ttl_ms = 0
 	}
 
 	assertDaemonMatchedField(t, inputs[1], "last_user_message", privatePrompt, true)
-	assertDaemonMatchedField(t, inputs[1], "last_response_output", "", false)
+	assertDaemonMatchedField(t, inputs[1], "last_response_output", privateResponse, true)
 
 	recordBytes, err := json.Marshal(
 		append(failingRecorder.snapshot(), successfulRecorder.snapshot()...),

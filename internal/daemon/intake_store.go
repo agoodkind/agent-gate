@@ -31,6 +31,9 @@ type intakeStore interface {
 type sqliteEvaluationRecorder struct {
 	store *intake.Store
 	log   *slog.Logger
+	// saver is nil for a file without new calls.
+	saver  *callSaver
+	source *callSource
 }
 
 func (recorder sqliteEvaluationRecorder) RecordCompleted(
@@ -56,6 +59,18 @@ func (recorder sqliteEvaluationRecorder) CommitHotEvaluation(
 	record evaluation.Record,
 	auditEntries []audit.NormalizedEntry,
 ) error {
+	if recorder.saver != nil {
+		return recorder.saver.add(
+			ctx,
+			recorder.store,
+			recorder.source,
+			receiptID,
+			deferredPending,
+			record,
+			auditEntries,
+		)
+	}
+
 	if err := recorder.store.CommitHotEvaluation(
 		ctx,
 		eventID,
@@ -119,6 +134,9 @@ func (s *sqliteIntakeStore) GetReceipt(
 type sqliteIntakeStore struct {
 	store *intake.Store
 	log   *slog.Logger
+	// saver is nil for a file without new calls.
+	saver  *callSaver
+	source *callSource
 }
 
 func (s *sqliteIntakeStore) ScheduleDeferredRetry(
@@ -138,6 +156,10 @@ func (s *sqliteIntakeStore) Append(
 ) (intake.AppendResult, error) {
 	if s == nil || s.store == nil {
 		return intake.AppendResult{}, fmt.Errorf("intake store is nil")
+	}
+
+	if s.saver != nil {
+		return s.saver.prepare(ctx, s.store, record)
 	}
 
 	result, err := s.store.Append(ctx, record)
@@ -366,5 +388,10 @@ func (s *sqliteIntakeStore) Evaluations() evaluationRecorder {
 		return nil
 	}
 
-	return sqliteEvaluationRecorder{store: s.store, log: s.log}
+	return sqliteEvaluationRecorder{
+		store:  s.store,
+		log:    s.log,
+		saver:  s.saver,
+		source: s.source,
+	}
 }
