@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"goodkind.io/agent-gate/api/daemonpb"
+	"goodkind.io/agent-gate/internal/accessnotice"
 	"goodkind.io/agent-gate/internal/audit"
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hook"
@@ -231,6 +232,7 @@ func newServerState(
 		configWatcher:                 nil,
 		configPath:                    config.Path(),
 		fallbackFolder:                "",
+		fileNotice:                    accessnotice.New(lifetime.Done()),
 		hotKV:                         hotStore,
 		deferredProcessor:             nil,
 		owners:                        fileOwners{mu: sync.Mutex{}, files: nil},

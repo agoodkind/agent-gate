@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+
+	"goodkind.io/agent-gate/internal/accessnotice"
 )
 
 // PrintStatus writes the daemon identity, its rule count, and unchecked calls.
@@ -51,6 +53,11 @@ func PrintStatus(
 	if status.GetConfigError() != "" {
 		_, _ = fmt.Fprint(out, "enforcement:      ABSENT, failure_policy decides every call\n")
 		_, _ = fmt.Fprintf(out, "                  %s\n", status.GetConfigError())
+	}
+
+	if path := status.GetBlockedPath(); path != "" {
+		_, _ = fmt.Fprintf(out, "file access:      BLOCKED, the system does not open %s\n", path)
+		_, _ = fmt.Fprintf(out, "                  %s\n", accessnotice.Help)
 	}
 
 	printFailOpenHistory(out)

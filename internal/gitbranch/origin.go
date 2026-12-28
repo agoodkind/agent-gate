@@ -67,6 +67,17 @@ func RemotePath(
 }
 
 func loadRepository(gitDir string) (*repositoryFacts, error) {
+	var facts *repositoryFacts
+	var readErr error
+
+	if err := readWithin(gitDir, func() { facts, readErr = readRepository(gitDir) }); err != nil {
+		return nil, err
+	}
+
+	return facts, readErr
+}
+
+func readRepository(gitDir string) (*repositoryFacts, error) {
 	common, err := resolveCommonDir(gitDir)
 	if err != nil {
 		return nil, err

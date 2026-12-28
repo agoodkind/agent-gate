@@ -582,6 +582,8 @@ type Config struct {
 	// Messages holds optional customizations for the text agent-gate returns to the
 	// agent, such as a footer appended to every block.
 	Messages Messages `toml:"messages"`
+	// Notifications selects the windows that the daemon can show.
+	Notifications Notifications `toml:"notifications"`
 	// Judge holds the batch LLM judge's conversation-transcript settings, fetched
 	// once per command and shared across every rule judged in that command.
 	Judge Judge `toml:"judge"`
@@ -598,6 +600,25 @@ type Config struct {
 	// loadFailures records the rules and settings blocks a degraded load had to
 	// drop or default. A strict load leaves it empty, because it fails instead.
 	loadFailures []LoadFailure
+}
+
+// Notifications selects the windows that the daemon can show on the screen.
+type Notifications struct {
+	// FileAccess shows a window when the system blocks the files of a project. A
+	// missing value means true.
+	FileAccess *bool `toml:"file_access"`
+}
+
+// FileAccessNotice reports whether a blocked file shows a window.
+//
+// The daemon status reports a blocked file in both cases.
+//
+// Example setting that hides the window:
+//
+//	[notifications]
+//	file_access = false
+func (c *Config) FileAccessNotice() bool {
+	return c == nil || c.Notifications.FileAccess == nil || *c.Notifications.FileAccess
 }
 
 // Messages customizes the text agent-gate returns to the agent.

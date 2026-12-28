@@ -59,6 +59,10 @@ func Run(log *slog.Logger, cfg *config.Config) error {
 	defer func() { srv.Close() }()
 
 	srv.startHookFallback(ctx, config.RuntimeDir())
+	if snapshot := srv.runtime.Load(); snapshot != nil {
+		srv.watchFileAccess(ctx, snapshot.cfg)
+	}
+
 	grpcServer := srv.GRPCServer()
 	stopOnCancel := context.AfterFunc(ctx, grpcServer.GracefulStop)
 	defer stopOnCancel()

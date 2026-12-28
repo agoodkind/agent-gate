@@ -981,7 +981,10 @@ type StatusResponse struct {
 	// config_error set means the daemon is running but enforcing nothing.
 	RulesLoaded int64 `protobuf:"varint,8,opt,name=rules_loaded,json=rulesLoaded,proto3" json:"rules_loaded,omitempty"`
 	// config_error names why the config could not be used, empty when it loaded.
-	ConfigError   string `protobuf:"bytes,9,opt,name=config_error,json=configError,proto3" json:"config_error,omitempty"`
+	ConfigError string `protobuf:"bytes,9,opt,name=config_error,json=configError,proto3" json:"config_error,omitempty"`
+	// blocked_path is a file that the operating system does not open. It is empty
+	// when the checks can read their files.
+	BlockedPath   string `protobuf:"bytes,10,opt,name=blocked_path,json=blockedPath,proto3" json:"blocked_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1075,6 +1078,13 @@ func (x *StatusResponse) GetRulesLoaded() int64 {
 func (x *StatusResponse) GetConfigError() string {
 	if x != nil {
 		return x.ConfigError
+	}
+	return ""
+}
+
+func (x *StatusResponse) GetBlockedPath() string {
+	if x != nil {
+		return x.BlockedPath
 	}
 	return ""
 }
@@ -2112,7 +2122,7 @@ const file_daemon_proto_rawDesc = "" +
 	"stdoutData\x12\x1f\n" +
 	"\vstderr_data\x18\x03 \x01(\fR\n" +
 	"stderrData\"\x0f\n" +
-	"\rStatusRequest\"\x99\x02\n" +
+	"\rStatusRequest\"\xbc\x02\n" +
 	"\x0eStatusResponse\x12\x10\n" +
 	"\x03pid\x18\x01 \x01(\x03R\x03pid\x12'\n" +
 	"\x0fexecutable_path\x18\x02 \x01(\tR\x0eexecutablePath\x12\x1f\n" +
@@ -2124,7 +2134,9 @@ const file_daemon_proto_rawDesc = "" +
 	"\n" +
 	"build_hash\x18\a \x01(\tR\tbuildHash\x12!\n" +
 	"\frules_loaded\x18\b \x01(\x03R\vrulesLoaded\x12!\n" +
-	"\fconfig_error\x18\t \x01(\tR\vconfigError\"\x86\x02\n" +
+	"\fconfig_error\x18\t \x01(\tR\vconfigError\x12!\n" +
+	"\fblocked_path\x18\n" +
+	" \x01(\tR\vblockedPath\"\x86\x02\n" +
 	"\aKVEntry\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x14\n" +

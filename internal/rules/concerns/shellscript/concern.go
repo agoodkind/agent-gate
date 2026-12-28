@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"goodkind.io/agent-gate/internal/config"
+	"goodkind.io/agent-gate/internal/fileaccess"
 	"goodkind.io/agent-gate/internal/gitbranch"
 	"goodkind.io/gksyntax/shelldecomp"
 )
@@ -82,6 +83,17 @@ func Read(command string, cwd string) *Facts {
 // readFile checks the start of a file first. A compiled program is binary, and
 // its size does not matter.
 func readFile(path string) ([]byte, shelldecomp.ScriptStatus) {
+	var content []byte
+	var status shelldecomp.ScriptStatus
+
+	if fileaccess.Shared.Within(path, func() { content, status = loadFile(path) }) != nil {
+		return nil, shelldecomp.ScriptUnreadable
+	}
+
+	return content, status
+}
+
+func loadFile(path string) ([]byte, shelldecomp.ScriptStatus) {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, shelldecomp.ScriptMissing
