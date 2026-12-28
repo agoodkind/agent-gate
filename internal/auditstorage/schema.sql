@@ -387,24 +387,11 @@ create table violations (
     message text,
     foreign key(event_id) references events(event_id) on delete cascade
 );
-create index intake_time_idx on intake_events(recorded_at, seq);
-create index intake_system_time_idx on intake_events(system, recorded_at, seq);
-create index intake_session_time_idx on intake_events(session_id, recorded_at, seq);
-create index intake_event_time_idx on intake_events(event_name, recorded_at, seq);
-create index intake_tool_time_idx on intake_events(tool_name, recorded_at, seq);
+-- Agent Gate needs these indexes during saves. search_indexes.sql has the indexes
+-- for history queries, because each index increases the disk writes of a save.
 create index receipt_event_idx on intake_receipts(event_id, receipt_id);
-create index receipt_time_idx on intake_receipts(received_at, receipt_id);
 create index deferred_due_idx on intake_deferred(state, next_attempt_at, receipt_id);
 create index deferred_event_idx on intake_deferred(event_id, state);
 create index evaluation_event_idx on gate_evaluations(event_id);
 create unique index evaluation_attempt_idx on gate_evaluations(receipt_id, mode, attempt);
-create index evaluation_time_idx on gate_evaluations(completed_at, evaluation_id);
-create index evaluation_verdict_time_idx on gate_evaluations(final_verdict, completed_at, evaluation_id);
-create index audit_time_idx on events(time, event_id);
-create index audit_system_time_idx on events(system, time, event_id);
-create index audit_session_time_idx on events(session_id, time, event_id);
-create index audit_event_time_idx on events(event_name, time, event_id);
-create index audit_tool_time_idx on events(tool_name, time, event_id);
-create index decision_kind_idx on decision_rows(kind, event_id);
-create index violation_rule_idx on violations(rule, event_id);
 create index violation_event_idx on violations(event_id);

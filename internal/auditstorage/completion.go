@@ -107,6 +107,10 @@ func (catalog *Catalog) Finalize(ctx context.Context, bucket Bucket) (bool, erro
 		return false, nil
 	}
 
+	if err := BuildSearchIndexes(ctx, database); err != nil {
+		return false, err
+	}
+
 	var busy, frames, checkpointed int
 	if err := database.QueryRowContext(ctx, completionCheckpointSQL).Scan(
 		&busy,
