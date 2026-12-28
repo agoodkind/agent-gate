@@ -71,6 +71,9 @@ class ReleaseServer:
     def __init__(self, archives: Path, tag: str) -> None:
         self.files = {path.name: path for path in archives.iterdir() if path.is_file()}
         self.tag = tag
+        # The workflow starts each release tag with the build time in UTC.
+        release_time = time.strptime(tag.partition("-")[0], "%Y%m%d%H%M")
+        self.updated = time.strftime("%Y-%m-%dT%H:%M:%SZ", release_time)
         self.hide_client = True
         self.requests: list[str] = []
         lines = [
@@ -104,7 +107,10 @@ class ReleaseServer:
         """Return the answer to a request, or None when it does not exist."""
         name = path.rsplit("/", 1)[-1]
         if path == f"/{REPOSITORY}/releases.atom":
-            entry = f"<entry><id>tag:github.com,2008:Repository/1/{self.tag}</id></entry>"
+            entry = (
+                f"<entry><id>tag:github.com,2008:Repository/1/{self.tag}</id>"
+                f"<updated>{self.updated}</updated></entry>"
+            )
             feed = f'<feed xmlns="http://www.w3.org/2005/Atom">{entry}</feed>'
             return feed.encode()
         if path.startswith(f"/repos/{REPOSITORY}/releases"):
