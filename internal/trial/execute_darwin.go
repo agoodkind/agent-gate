@@ -2,6 +2,7 @@ package trial
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/pelletier/go-toml/v2"
 
 	"goodkind.io/agent-gate/internal/worklimit"
 )
@@ -34,6 +37,24 @@ const (
 )
 
 var errSandboxCheck = errors.New("the sandbox did not pass its test")
+
+//go:embed environment_darwin.toml
+var environmentSource string
+
+var defaultEnvironment = sync.OnceValues(func() (map[string]string, error) {
+	var defaults struct {
+		Environment map[string]string `toml:"environment"`
+	}
+
+	decoder := toml.NewDecoder(strings.NewReader(environmentSource)).DisallowUnknownFields()
+	if err := decoder.Decode(&defaults); err != nil {
+		slog.Error("decode trial environment failed", "err", err)
+
+		return nil, fmt.Errorf("decode trial environment: %w", err)
+	}
+
+	return defaults.Environment, nil
+})
 
 var (
 	runSlots = make(chan struct{}, maximumRuns)
@@ -257,6 +278,11 @@ func (space *workspace) start(
 		return nil, err
 	}
 
+	defaults, err := defaultEnvironment()
+	if err != nil {
+		return nil, err
+	}
+
 	// The cleanup must finish after the caller cancels the trial.
 	background := context.WithoutCancel(ctx)
 	// #nosec G204 -- the sandbox limits the command, and Run tests the sandbox first.
@@ -277,6 +303,12 @@ func (space *workspace) start(
 		"{authority}",
 		space.authority(),
 	)
+
+	for name, value := range defaults {
+		if _, explicit := request.Environment[name]; !explicit {
+			command.Env = append(command.Env, name+"="+values.Replace(value))
+		}
+	}
 
 	for name, value := range request.Environment {
 		command.Env = append(command.Env, name+"="+values.Replace(value))
