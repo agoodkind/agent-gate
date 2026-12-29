@@ -1,0 +1,3 @@
+[environment]
+# Run trial commands as background processes so macOS skips desktop registration.
+__APPLICATIONISDAEMON = "1"
