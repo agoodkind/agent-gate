@@ -142,6 +142,7 @@ func compareSandboxes(t *testing.T, reports bool) {
 		// want is a part of the report. An empty text means an empty report.
 		want string
 	}{
+		"caller":             {`echo "$TOKEN"`, "printed environment variable TOKEN"},
 		"success":            {"true", ""},
 		"error":              {"exit 3", "exit status 3"},
 		"time limit":         {"sleep 30", "did not finish"},
@@ -192,6 +193,17 @@ func compareSandboxes(t *testing.T, reports bool) {
 				request := fixture.request
 				request.Command = test.command
 				request.ReportActions = reports
+				if name == "caller" {
+					var policy EnvironmentPolicy
+					policy.CredentialNames = "^TOKEN$"
+					policy.ExcludeNames = "^IGNORE$"
+					if err := policy.Compile(); err != nil {
+						t.Fatal(err)
+					}
+
+					entry := []byte("TOKEN=synthetic'quoted=token")
+					request.AttachEnvironment(WithEnvironment(t.Context(), [][]byte{entry}, policy))
+				}
 
 				dropReady()
 

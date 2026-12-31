@@ -255,11 +255,12 @@ func completeHookRequest(
 	)
 
 	return &daemonpb.EvaluateHookRequest{
-		RawJson:           request.GetRawJson(),
-		ProviderHint:      system.String(),
-		Cwd:               request.GetCwd(),
-		Argv:              request.GetArgv(),
-		EnvFingerprint:    environment,
-		InvocationContext: invocationContextToProto(invocation),
+		ProcessEnvironment: request.GetProcessEnvironment(),
+		RawJson:            request.GetRawJson(),
+		ProviderHint:       system.String(),
+		Cwd:                request.GetCwd(),
+		Argv:               request.GetArgv(),
+		EnvFingerprint:     environment,
+		InvocationContext:  invocationContextToProto(invocation),
 	}, true
 }

@@ -63,7 +63,7 @@ func Allows(files *fileaccess.Check, skip *config.TrialSkip, request trial.Reque
 		check := checker{
 			files:  files,
 			stop:   time.Now().Add(time.Duration(skip.MaxMs) * time.Millisecond),
-			known:  trial.ReadKnownValues(request.KnownValues, request.Projects),
+			known:  request.Credentials(),
 			limit:  int64(skip.MaxFileMB) * bytesPerMegabyte,
 			deny:   make([]string, 0, len(request.DenyRead)),
 			hidden: !form.SkipsHidden,

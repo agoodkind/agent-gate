@@ -219,6 +219,7 @@ func (group *trialGroup) prepareRequests(
 
 	for _, condition := range conditions {
 		request, found := trialRequest(fields, condition, projects)
+		request.AttachEnvironment(ctx)
 		if !found || trialskip.Allows(fields.files, condition.TrialPolicy.Skip, request) {
 			continue
 		}
@@ -294,15 +295,19 @@ func trialMatches(ctx context.Context, fields FieldSet, condition *config.Condit
 
 	report, err := shared.run(ctx)
 	if err != nil {
-		return selectedResult(policy, config.TrialUnavailable, []string{err.Error()})
+		detail := shared.request.SafeDetail(err.Error())
+
+		return selectedResult(policy, config.TrialUnavailable, []string{detail})
 	}
 
 	var selected, observed, matches []string
 
 	for _, action := range report.Actions {
-		observed = append(observed, action.String())
+		detail := shared.request.SafeDetail(action.String())
+		observed = append(observed, detail)
+
 		if selectsAction(ctx, condition, action) {
-			selected = append(selected, action.String())
+			selected = append(selected, detail)
 		}
 	}
 
@@ -313,7 +318,7 @@ func trialMatches(ctx context.Context, fields FieldSet, condition *config.Condit
 		matches = selectedResult(
 			policy,
 			config.TrialIncomplete,
-			[]string{report.Incomplete},
+			[]string{shared.request.SafeDetail(report.Incomplete)},
 		)
 	default:
 		matches = selectedResult(policy, config.TrialClean, []string{shared.request.Command})

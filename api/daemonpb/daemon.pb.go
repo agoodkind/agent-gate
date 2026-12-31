@@ -152,8 +152,10 @@ type EvaluateHookRequest struct {
 	Argv              []string               `protobuf:"bytes,4,rep,name=argv,proto3" json:"argv,omitempty"`
 	EnvFingerprint    map[string]string      `protobuf:"bytes,5,rep,name=env_fingerprint,json=envFingerprint,proto3" json:"env_fingerprint,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	InvocationContext *HookInvocationContext `protobuf:"bytes,6,opt,name=invocation_context,json=invocationContext,proto3" json:"invocation_context,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Trials use these NAME=value bytes only during this request.
+	ProcessEnvironment [][]byte `protobuf:"bytes,7,rep,name=process_environment,json=processEnvironment,proto3" json:"process_environment,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *EvaluateHookRequest) Reset() {
@@ -228,6 +230,13 @@ func (x *EvaluateHookRequest) GetInvocationContext() *HookInvocationContext {
 	return nil
 }
 
+func (x *EvaluateHookRequest) GetProcessEnvironment() [][]byte {
+	if x != nil {
+		return x.ProcessEnvironment
+	}
+	return nil
+}
+
 // HookProcessRequest has only the facts that the hook process knows.
 type HookProcessRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -244,9 +253,11 @@ type HookProcessRequest struct {
 	VariablesSent bool `protobuf:"varint,7,opt,name=variables_sent,json=variablesSent,proto3" json:"variables_sent,omitempty"`
 	// set_variables has the names of the requested variables with a value. The
 	// value itself can be a secret.
-	SetVariables  []string `protobuf:"bytes,8,rep,name=set_variables,json=setVariables,proto3" json:"set_variables,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SetVariables []string `protobuf:"bytes,8,rep,name=set_variables,json=setVariables,proto3" json:"set_variables,omitempty"`
+	// Trials use these NAME=value bytes only during this request.
+	ProcessEnvironment [][]byte `protobuf:"bytes,9,rep,name=process_environment,json=processEnvironment,proto3" json:"process_environment,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *HookProcessRequest) Reset() {
@@ -331,6 +342,13 @@ func (x *HookProcessRequest) GetVariablesSent() bool {
 func (x *HookProcessRequest) GetSetVariables() []string {
 	if x != nil {
 		return x.SetVariables
+	}
+	return nil
+}
+
+func (x *HookProcessRequest) GetProcessEnvironment() [][]byte {
+	if x != nil {
+		return x.ProcessEnvironment
 	}
 	return nil
 }
@@ -2036,17 +2054,18 @@ const file_daemon_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"K\n" +
 	"\x1eResolveHookEnvironmentResponse\x12)\n" +
-	"\x10referenced_names\x18\x01 \x03(\tR\x0freferencedNames\"\xec\x02\n" +
+	"\x10referenced_names\x18\x01 \x03(\tR\x0freferencedNames\"\x9d\x03\n" +
 	"\x13EvaluateHookRequest\x12\x19\n" +
 	"\braw_json\x18\x01 \x01(\fR\arawJson\x12#\n" +
 	"\rprovider_hint\x18\x02 \x01(\tR\fproviderHint\x12\x10\n" +
 	"\x03cwd\x18\x03 \x01(\tR\x03cwd\x12\x12\n" +
 	"\x04argv\x18\x04 \x03(\tR\x04argv\x12[\n" +
 	"\x0fenv_fingerprint\x18\x05 \x03(\v22.agentgate.EvaluateHookRequest.EnvFingerprintEntryR\x0eenvFingerprint\x12O\n" +
-	"\x12invocation_context\x18\x06 \x01(\v2 .agentgate.HookInvocationContextR\x11invocationContext\x1aA\n" +
+	"\x12invocation_context\x18\x06 \x01(\v2 .agentgate.HookInvocationContextR\x11invocationContext\x12/\n" +
+	"\x13process_environment\x18\a \x03(\fR\x12processEnvironment\x1aA\n" +
 	"\x13EnvFingerprintEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf2\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa3\x03\n" +
 	"\x12HookProcessRequest\x12\x19\n" +
 	"\braw_json\x18\x01 \x01(\fR\arawJson\x12\x12\n" +
 	"\x04argv\x18\x02 \x03(\tR\x04argv\x12\x10\n" +
@@ -2058,7 +2077,8 @@ const file_daemon_proto_rawDesc = "" +
 	"parent_pid\x18\x05 \x01(\x03R\tparentPid\x12P\n" +
 	"\venvironment\x18\x06 \x03(\v2..agentgate.HookProcessRequest.EnvironmentEntryR\venvironment\x12%\n" +
 	"\x0evariables_sent\x18\a \x01(\bR\rvariablesSent\x12#\n" +
-	"\rset_variables\x18\b \x03(\tR\fsetVariables\x1a>\n" +
+	"\rset_variables\x18\b \x03(\tR\fsetVariables\x12/\n" +
+	"\x13process_environment\x18\t \x03(\fR\x12processEnvironment\x1a>\n" +
 	"\x10EnvironmentEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc5\x01\n" +

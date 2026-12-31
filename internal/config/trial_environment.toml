@@ -1,0 +1,4 @@
+[trial_environment]
+credential_names = '(?i)(token|password|passwd|secret|api_?key|credential|private_key|access_key)(s)?$'
+# Keep the sandbox in control of its filesystem, network and process startup.
+exclude_names = '(?i)^(HOME|TMPDIR|TMP|TEMP|PATH|PWD|OLDPWD|SHLVL|_|.*_PROXY|SSL_CERT_.*|.*CA_BUNDLE|NODE_EXTRA_CA_CERTS|DYLD_.*|LD_.*|BASH_FUNC_.*|BASH_ENV|ENV|ZDOTDIR|SHELLOPTS|BASHOPTS|IFS|CDPATH|__APPLICATIONISDAEMON)$'

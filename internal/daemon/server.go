@@ -29,6 +29,7 @@ import (
 	"goodkind.io/agent-gate/internal/intake"
 	"goodkind.io/agent-gate/internal/launcher"
 	"goodkind.io/agent-gate/internal/rules"
+	"goodkind.io/agent-gate/internal/trial"
 	"goodkind.io/agent-gate/internal/version"
 	"goodkind.io/agent-gate/internal/worklimit"
 	gkversion "goodkind.io/gklog/version"
@@ -108,8 +109,10 @@ type Server struct {
 // top-level field is named so a new config section cannot be silently defaulted.
 func zeroConfig() *config.Config {
 	var emptyAuditStorage config.AuditStorage
+	var environment trial.EnvironmentPolicy
 
 	return &config.Config{
+		TrialEnvironment:     environment,
 		NativeValidatorsOnly: false,
 		Log:                  config.Log{Level: ""},
 		Audit: config.Audit{
@@ -488,7 +491,7 @@ func (s *Server) EvaluateHook(
 		)
 	} else {
 		result, err = s.evaluateWithin(
-			ctx,
+			trial.WithEnvironment(ctx, req.GetProcessEnvironment(), snapshot.cfg.TrialEnvironment),
 			snapshot,
 			evaluationInput,
 			req.GetEnvFingerprint(),
