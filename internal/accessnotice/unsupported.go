@@ -11,8 +11,8 @@ import (
 const Help = "check the disk and the permissions of the agent-gate service"
 
 // showWindow writes to the log. Only macOS has this window.
-func showWindow(ctx context.Context, path string) error {
+func showWindow(ctx context.Context, path string) (bool, error) {
 	slog.WarnContext(ctx, "file is still blocked", "path", path)
 
-	return nil
+	return true, nil
 }

@@ -20,7 +20,7 @@ type Notice struct {
 	shown   bool
 	stopped <-chan struct{}
 	blocked func() string
-	show    func(ctx context.Context, path string) error
+	show    func(ctx context.Context, path string) (bool, error)
 }
 
 // New returns a notice that ends when the channel closes.
@@ -79,10 +79,13 @@ func (notice *Notice) run(ctx context.Context) {
 
 	path := notice.blocked()
 
-	notice.mu.Lock()
-	notice.pending = false
-	notice.shown = path != ""
-	notice.mu.Unlock()
+	shown := false
+	defer func() {
+		notice.mu.Lock()
+		notice.pending = false
+		notice.shown = shown
+		notice.mu.Unlock()
+	}()
 
 	if path == "" {
 		return
@@ -105,7 +108,9 @@ func (notice *Notice) run(ctx context.Context) {
 		}
 	}()
 
-	if err := notice.show(ctx, path); err != nil {
+	var err error
+	shown, err = notice.show(ctx, path)
+	if err != nil && ctx.Err() == nil {
 		slog.WarnContext(ctx, "show file access window failed", "path", path, "err", err)
 	}
 }
