@@ -1,4 +1,21 @@
-# staticcheck-extra: generated_at=2026-11-10T08:44:29Z
+# staticcheck-extra: generated_at=2026-12-31T07:07:23Z
+internal/config/xdg.go:117:23: env_key_constants: declare one package constant above functions for environment key "XDG_RUNTIME_DIR"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/config/xdg.go:121:23: env_key_constants: declare one package constant above functions for environment key "TMPDIR"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/config/xdg.go:27:20: env_key_constants: declare one package constant above functions for environment key "XDG_CONFIG_HOME"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/config/xdg.go:55:20: env_key_constants: declare one package constant above functions for environment key "XDG_STATE_HOME"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/config/xdg.go:75:20: env_key_constants: declare one package constant above functions for environment key "XDG_CACHE_HOME"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/deployment/service.go:114:16: env_key_constants: declare one package constant above functions for environment key "SYSTEMD_UNIT"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/deployment/service.go:87:45: env_key_constants: declare one package constant above functions for environment key "LAUNCHD_LABEL"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/deployment/service.go:98:26: env_key_constants: declare one package constant above functions for environment key "LAUNCHD_DOMAIN"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/deployment/service.go:98:66: env_key_constants: declare one package constant above functions for environment key "LAUNCHD_PLIST"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/gitbranch/includes.go:81:15: env_key_constants: declare one package constant above functions for environment key "GIT_CONFIG_NOSYSTEM"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/gitbranch/includes.go:82:23: env_key_constants: declare one package constant above functions for environment key "GIT_CONFIG_SYSTEM"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/gitbranch/includes.go:90:25: env_key_constants: declare one package constant above functions for environment key "GIT_CONFIG_GLOBAL"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/install/install.go:785:29: env_key_constants: declare one package constant above functions for environment key "XDG_CONFIG_HOME"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/install/install.go:795:25: env_key_constants: declare one package constant above functions for environment key "XDG_STATE_HOME"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/install/install.go:815:25: env_key_constants: declare one package constant above functions for environment key "HOME"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/providers/copilot/stop.go:68:20: env_key_constants: declare one package constant above functions for environment key "COPILOT_HOME"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
+internal/spawnsmoke/spawnsmoke.go:316:43: env_key_constants: declare one package constant above functions for environment key "HOME"	# staticcheck-extra:first_added=2026-12-31T07:07:23Z last_seen=2026-12-31T07:07:23Z
 api/daemonpb/daemon.pb.go:7:9: filenameprefix: daemon.pb.go repeats prefix "daemon"; use directory "daemon"	# staticcheck-extra:first_added=2026-11-09T03:24:59Z last_seen=2026-11-10T08:44:29Z
 api/daemonpb/daemon_grpc.pb.go:7:9: filenameprefix: daemon_grpc.pb.go repeats prefix "daemon"; use directory "daemon"	# staticcheck-extra:first_added=2026-11-09T03:24:59Z last_seen=2026-11-10T08:44:29Z
 api/inferencepb/inference.pb.go:7:9: filenameprefix: inference.pb.go repeats prefix "inference"; use directory "inference"	# staticcheck-extra:first_added=2026-11-09T03:24:59Z last_seen=2026-11-10T08:44:29Z
