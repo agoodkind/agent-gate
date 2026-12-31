@@ -61,6 +61,7 @@ func InstallRelease(ctx context.Context, options selfupdate.Options, record stri
 	installer := Installer{
 		Download: func(ctx context.Context, folder string) (string, error) {
 			options.Config.Binary = ClientBinary
+			options.Config.DarwinMember = ClientBinary
 			result, err := selfupdate.InstallReleaseBinary(
 				ctx,
 				selfupdate.InstallReleaseBinaryOptions{
