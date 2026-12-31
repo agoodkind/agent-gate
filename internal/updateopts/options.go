@@ -34,6 +34,8 @@ func Options(cfg *config.Config, overrides Overrides) selfupdate.Options {
 		Config: selfupdate.Config{
 			Repo:              updateRepo(cfg),
 			Binary:            "agent-gate",
+			DarwinImage:       "agent-gate",
+			DarwinMember:      "agent-gate-full",
 			CurrentVersion:    gkversion.Version,
 			CurrentCommit:     gkversion.Commit,
 			CurrentBuildHash:  version.BuildHash(),
