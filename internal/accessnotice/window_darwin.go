@@ -1,107 +1,157 @@
 package accessnotice
 
 import (
+	"bufio"
 	"context"
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"goodkind.io/agent-gate/internal/fileaccess"
 	"goodkind.io/agent-gate/internal/launcher"
 )
 
-const (
-	// Help tells a person how to give the daemon access to files.
-	Help = "turn on " + launcher.ClientBinary +
-		" in System Settings > Privacy & Security > Full Disk Access"
+// Help explains a timeout without assuming that macOS denied permission.
+const Help = "File access timed out. Check the volume and retry."
 
-	// windowCanceled is the exit code of osascript for the button Not Now.
-	windowCanceled = 1
-)
-
-//go:embed window.applescript
+//go:embed window.js
 var windowScript string
 
-// showWindow asks a person to turn on Full Disk Access.
-//
-// macOS does not have a request for this permission. A person must turn it on
-// in System Settings.
-func showWindow(ctx context.Context, path string) error {
-	if hasFullDiskAccess(ctx) {
-		slog.WarnContext(ctx, "file blocked with Full Disk Access", "path", path)
+var probeGuard = fileaccess.NewGuard()
 
-		return nil
+func probe(ctx context.Context, path string, open func(string) error) (bool, error) {
+	var result error
+	if err := probeGuard.Within(ctx, path, func() { result = open(path) }); err != nil {
+		slog.WarnContext(ctx, "protected file check failed", "err", err)
+
+		return false, fmt.Errorf("check protected file: %w", err)
 	}
 
-	program, err := permittedProgram()
-	if err != nil {
-		return err
+	if errors.Is(result, os.ErrPermission) {
+		return true, nil
 	}
 
-	command := exec.CommandContext(ctx, "/usr/bin/osascript", "-")
-	command.Args = append(command.Args, filepath.Base(program), path, program)
-	command.Stdin = strings.NewReader(windowScript)
-
-	slog.InfoContext(ctx, "show file access window", "path", path)
-
-	output, err := command.CombinedOutput()
-
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == windowCanceled &&
-		strings.Contains(string(output), "-128") {
-		return nil
-	}
-
-	if err != nil {
-		return fmt.Errorf("run osascript: %w: %s", err, strings.TrimSpace(string(output)))
-	}
-
-	return nil
+	return false, result
 }
 
-// permittedProgram returns the program that macOS lists for the daemon. The
-// service starts the hook client when it is installed.
-func permittedProgram() (string, error) {
-	program, err := os.Executable()
-	if err != nil {
-		slog.Warn("find daemon program failed", "err", err)
-
-		return "", fmt.Errorf("find daemon program: %w", err)
-	}
-
-	client := filepath.Join(filepath.Dir(program), launcher.ClientBinary)
-	if _, err := os.Stat(client); err == nil {
-		return client, nil
-	}
-
-	return program, nil
-}
-
-// hasFullDiskAccess opens a file that macOS protects with this permission.
-func hasFullDiskAccess(ctx context.Context) bool {
+func permissionDenied(ctx context.Context) (bool, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return false
+		slog.WarnContext(ctx, "cannot locate home directory", "err", err)
+
+		return false, fmt.Errorf("find home directory: %w", err)
 	}
 
 	path := filepath.Join(home, "Library/Application Support/com.apple.TCC/TCC.db")
-	allowed := false
 
-	err = fileaccess.NewGuard().Within(
+	return probe(
 		ctx,
 		path,
-		func() {
-			file, openErr := os.Open(path)
-			if openErr == nil {
-				allowed = file.Close() == nil
+		func(path string) error {
+			f, err := os.Open(path)
+			if err != nil {
+				return fmt.Errorf("open protected file: %w", err)
 			}
+
+			if err := f.Close(); err != nil {
+				return fmt.Errorf("close protected file: %w", err)
+			}
+
+			return nil
 		},
 	)
+}
 
-	return err == nil && allowed
+func showWindow(ctx context.Context, path string) (bool, error) {
+	denied, err := permissionDenied(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "cannot verify Full Disk Access", "err", err)
+
+		return false, fmt.Errorf("verify Full Disk Access: %w", err)
+	}
+
+	if !denied || fileaccess.Shared.Blocked() == "" {
+		return false, nil
+	}
+
+	program, err := os.Executable()
+	if err != nil {
+		return false, fmt.Errorf("find daemon: %w", err)
+	}
+
+	cmd := exec.CommandContext(
+		ctx,
+		"/usr/bin/osascript",
+		"-l",
+		"JavaScript",
+		"-e",
+		windowScript,
+		program,
+	)
+	client := filepath.Join(filepath.Dir(program), launcher.ClientBinary)
+	if _, statErr := os.Stat(client); statErr == nil && client != program {
+		cmd.Args = append(cmd.Args, client)
+	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		return false, fmt.Errorf("find hook client: %w", statErr)
+	}
+
+	cmd.Stderr = os.Stderr
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		return false, fmt.Errorf("open window input: %w", err)
+	}
+
+	defer input.Close()
+
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return false, fmt.Errorf("open window output: %w", err)
+	}
+
+	if err = cmd.Start(); err != nil {
+		return false, fmt.Errorf("start window: %w", err)
+	}
+
+	slog.InfoContext(ctx, "show file access window", "path", path)
+
+	scanner := bufio.NewScanner(out)
+	for scanner.Scan() {
+		if scanner.Text() != "check" {
+			continue
+		}
+
+		if _, err = io.WriteString(input, checkResult(ctx)); err != nil {
+			break
+		}
+	}
+
+	if err != nil || scanner.Err() != nil {
+		_ = cmd.Process.Kill()
+	}
+
+	if err = errors.Join(err, scanner.Err(), cmd.Wait()); err != nil {
+		return false, fmt.Errorf("file access window: %w", err)
+	}
+
+	return true, nil
+}
+
+func checkResult(ctx context.Context) string {
+	denied, err := permissionDenied(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "cannot verify Full Disk Access", "err", err)
+
+		return "Agent Gate could not verify access. Try again."
+	}
+
+	if denied {
+		return "macOS still denies access."
+	}
+
+	return "ok"
 }

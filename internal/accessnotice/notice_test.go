@@ -25,10 +25,10 @@ func TestNoticeShowsOneWindowForAFileThatStaysBlocked(t *testing.T) {
 
 				return path
 			}
-			notice.show = func(_ context.Context, path string) error {
+			notice.show = func(_ context.Context, path string) (bool, error) {
 				windows = append(windows, path)
 
-				return nil
+				return true, nil
 			}
 
 			notice.Start(t.Context())

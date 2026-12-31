@@ -34,6 +34,7 @@ type Guard struct {
 	blocked map[string]int
 	readers chan struct{}
 	last    string
+	warned  bool
 	report  func(path string)
 }
 
@@ -60,6 +61,7 @@ func NewGuard() *Guard {
 		blocked: map[string]int{},
 		readers: make(chan struct{}, standaloneReaders),
 		last:    "",
+		warned:  false,
 		report:  nil,
 	}
 }
@@ -112,6 +114,25 @@ func (guard *Guard) Blocked() string {
 //   - A second read of the blocked file returns ErrBlocked without a wait.
 func (guard *Guard) Within(ctx context.Context, path string, read func()) error {
 	return guard.within(ctx, path, read, nil)
+}
+
+// RepeatWarning reports whether Agent Gate already warned about a stall.
+//
+// The last outstanding read resets the warning when it finishes.
+//
+//   - The first call returns false.
+//   - Later calls return true until all blocked reads finish.
+func (guard *Guard) RepeatWarning() bool {
+	guard.mu.Lock()
+	defer guard.mu.Unlock()
+	if len(guard.blocked) == 0 {
+		return false
+	}
+
+	repeat := guard.warned
+	guard.warned = true
+
+	return repeat
 }
 
 // Only one system call per path may block. Each waiter reads its own data
@@ -310,5 +331,9 @@ func (guard *Guard) release(path string) {
 
 	if guard.blocked[path] == 0 {
 		delete(guard.blocked, path)
+	}
+
+	if len(guard.blocked) == 0 {
+		guard.warned = false
 	}
 }

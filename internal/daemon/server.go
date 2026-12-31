@@ -838,6 +838,12 @@ func (s *Server) unevaluated(
 		)
 	}
 
+	if reason == hook.FailOpenReasonFileAccess && !outcome.Blocked &&
+		fileaccess.Shared.RepeatWarning() {
+		call := hook.IdentifyFailedCall(input)
+		return evaluateHookResponse(hook.FailOpenResponse(call.System, call.EventName, "", ""))
+	}
+
 	return evaluateHookResponse(outcome.Response)
 }
 
