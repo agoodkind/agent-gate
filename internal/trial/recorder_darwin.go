@@ -44,8 +44,8 @@ type recorder struct {
 	authority *x509.Certificate
 	key       *ecdsa.PrivateKey
 	answer    string
-	// known is nil when the trial does not look for credentials.
-	known *credentialIndex
+	// known is empty when the trial does not look for credentials.
+	known KnownValues
 
 	mu      sync.Mutex
 	actions []Action
@@ -106,7 +106,7 @@ func startRecorder(
 		authority: authority,
 		key:       key,
 		answer:    answer,
-		known:     nil,
+		known:     KnownValues{index: nil, caller: nil},
 		mu:        sync.Mutex{},
 		actions:   nil,
 	}
@@ -152,7 +152,7 @@ func (record *recorder) port() string {
 
 // know sets the credentials to find in the requests. A recorder can start
 // before its trial, and the credentials can change until then.
-func (record *recorder) know(known *credentialIndex) {
+func (record *recorder) know(known KnownValues) {
 	if record == nil {
 		return
 	}
@@ -163,7 +163,7 @@ func (record *recorder) know(known *credentialIndex) {
 	record.known = known
 }
 
-func (record *recorder) credentials() *credentialIndex {
+func (record *recorder) credentials() KnownValues {
 	record.mu.Lock()
 	defer record.mu.Unlock()
 

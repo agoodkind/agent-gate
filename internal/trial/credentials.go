@@ -252,7 +252,8 @@ func (index *credentialIndex) find(text []byte) []string {
 
 // KnownValues finds known credentials in text without a trial.
 type KnownValues struct {
-	index *credentialIndex
+	index  *credentialIndex
+	caller *credentialIndex
 }
 
 // ReadKnownValues reads the files that the sources select. It keeps only keyed
@@ -268,7 +269,7 @@ type KnownValues struct {
 //		Pattern: "TOKEN=(\\S+)",
 //	}
 func ReadKnownValues(sources []CredentialSource, projects []string) KnownValues {
-	return KnownValues{index: readCredentials(sources, projects)}
+	return KnownValues{index: readCredentials(sources, projects), caller: nil}
 }
 
 // Contains reports whether the text has a known credential, as plain text or in
@@ -279,7 +280,11 @@ func ReadKnownValues(sources []CredentialSource, projects []string) KnownValues 
 //   - The output of a command that prints a known token returns true.
 //   - "ordinary text" and an empty text return false.
 func (known KnownValues) Contains(text []byte) bool {
-	return len(known.index.find(text)) > 0
+	return len(known.find(text)) > 0
+}
+
+func (known KnownValues) find(text []byte) []string {
+	return append(known.index.find(text), known.caller.find(text)...)
 }
 
 // resolved returns a path without symbolic links, or the same path when it

@@ -53,6 +53,9 @@ message EvaluateHookRequest {
   repeated string argv = 4;
   map<string, string> env_fingerprint = 5;
   HookInvocationContext invocation_context = 6;
+
+  // Trials use these NAME=value bytes only during this request.
+  repeated bytes process_environment = 7;
 }
 
 // HookProcessRequest has only the facts that the hook process knows.
@@ -74,6 +77,9 @@ message HookProcessRequest {
   // set_variables has the names of the requested variables with a value. The
   // value itself can be a secret.
   repeated string set_variables = 8;
+
+  // Trials use these NAME=value bytes only during this request.
+  repeated bytes process_environment = 9;
 }
 
 // HookInstruction is one action for the Rust client.

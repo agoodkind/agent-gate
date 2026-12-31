@@ -1,6 +1,7 @@
 package config
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -72,6 +73,9 @@ func loadExisting(path string, strict bool) (*Config, error) {
 	return loadSource(path, sourceBytes, strict)
 }
 
+//go:embed trial_environment.toml
+var trialEnvironmentDefaults []byte
+
 func loadSource(path string, sourceBytes []byte, strict bool) (*Config, error) {
 	log := slog.Default()
 	if _, err := CommonWriteSpecs(); err != nil {
@@ -119,6 +123,10 @@ func loadSource(path string, sourceBytes []byte, strict bool) (*Config, error) {
 		return nil
 	}
 
+	if err := toml.Unmarshal(trialEnvironmentDefaults, &cfg); err != nil {
+		return nil, fmt.Errorf("decode trial environment defaults: %w", err)
+	}
+
 	cfg.sourceIdentity = hashIdentity(sourceBytes)
 	if err := decodeOrDegrade(log, path, sourceBytes, &cfg, strict); err != nil {
 		return nil, err
@@ -132,6 +140,10 @@ func loadSource(path string, sourceBytes []byte, strict bool) (*Config, error) {
 		// An undecodable file has no validated storage identity. Keep rotation
 		// invalid so a caller cannot use a fallback to destroy existing history.
 		return &cfg, nil
+	}
+
+	if err := cfg.TrialEnvironment.Compile(); err != nil {
+		return nil, fmt.Errorf("validate trial_environment: %w", err)
 	}
 
 	if err := validateSections(log, &cfg, recordOrFail); err != nil {

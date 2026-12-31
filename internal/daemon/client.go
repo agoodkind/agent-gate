@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc"
@@ -14,6 +16,7 @@ import (
 	"goodkind.io/agent-gate/api/daemonpb"
 	"goodkind.io/agent-gate/internal/config"
 	"goodkind.io/agent-gate/internal/hook"
+	"goodkind.io/agent-gate/internal/recovery"
 )
 
 // evaluateHookTimeout returns the deadline this client applies to one daemon
@@ -122,15 +125,24 @@ func (c *Client) EvaluateHook(
 	defer cancel()
 	log := slog.Default()
 
+	var entries [][]byte
+
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(entry, recovery.Variable+"=") {
+			entries = append(entries, []byte(entry))
+		}
+	}
+
 	resp, err := c.rpc.EvaluateHook(
 		ctx,
 		&daemonpb.EvaluateHookRequest{
-			RawJson:           rawJSON,
-			ProviderHint:      providerHint,
-			Cwd:               cwd,
-			Argv:              argv,
-			EnvFingerprint:    env,
-			InvocationContext: invocationContextToProto(invocationContext),
+			ProcessEnvironment: entries,
+			RawJson:            rawJSON,
+			ProviderHint:       providerHint,
+			Cwd:                cwd,
+			Argv:               argv,
+			EnvFingerprint:     env,
+			InvocationContext:  invocationContextToProto(invocationContext),
 		},
 	)
 	if err != nil {

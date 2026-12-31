@@ -4,6 +4,7 @@
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::parent_id;
 use std::path::PathBuf;
@@ -24,6 +25,15 @@ pub fn collect(arguments: &[OsString], input: &[u8]) -> HookProcessRequest {
         environment: VARIABLES
             .iter()
             .filter_map(|name| Some(((*name).to_owned(), variable(name)?)))
+            .collect(),
+        process_environment: env::vars_os()
+            .filter(|(name, _)| name != "AGENT_GATE_RECOVERY_TOKEN")
+            .map(|(name, value)| {
+                let mut entry = name.into_vec();
+                entry.push(b'=');
+                entry.extend(value.into_vec());
+                entry
+            })
             .collect(),
         variables_sent: false,
         set_variables: Vec::new(),

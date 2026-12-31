@@ -100,7 +100,10 @@ func Run(ctx context.Context, request Request) (Report, error) {
 
 	space := prepared.space
 
-	if err := checkSandbox(ctx, space, request); err != nil {
+	probe := request
+	probe.caller = nil
+
+	if err := checkSandbox(ctx, space, probe); err != nil {
 		return report, err
 	}
 
@@ -122,10 +125,10 @@ func Run(ctx context.Context, request Request) (Report, error) {
 		log.marker = prepared.marker
 	}
 
-	var known *credentialIndex
+	var known KnownValues
 
-	if len(request.KnownValues) > 0 {
-		known = readCredentials(request.KnownValues, request.Projects)
+	if request.checksOutput() {
+		known = request.Credentials()
 	}
 
 	if err := space.open(ctx, request); err != nil {
@@ -202,7 +205,7 @@ func (space *workspace) actions(
 func (space *workspace) open(ctx context.Context, request Request) error {
 	var err error
 
-	if space.output == nil && len(request.KnownValues) > 0 {
+	if space.output == nil && request.checksOutput() {
 		if space.output, err = newOutputReader(); err != nil {
 			return err
 		}
@@ -313,6 +316,8 @@ func (space *workspace) start(
 	for name, value := range request.Environment {
 		command.Env = append(command.Env, name+"="+values.Replace(value))
 	}
+
+	command.Env = append(command.Env, request.callerEntries(defaults)...)
 
 	if space.output != nil {
 		command.Stdout = space.output.write

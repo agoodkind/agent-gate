@@ -16,6 +16,7 @@ var ErrUnsupported = errors.New("trial runs need macOS")
 
 // Request describes one trial run.
 type Request struct {
+	caller *callerEnvironment
 	// Command is the text that the shell runs.
 	Command string
 	// CWD is the folder where the command starts.

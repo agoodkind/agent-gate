@@ -27,8 +27,9 @@ var Commands = struct {
 
 func traceRequest(sequence uint64, payload string) *daemonpb.EvaluateHookRequest {
 	return &daemonpb.EvaluateHookRequest{
-		Argv:              nil,
-		InvocationContext: nil,
+		ProcessEnvironment: nil,
+		Argv:               nil,
+		InvocationContext:  nil,
 		RawJson: []byte(
 			fmt.Sprintf(
 				`{"session_id":"performance","tool_use_id":"%d",`+
@@ -47,8 +48,9 @@ func traceRequest(sequence uint64, payload string) *daemonpb.EvaluateHookRequest
 
 func parallelRequest(directory, command string) *daemonpb.EvaluateHookRequest {
 	return &daemonpb.EvaluateHookRequest{
-		Argv:              nil,
-		InvocationContext: nil,
+		ProcessEnvironment: nil,
+		Argv:               nil,
+		InvocationContext:  nil,
 		RawJson: []byte(
 			fmt.Sprintf(
 				`{"session_id":"bench","hook_event_name":"PreToolUse","tool_name":"Shell","tool_input":{"command":%q}}`,

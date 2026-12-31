@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -81,6 +82,7 @@ func readyKey(request Request) string {
 	}
 
 	key := request
+	key.caller = nil
 	key.Command = ""
 	key.CWD = ""
 	key.Folders = nil
@@ -92,7 +94,7 @@ func readyKey(request Request) string {
 	// The sandbox only needs to know whether it must keep the output.
 	key.KnownValues = nil
 
-	return fmt.Sprintf("%t %#v", len(request.KnownValues) > 0, key)
+	return fmt.Sprintf("%t %#v", request.checksOutput(), key)
 }
 
 // canWait reports whether the waiting shell can start the command in its
@@ -141,6 +143,7 @@ func (state *readyRun) take(request Request) *preparedRun {
 // refill starts a sandbox for the next trial with these settings. It does not
 // wait for the sandbox.
 func (state *readyRun) refill(ctx context.Context, request Request) {
+	request.caller = nil
 	key := readyKey(request)
 	if key == "" {
 		return
@@ -155,8 +158,8 @@ func (state *readyRun) refill(ctx context.Context, request Request) {
 
 	state.preparing = true
 
-	// The sandbox stays after the trial that starts it.
-	ctx = context.WithoutCancel(ctx)
+	// A waiting sandbox must not retain the previous hook environment.
+	ctx = context.WithoutCancel(preparationContext(ctx))
 
 	go func() {
 		var run *preparedRun
@@ -370,7 +373,7 @@ func (run *preparedRun) execute(
 		processes := newFamily()
 		processes.forget(started.command.Process.Pid)
 
-		if err := run.send(cwd, arguments, request.RunTime); err == nil {
+		if err := run.send(cwd, arguments, request); err == nil {
 			run.waiting = nil
 
 			return run.space.wait(ctx, started, processes, request.RunTime), nil
@@ -382,14 +385,32 @@ func (run *preparedRun) execute(
 	return run.space.run(ctx, request, label, cwd, request.RunTime, arguments)
 }
 
+var exportName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9]*=`)
+
 // send gives the command to the waiting shell. The shell closes the script
 // file, enters the folder, and replaces itself with the command.
-func (run *preparedRun) send(cwd string, arguments []string, limit time.Duration) error {
+func (run *preparedRun) send(cwd string, arguments []string, request Request) error {
+	defaults, err := defaultEnvironment()
+	if err != nil {
+		return err
+	}
+
 	var text strings.Builder
 
 	text.WriteString("exec 3<&-; cd -P -- " + shellWord(cwd))
 	// The shell adds these variables, and a new sandbox does not have them.
-	text.WriteString(" && unset PWD OLDPWD SHLVL _ && exec")
+	text.WriteString(" && unset PWD OLDPWD SHLVL _")
+
+	// The private pipe closes before exec. Never put credentials in argv.
+	for _, entry := range request.callerEntries(defaults) {
+		if !exportName.MatchString(entry) {
+			return os.ErrInvalid
+		}
+
+		text.WriteString(" && export " + shellWord(entry))
+	}
+
+	text.WriteString(" && exec")
 
 	for _, argument := range arguments {
 		text.WriteString(" " + shellWord(argument))
@@ -397,8 +418,8 @@ func (run *preparedRun) send(cwd string, arguments []string, limit time.Duration
 
 	text.WriteString("\n")
 
-	_ = run.script.SetWriteDeadline(time.Now().Add(limit))
-	_, err := io.WriteString(run.script, text.String())
+	_ = run.script.SetWriteDeadline(time.Now().Add(request.RunTime))
+	_, err = io.WriteString(run.script, text.String())
 	closeErr := run.script.Close()
 	run.script = nil
 

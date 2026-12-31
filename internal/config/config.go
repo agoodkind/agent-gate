@@ -12,6 +12,7 @@ import (
 
 	"goodkind.io/agent-gate/internal/checks"
 	"goodkind.io/agent-gate/internal/regex"
+	"goodkind.io/agent-gate/internal/trial"
 )
 
 const (
@@ -579,12 +580,13 @@ type TelemetryConfig struct {
 
 // Config is the top-level configuration structure.
 type Config struct {
-	NativeValidatorsOnly bool            `toml:"native_validators_only"`
-	Log                  Log             `toml:"log"`
-	Audit                Audit           `toml:"audit"`
-	Performance          Performance     `toml:"performance"`
-	Telemetry            TelemetryConfig `toml:"telemetry"`
-	Update               Update          `toml:"update"`
+	TrialEnvironment     trial.EnvironmentPolicy `toml:"trial_environment"`
+	NativeValidatorsOnly bool                    `toml:"native_validators_only"`
+	Log                  Log                     `toml:"log"`
+	Audit                Audit                   `toml:"audit"`
+	Performance          Performance             `toml:"performance"`
+	Telemetry            TelemetryConfig         `toml:"telemetry"`
+	Update               Update                  `toml:"update"`
 	// Messages holds optional customizations for the text agent-gate returns to the
 	// agent, such as a footer appended to every block.
 	Messages Messages `toml:"messages"`
