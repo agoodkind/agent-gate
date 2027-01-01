@@ -22,7 +22,9 @@ const (
 	// SupervisorMaxBytes limits supervisor output after maintenance.
 	SupervisorMaxBytes = 1024 * 1024
 	// FailOpenMaxBytes limits retained fail-open evidence.
-	FailOpenMaxBytes = 2 * 1024 * 1024
+	FailOpenMaxBytes = 8 * 1024 * 1024
+	// Keep the previous single-record bound independent of history capacity.
+	failOpenRecordLimit = 1536 * 1024
 	// failOpenKeepBytes is the size after pruning. The free space lets later
 	// writes append without rewriting the file.
 	failOpenKeepBytes = FailOpenMaxBytes / 4 * 3

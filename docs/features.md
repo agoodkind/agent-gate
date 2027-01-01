@@ -50,11 +50,11 @@ Evaluator errors follow each evaluator's configured error policy.
 
 ## Handle failed checks
 
-Agent Gate cannot check a call when the daemon is stopped, overloaded, or too slow, or when the configuration does not decode. The `failure_policy` list selects the response. By default, a call runs with a warning when the daemon does not answer. When the daemon answers but cannot check a shell command or a file edit, it blocks the call. Add `daemon_unavailable` and `rpc_failed` to the reasons of an entry to also block calls without an answer.
+The `failure_policy` list determines whether Agent Gate allows an unchecked call. By default, Agent Gate allows a call when a file read times out, the daemon misses its deadline, or the daemon does not answer. To block those calls, include `file_access_blocked`, `rpc_failed`, and `daemon_unavailable` in the reasons for the relevant events and tools.
 
 The daemon applies the policy when it can answer. Otherwise, the hook process applies it. The configuration recovery command runs before the policy, and an agent can still repair a broken configuration.
 
-Each unchecked call adds an entry to the fail-open log. The log keeps the newest entries within its size limit, and `agent-gate daemon status` reports the totals.
+The fail-open log records unchecked calls and unsaved decisions separately from the audit database. When the log exceeds its size limit, Agent Gate keeps the newest complete entries. After a trim, `agent-gate daemon status` reports minimum counts and shows how much space the retained entries use.
 
 ## Save audit records
 

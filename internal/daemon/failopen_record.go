@@ -114,6 +114,7 @@ func ResolveFailure(
 
 // FailOpenSummary counts recorded unevaluated calls within each time window.
 type FailOpenSummary struct {
+	RetainedBytes int
 	// Count includes only retained records of allowed calls.
 	Count int
 	// Withheld counts retained records of stopped calls.
@@ -135,6 +136,7 @@ func FailOpenRecordSummary() (FailOpenSummary, error) {
 	now := failOpenNow()
 	path := FailOpenRecordPath()
 	data, readErr := logstorage.ReadFailOpen(config.DefaultStateDir())
+	summary.RetainedBytes = len(data)
 	marker := filepath.Join(config.DefaultStateDir(), failOpenTruncatedName)
 	if _, err := os.Lstat(marker); err == nil {
 		summary.Truncated = true

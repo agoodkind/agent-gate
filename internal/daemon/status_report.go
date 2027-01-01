@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"goodkind.io/agent-gate/internal/accessnotice"
+	"goodkind.io/agent-gate/internal/logstorage"
 )
 
 // PrintStatus writes the daemon identity, its rule count, and unchecked calls.
@@ -73,7 +74,7 @@ func printFailOpenHistory(out io.Writer) {
 		return
 	}
 
-	// A log at its size limit omits older calls. Each count is then a minimum.
+	// A previous trim can leave gaps even when the log has room again.
 	qualifier := ""
 	if summary.Truncated {
 		qualifier = "at least "
@@ -93,9 +94,12 @@ func printFailOpenHistory(out io.Writer) {
 	)
 
 	if summary.Truncated {
-		_, _ = fmt.Fprint(
+		_, _ = fmt.Fprintf(
 			out,
-			"                  the log is at its size limit and omits some calls\n",
+			"                  the fail-open log omits some calls after an earlier size limit\n"+
+				"                  retained: %d bytes of %d bytes\n",
+			summary.RetainedBytes,
+			logstorage.FailOpenMaxBytes,
 		)
 	}
 

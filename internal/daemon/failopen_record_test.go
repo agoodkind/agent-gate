@@ -130,6 +130,6 @@ func TestFailOpenRecordReportsItsOwnTruncation(t *testing.T) {
 	}
 
 	if info.Size() > maxFailOpenRecordBytes {
-		t.Fatalf("record is %d bytes, above its 2 MiB cap", info.Size())
+		t.Fatalf("record is %d bytes, above its %d byte cap", info.Size(), maxFailOpenRecordBytes)
 	}
 }
