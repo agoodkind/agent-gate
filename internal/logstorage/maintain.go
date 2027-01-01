@@ -140,7 +140,7 @@ func AppendFailOpen(stateDir string, line []byte) (result error) {
 		FailOpenName,
 		unix.O_RDWR|unix.O_CREAT,
 		func(file *os.File) error {
-			if int64(len(line)) > failOpenKeepBytes {
+			if int64(len(line)) > failOpenRecordLimit {
 				return markFailOpenTruncated(directory)
 			}
 

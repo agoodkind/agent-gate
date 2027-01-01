@@ -152,6 +152,24 @@ func TestRecordFailOpenConcurrentMaintenanceAndAppends(t *testing.T) {
 	}
 }
 
+func TestFailOpenKeepsHistoryBeyondTwoMiB(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	detail := strings.Repeat("x", 4096)
+
+	for range 512 {
+		daemon.RecordFailOpen(daemon.FailOpenRecord{
+			Reason: "rpc_failed",
+			Detail: detail,
+		})
+	}
+
+	summary, err := daemon.FailOpenRecordSummary()
+	if err != nil || summary.Truncated || summary.Count != 512 ||
+		summary.RetainedBytes <= 2*1024*1024 {
+		t.Fatalf("unexpected retained history: %+v, %v", summary, err)
+	}
+}
+
 func TestRecordFailOpenConcurrentAppendsRespectCap(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	daemon.RecordFailOpen(daemon.FailOpenRecord{
@@ -173,7 +191,7 @@ func TestRecordFailOpenConcurrentAppendsRespectCap(t *testing.T) {
 					EventName: "PreToolUse",
 					ToolName:  "Bash",
 					CWD:       "/repo",
-					Detail:    strings.Repeat("x", 4096),
+					Detail:    strings.Repeat("x", logstorage.FailOpenMaxBytes/1024),
 				})
 			}
 		})

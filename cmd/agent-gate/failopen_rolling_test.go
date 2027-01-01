@@ -94,6 +94,15 @@ func TestReportFailOpenHistoryRollingWindows(t *testing.T) {
 				if test.truncated && !strings.Contains(string(output), "omits some calls") {
 					t.Fatalf("status output omits the truncation warning: %q", output)
 				}
+				if test.truncated && !strings.Contains(
+					string(output),
+					"retained: 0 bytes of 8388608 bytes",
+				) {
+					t.Fatalf(
+						"status did not distinguish previous loss from current usage: %q",
+						output,
+					)
+				}
 			},
 		)
 	}
