@@ -21,7 +21,7 @@ require (
 	go.starlark.net v0.0.0-20261221180255-43101ead1d42
 	golang.org/x/sys v0.51.0
 	goodkind.io/clyde v0.0.0-20261210054600-ca4a94aa50c9
-	goodkind.io/gklog v0.5.1
+	goodkind.io/gklog v0.5.3
 	goodkind.io/gksyntax v0.1.1-0.20261227041212-c7d7c4338ca5
 	goodkind.io/go-makefile v0.1.2-0.20261231210939-a3f856e4bd54
 	goodkind.io/lm-semantic-search v0.0.0-20261210092845-bd3059c2a308
